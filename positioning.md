@@ -47,12 +47,12 @@ up before your shell starts and removed once its work lands, its terminals and i
 (§5, §6). It organises the agents' work, never the agents: it does not pick, start, prompt or
 dispatch them (§3), so it is never "orchestration".
 
-And what waits on you is impossible to miss. One dot, on every surface, says whether a task's agent is
+And what waits on you is impossible to miss. One status light, on every surface, says whether a task's agent is
 **working** (lime) or **waiting on you** (blue). The line at the bottom of the window,
 `2 agents working · 1 waiting on you`, is the product in one sentence (§1).
 
 **The loop** is the product, and everything else earns its place by deepening it: **an agent works
-visibly in a task's pane, its dot tells you everywhere whether it is working or waiting on you,
+visibly in a task's pane, its light tells you everywhere whether it is working or waiting on you,
 and you decide when the work is done.**
 
 **The roles:** the person is the master who composes and decides; the agents are the many hands.
@@ -305,8 +305,15 @@ says, and these rules, do not.
 | working, waiting on you, done   | autonomous, agentic, orchestrate                |
 | review, move it on, your call   | ship 10x faster, supercharge, unleash, seamless |
 | the juggling, in parallel       | bookkeeping, babysitting, burnout, 3x           |
+| a status light, its light       | the dot, in anything a person reads             |
 | plain files, your git           | AI-powered, next-generation, revolutionary      |
 | native, fast, measured numbers  | blazing, lightning, magical                     |
+
+**A light, never a dot, in what a person reads** (David, 28 December 2026: "a dot isn't clear";
+a light, as on a dashboard, says at once that it tells you something): the page, a post, the docs
+and the app's own words say "status light" the first time, "light" after it. "The dot" stays the
+design system's name for the shape drawn (6 px, §7, §16), in this document, the brand and the
+code.
 
 The nouns stay plain: boards, tasks, panes. The words are not themed (§2): no criers, no
 proclamations, no "hear ye" in the copy. "Sign off" is retired (§11 here).
@@ -508,7 +515,7 @@ feelings, and anything that belongs to none is cut. Each act has its title (Davi
    second agent needs its own copy of the code, the third makes nine terminal tabs, and one of
    them has been asking for permission since lunch. (The problem, §1 here; "Agents got fast. Your
    attention didn't." is its insight.)
-2. **Relief: "Every agent. One glance."** One dot, everywhere, tells you where you are needed.
+2. **Relief: "Every agent. One glance."** One light, everywhere, tells you where you are needed.
    (Pillars 1 and 2.)
 3. **Confidence: "Push without the flinch."** You are sure of the work before anyone else sees
    it: no half-second of doubt as the PR goes out. (Pillar 3, the foundations.)
