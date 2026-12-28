@@ -43,8 +43,12 @@ pub fn anchors<'a>(rows: impl IntoIterator<Item = (usize, &'a [Tile])>) -> Vec<A
 /// `pixels`, fills its `cells`: the rest beyond them, to be cut at their edges.
 pub fn whole(cells: Bounds<Pixels>, crop: Crop, (width, height): (u32, u32)) -> Bounds<Pixels> {
     let all = Crop { x: 0, y: 0, width, height };
-    if crop == all || crop.width == 0 || crop.height == 0 {
+    if crop == all {
         return cells;
+    }
+    // None of it shown draws nothing, never all of it squeezed in.
+    if crop.width == 0 || crop.height == 0 {
+        return Bounds::new(cells.origin, gpui::size(gpui::px(0.), gpui::px(0.)));
     }
     // Points a pixel of the image takes, each way.
     let across = f32::from(cells.size.width) / crop.width as f32;
@@ -228,7 +232,10 @@ mod tests {
         let corner = Crop { x: 20, y: 40, width: 20, height: 40 };
         let expected = Bounds::new(point(px(-30.), px(40.)), size(px(80.), px(120.)));
         assert_eq!(whole(cells, corner, (40, 80)), expected, "half of it each way");
-        assert_eq!(whole(cells, Crop::default(), (0, 0)), cells, "nothing to show: its cells");
+        assert_eq!(whole(cells, Crop::default(), (0, 0)), cells, "no pixels: its cells, to say so");
+        let none = Crop { x: 40, y: 0, width: 0, height: 80 };
+        let nothing = whole(cells, none, (40, 80));
+        assert!(nothing.size.width <= px(0.) || nothing.size.height <= px(0.), "none of it shown: never squeezed in");
     }
 
     #[test]
