@@ -359,21 +359,15 @@ fn check(asked: bool, cx: &mut App) {
     .detach();
 }
 
-/// A check, off the UI thread. Asked, it always fetches, uncounted. Of its own, only once a UTC
-/// day, counted, the day kept once `CHECK` answered (`None` when today's was done): what it
-/// found, and that day.
+/// A check, off the UI thread (`core::day_check`), this Mac's day of the last one read and, once
+/// done, kept: what it found (`None` when today's was done), and that day.
 fn fetched(asked: bool, running: Version, remembered: Option<String>) -> Option<(Checked, Option<String>)> {
-    if asked {
-        return Some((core::check(running, false, core::fetch, verifies).0, None));
-    }
     let file = std::env::home_dir().map(|home| core::checked_file(&home));
     let today = oyez_core::date::utc_today();
     let on_disk = file.as_deref().and_then(core::last_checked);
-    if !core::due(&today, &[remembered.as_deref(), on_disk.as_deref()]) {
-        return None;
-    }
-    let (checked, answered) = core::check(running, true, core::fetch, verifies);
-    if !answered {
+    let remembered = [remembered.as_deref(), on_disk.as_deref()];
+    let (checked, done) = core::day_check(asked, running, &today, &remembered, core::fetch, verifies)?;
+    if !done {
         return Some((checked, None));
     }
     // A file not written is nothing yours to do: this run remembers the day, and the next launch

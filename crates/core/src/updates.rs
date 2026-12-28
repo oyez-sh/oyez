@@ -138,6 +138,24 @@ pub fn check(
     }
 }
 
+/// A check, `asked` (Check for updates) or of its own, `today` (UTC) with the days `remembered`
+/// (`due`). Asked, it always fetches, uncounted, and leaves the day as it was. Of its own, only
+/// when due, counted. What it found (`None`: today's was done, nothing asked), and whether the
+/// day's check is done, to keep.
+pub fn day_check(
+    asked: bool,
+    running: Version,
+    today: &str,
+    remembered: &[Option<&str>],
+    get: impl Fn(&str) -> Result<String, String>,
+    verifies: impl Fn(&[u8], &[u8]) -> bool,
+) -> Option<(Checked, bool)> {
+    if asked {
+        return Some((check(running, false, get, verifies).0, false));
+    }
+    due(today, remembered).then(|| check(running, true, get, verifies))
+}
+
 /// Whether a check of its own is due `today` (UTC, `YYYY-MM-DD`): not when this run or this
 /// Mac's file `remembered` one today. One a UTC day, so each lands in one day of the count.
 pub fn due(today: &str, remembered: &[Option<&str>]) -> bool {
@@ -1033,6 +1051,30 @@ mod tests {
         assert!(asked.windows(2).any(|pair| pair == ["--max-time", "20"]));
         assert!(asked.windows(2).any(|pair| pair == ["--max-filesize", "16"]));
         assert!(asked.windows(2).any(|pair| pair == ["--output", "/tmp/x"]));
+    }
+
+    #[test]
+    fn a_check_of_its_own_done_today_asks_nothing_and_one_due_is_counted() {
+        let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
+        let today = "2026-12-29";
+        assert_eq!(day_check(false, version("0.3.0"), today, &[None, Some(today)], &get, good), None);
+        assert!(asked.borrow().is_empty(), "no request at all");
+        let (found, done) = day_check(false, version("0.3.0"), today, &[None, Some("2026-12-28")], &get, good).unwrap();
+        assert!(matches!(found, Checked::Out(_)));
+        assert!(done, "answered: the day is done");
+        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0"]);
+    }
+
+    #[test]
+    fn check_for_updates_always_asks_never_counted_and_leaves_the_day() {
+        let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
+        let today = "2026-12-29";
+        for remembered in [[None, Some(today)], [None, None]] {
+            let (found, done) = day_check(true, version("0.3.0"), today, &remembered, &get, good).unwrap();
+            assert!(matches!(found, Checked::Out(_)), "{remembered:?}");
+            assert!(!done, "{remembered:?}: the day as it was");
+        }
+        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest", "https://oyez.sh/latest"], "never a version");
     }
 
     #[test]
