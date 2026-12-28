@@ -287,7 +287,7 @@ says, and these rules, do not.
    keys, commands, file names and how it works come further down. No shortcut in a caption near
    the top.
 8. **Shout about the situation, never at the person** (David, 11 December 2026). Big capitals say
-   a point of view ("Your agents work in parallel. Your terminal can't."), never an order to click or a claim about
+   a point of view ("Your agents work in parallel. The juggling is still yours."), never an order to click or a claim about
    you. Inside the product the same thought is plain: `1 waiting on you`.
 9. **The name is `oyez`, lowercase, wherever it is written as a word:** running text, the app, the
    command, the cask, a title tag, a Hacker News title. **`OYEZ.`**, in capitals with its full
@@ -341,13 +341,15 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
 
 ### Lines we use
 
-- **Your agents work in parallel. Your terminal can't.** The page's headline (David, 28 December
-  2026).
-- **Agents work in parallel. The juggling is still yours.** The problem (§1 here).
+- **Never leave an agent waiting.** The mantra (David, 28 December 2026: "we keep the mantra as
+  is"): the line that stands alone, wherever oyez signs (the banner of `oyez --help` and
+  `oyez welcome`, the About window, §2; a sticker, a bio). It is the promise at the end of the
+  juggling: the cost you no longer pay. It was the page's headline until 28 December 2026.
+- **Your agents work in parallel. The juggling is still yours.** The page's headline (David, 28
+  December 2026), and the problem (§1 here). It is read with the line under it, "oyez is a Mac
+  terminal for running coding agents in parallel.", which says what oyez is; alone, it is not the
+  mantra. Drawn before it and dropped: "Your agents work in parallel. Your terminal can't."
 - **Agents got fast. Your attention didn't.** The insight: the juggling's sharpest symptom.
-- **Never leave an agent waiting.** The page's headline until 28 December 2026; still the
-  banner's (`oyez --help`, `oyez welcome`) and the About window's (§2), until a decision moves
-  them.
 - `2 agents working · 1 waiting on you`. The product in one line.
 - **Terminals have no idea what they are for.**
 - **If oyez disappeared tomorrow, you would still have every task.**
