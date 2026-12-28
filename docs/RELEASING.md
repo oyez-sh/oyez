@@ -88,7 +88,9 @@ users' oyez      `oyez 0.2 is out · update` (the signed feed), then the headlin
   last release's, what macOS keeps permissions by.
 - **After publishing** (`--published`): the cask's download URL and the latest download serve the
   DMG made, by its SHA-256 as Homebrew checks it; the live `oyez.sh/releases/latest.txt` verifies
-  with the app's keys and names this version, waited for up to 5 minutes while the site deploys.
+  with the app's keys and names this version, and `oyez.sh/latest` (where copies after 0.3.0 ask,
+  asked here without a version, so never counted) serves it byte for byte, waited for up to 5
+  minutes while the site deploys.
   A failure here cannot unpublish: the card goes back to review saying it, and the fix is a
   patch.
 

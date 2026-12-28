@@ -557,6 +557,13 @@ pub fn feed_names(feed: &str, version: &str) -> Result<(), String> {
     (named == version).then_some(()).ok_or_else(|| format!("the live feed names {named}, not {version}"))
 }
 
+/// Whether the check copies ask (`updates::CHECK`) serves what `latest.txt` does, byte for byte,
+/// its signature too: one feed, at two addresses.
+pub fn same_feed(check: &str, feed: &str) -> Result<(), String> {
+    use oyez_core::updates::{CHECK, FEED};
+    (check == feed).then_some(()).ok_or_else(|| format!("{CHECK} does not serve what {FEED} does"))
+}
+
 /// Whether `feed` reads as the app reads it, its signature checked against the app's own keys.
 pub fn feed_verifies(feed: &str, scratch: &Path) -> Result<(), String> {
     feed_verifies_with(oyez_core::updates::FEED_KEYS, feed, scratch)
@@ -931,5 +938,14 @@ mod tests {
         let before = feed_names(&feed("0.1.0"), "0.2.0").unwrap_err();
         assert!(before.contains("0.1.0") && before.contains("0.2.0"), "{before}");
         assert!(feed_names("<html>not found</html>", "0.2.0").is_err());
+    }
+
+    #[test]
+    fn the_check_serves_the_old_feed_byte_for_byte() {
+        let feed = |version: &str| format!("{}\nAAAA\n", feed_line(version, "Reorder", &[], SUM));
+        assert_eq!(same_feed(&feed("0.2.0"), &feed("0.2.0")), Ok(()));
+        let behind = same_feed(&feed("0.1.0"), &feed("0.2.0")).unwrap_err();
+        assert!(behind.contains("https://oyez.sh/latest") && behind.contains("latest.txt"), "{behind}");
+        assert!(same_feed(&feed("0.2.0").replace("AAAA", "BBBB"), &feed("0.2.0")).is_err(), "its signature too");
     }
 }

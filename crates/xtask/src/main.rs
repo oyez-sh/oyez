@@ -404,7 +404,8 @@ fn past_updater_installs(
 
 /// `cargo xtask release --published`: once it is out, what users get is this release. The cask's
 /// download and the latest serve the DMG made (its SHA-256, as Homebrew checks it), and the live
-/// feed verifies with the app's keys and names it, waited for while the site deploys. Nothing
+/// feed verifies with the app's keys and names it, the check copies ask serving it byte for byte,
+/// waited for while the site deploys. Nothing
 /// here can take a release back: what fails is said, and is fixed by a patch.
 fn check_published() -> Result<(), String> {
     let version = env!("CARGO_PKG_VERSION");
@@ -436,16 +437,22 @@ fn check_published() -> Result<(), String> {
             (served == made).then_some(()).ok_or_else(|| format!("it serves {served}, not {made}"))
         })?;
     }
-    step(&format!("the live feed names {version}"), &mut || {
+    step(&format!("the live feed names {version}, and the check serves it"), &mut || {
         const TRIES: u32 = 20;
-        let file = scratch.join("latest.txt");
+        // The check asked without a version, so this one is never counted.
+        let live = |url: &str, name: &str| -> Result<String, String> {
+            let file = scratch.join(name);
+            fetched(url, &file)?;
+            std::fs::read_to_string(&file).map_err(|e| e.to_string())
+        };
         let mut last = String::new();
         for tried in 1..=TRIES {
-            let named = fetched(oyez_core::updates::FEED, &file)
-                .and_then(|()| std::fs::read_to_string(&file).map_err(|e| e.to_string()))
+            let named = live(oyez_core::updates::FEED, "latest.txt")
                 .and_then(|feed| {
-                    release::feed_verifies(&feed, &scratch).and_then(|()| release::feed_names(&feed, version))
-                });
+                    release::feed_verifies(&feed, &scratch).and_then(|()| release::feed_names(&feed, version))?;
+                    Ok(feed)
+                })
+                .and_then(|feed| release::same_feed(&live(oyez_core::updates::CHECK, "check.txt")?, &feed));
             match named {
                 Ok(()) => return Ok(()),
                 Err(why) if tried < TRIES => {
