@@ -208,10 +208,12 @@ fn refused(printed: &str) -> Option<String> {
 
 /// What git and ssh say when the remote cannot be reached: no network, no such host, nobody
 /// answering. Anything else (a refusal, a missing repo) is a failure to say as it is.
-const OUT_OF_REACH: [&str; 8] = [
+const OUT_OF_REACH: [&str; 9] = [
     "could not resolve host",
     "could not resolve hostname",
     "couldn't connect to server",
+    // curl 8.14 and later.
+    "could not connect to server",
     "network is unreachable",
     "timed out",
     "no route to host",
@@ -626,6 +628,8 @@ mod tests {
             "fatal: unable to access 'https://x.invalid/v.git/': Could not resolve host: x.invalid",
             "ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known",
             "fatal: unable to access 'http://127.0.0.1:9/v.git/': Failed to connect to 127.0.0.1 port 9 after 0 ms: Couldn't connect to server",
+            // curl 8.14 and later (Homebrew's git 2.56) say it in full.
+            "fatal: unable to access 'http://127.0.0.1:9/v.git/': Failed to connect to 127.0.0.1 port 9 after 1 ms: Could not connect to server",
             "ssh: connect to host github.com port 22: Network is unreachable",
             "ssh: connect to host github.com port 22: Operation timed out",
             "ssh: connect to host 10.0.0.1 port 22: No route to host",
