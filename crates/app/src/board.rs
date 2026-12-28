@@ -254,7 +254,7 @@ impl BoardView {
     fn reveal_column(&self, index: usize) {
         let Some(column) = self.placed.borrow().get(index).copied() else { return };
         let (offset, shown) = (self.scroll.offset(), self.scroll.bounds());
-        let ring = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        let ring = px(layout::ROW_RING_REACH);
         let column = (column.left() - ring, column.right() + ring);
         nudge(&self.scroll, revealed(offset.x, (shown.left(), shown.right()), column) - offset.x);
     }
@@ -894,7 +894,7 @@ impl Render for BoardView {
                         row(row_view, index, shown, avatar, heights.clone(), this.clone(), cx.reduce_motion())
                     })
                     // Wider than its column by the selected row's ring, which a list clips.
-                    .mx(px(-(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE)))
+                    .mx(px(-layout::ROW_RING_REACH))
                     // Inside what it clips: a first row's ring, whole, a little below the header.
                     .pt(px(layout::COLUMN_LIST_PAD_TOP))
                     .flex_1(),
@@ -917,7 +917,7 @@ impl Render for BoardView {
         // What scrolls sideways clips, so it reaches past the columns by as much as a selected
         // row's ring does, and is padded back in: the first and last columns' rings stay whole,
         // and so do a column's icons, whose square hover reaches above its header.
-        let outset = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        let outset = px(layout::ROW_RING_REACH);
         // It only clips: the board's own listener below scrolls it, so GPUI's leaves it be.
         let scroll = div()
             .id("board-scroll")
@@ -1329,7 +1329,7 @@ fn row(
                     .rounded(px(layout::RADIUS)),
             )
         })
-        .child(div().mx(px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE)).child(row_body(
+        .child(div().mx(px(layout::ROW_RING_REACH)).child(row_body(
             row,
             Face { active: hovered || selected, quiet },
             avatar,
@@ -1485,7 +1485,7 @@ fn rest(index: usize, more: usize, board: WeakEntity<BoardView>) -> AnyElement {
         .id(("column-rest", index))
         .debug_selector(move || format!("column-rest-{index}"))
         .pt(px(layout::ROW_PAD))
-        .pl(px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE + layout::DOT + layout::ROW_COLUMN_GAP))
+        .pl(px(layout::ROW_RING_REACH + layout::DOT + layout::ROW_COLUMN_GAP))
         .text_color(colour::TEXT_SECONDARY)
         .cursor_pointer()
         .hover(|style| style.text_color(colour::TEXT))
@@ -1877,7 +1877,7 @@ mod tests {
         // The first column's ring and the last's are whole: what scrolls sideways (and clips)
         // reaches past the columns by as much as a ring does.
         let scroll = bounds(cx, "board-scroll");
-        let outset = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        let outset = px(layout::ROW_RING_REACH);
         assert!(scroll.left() <= bounds(cx, "column-0").left() - outset, "{scroll:?}");
         let last = view.read_with(cx, |view, _| view.columns.len() - 1);
         let last = bounds(cx, Box::leak(format!("column-{last}").into_boxed_str()));
@@ -2471,7 +2471,7 @@ mod tests {
         cx.simulate_keystrokes("down right right right");
         drawn(cx);
         assert_eq!(selected(&view, cx).as_deref(), Some("pty-resize"));
-        let outset = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        let outset = px(layout::ROW_RING_REACH);
         assert_eq!(bounds(cx, "column-3").right() + outset, shown.right(), "its ring whole at the right edge");
         cx.simulate_keystrokes("cmd-left");
         drawn(cx);
@@ -2542,7 +2542,7 @@ mod tests {
     fn the_board_scrolls_no_further_than_its_last_column_however_the_window_is_resized(cx: &mut TestAppContext) {
         let vault = TempDir::vault(FILES);
         let (_, cx) = board(cx, &vault, 600.);
-        let outset = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        let outset = px(layout::ROW_RING_REACH);
         let at = bounds(cx, "column-0").center();
         swiped(cx, at, gpui::point(px(-5000.), px(0.)));
         assert_eq!(

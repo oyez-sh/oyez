@@ -288,6 +288,9 @@ pub mod layout {
     pub const COLUMN_LIST_PAD_TOP: f32 = S4;
     /// How far the selected row's grey reaches past its column on each side (`margin: 0 -8px`).
     pub const ROW_SELECTED_OUTSET: f32 = S8;
+    /// How far its ring reaches past its column: the grey and the hairline around it. What clips
+    /// the columns (the board's sideways scroll, a column's list) reaches this far past them.
+    pub const ROW_RING_REACH: f32 = ROW_SELECTED_OUTSET + HAIRLINE;
     // The diff pane (`oyez-review`, `oyez-review-comment`).
     /// A file's header: its padding (vertical, horizontal) and the gap between its parts.
     pub const DIFF_FILE_PAD: (f32, f32) = (10.0, S16);
