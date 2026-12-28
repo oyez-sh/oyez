@@ -343,7 +343,8 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
 
 - **Never leave an agent waiting.** The mantra (David, 28 December 2026: "we keep the mantra as
   is"): the line that stands alone, wherever oyez signs (the banner of `oyez --help` and
-  `oyez welcome`, the About window, §2; a sticker, a bio). It is the promise at the end of the
+  `oyez welcome`, the About window, §2; a sticker, a bio), and the page's close, the last line
+  before the download button. It is the promise at the end of the
   juggling: the cost you no longer pay. It was the page's headline until 28 December 2026.
 - **Your agents work in parallel. The juggling is still yours.** The page's headline (David, 28
   December 2026), and the problem (§1 here). It is read with the line under it, "oyez is a Mac
@@ -353,8 +354,9 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
 - `2 agents working · 1 waiting on you`. The product in one line.
 - **Terminals have no idea what they are for.**
 - **If oyez disappeared tomorrow, you would still have every task.**
-- **Your agents work. You decide.** The close (David, 11 December 2026): the release after the
-  story, the person in charge. The opening is them waiting on you; the close is you deciding.
+- **Your agents work. You decide.** The banner's and the About window's second line, under the
+  mantra (David, 11 December 2026): the person in charge. The page's close until 28 December
+  2026, when the mantra took it.
 
 ---
 
@@ -524,7 +526,8 @@ feelings, and anything that belongs to none is cut. Each act has its title (Davi
 4. **Pride: "Look at what you shipped."** A week of finished work, laid out by day: the done
    timeline (§6). Not a report for anyone else. Yours.
 
-Then the close, the release: **"Your agents work. You decide."** (§7 here).
+Then the close, the release: **"Never leave an agent waiting."**, the mantra (David, 28 December
+2026; it was "Your agents work. You decide.", §7 here).
 
 **The story at each volume** (§8 here). On the page and in a post, outside, all four acts are
 told loud: each title in display capitals, the product drawn under it. In the film, the first
@@ -591,7 +594,8 @@ surface, it is a bug.
 
 ## 12. Open
 
-- [x] **The close line**: "Your agents work. You decide." (David, 11 December 2026; §7 here).
+- [x] **The close line**: "Never leave an agent waiting.", the mantra (David, 28 December 2026;
+      it was "Your agents work. You decide.", 11 December 2026; §7 here).
 - [x] **The name**: oyez (David, 11 December 2026; §8 here).
 - [x] **The domain**: `oyez.sh`, bought (David, 12 December 2026; L0 call 1).
 - [ ] **The trademark search** on OYEZ, classes 9 and 42, US and EU: a lawyer's, before anything
