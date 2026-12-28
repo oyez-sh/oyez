@@ -24,14 +24,30 @@ both are retired (§11 here), in the app, the command, the code and the docs ali
 
 ## 1. The one thing
 
-> **Agents got fast. Your attention didn't.**
+> **Agents work in parallel. The juggling is still yours.**
 
-A developer running three or five coding agents is no longer limited by how fast code gets
-written. They are limited by noticing: which agent finished, which one is stuck on a permission
-prompt in a tab they have not looked at for ten minutes, which terminal belonged to which task.
-An agent waiting on you is doing nothing, and nothing tells you.
+(David, 28 December 2026: more precise than the attention alone, which is its sharpest
+symptom.) A developer running three or five coding agents is no longer limited by how fast code
+gets written. They are limited by the juggling that running agents in parallel leaves to them, by
+hand, and that grows with every agent they add:
 
-oyez makes that impossible to miss. One dot, on every surface, says whether a task's agent is
+- **A copy of the code for each agent**, or two agents trip over each other's changes: a git
+  worktree (which few developers know and fewer like), its dependencies installed, its `.env`
+  copied, cleaned up once merged; for each repo the task touches, when it spans several.
+- **A terminal for each task**, and nine tabs, four of them called zsh: which one belonged to which
+  task lives in their head.
+- **Noticing which agent waits on you:** which one finished, which one is stuck on a permission
+  prompt in a tab they have not looked at for ten minutes.
+
+The agent waiting on you is where the juggling's cost shows: it does nothing, and nothing tells
+you. Hence the insight, kept: **Agents got fast. Your attention didn't.**
+
+**oyez does the juggling; you decide.** Every task gets its own copy of each repo it touches, set
+up before your shell starts and removed once its work lands, its terminals and its markdown file
+(§5, §6). It organises the agents' work, never the agents: it does not pick, start, prompt or
+dispatch them (§3), so it is never "orchestration".
+
+And what waits on you is impossible to miss. One dot, on every surface, says whether a task's agent is
 **working** (lime) or **waiting on you** (blue). The line at the bottom of the window,
 `2 agents working · 1 waiting on you`, is the product in one sentence (§1).
 
@@ -68,19 +84,22 @@ attention when it is needed (§8 here).
 
 ## 3. The positioning statement
 
-For **developers who run several CLI coding agents at once** (Claude Code, Codex, pi) and lose
-track of them across terminal tabs, **oyez** is a **native Mac workspace for running coding
-agents** that gives every task its own space, terminals, branch and markdown file, and tells you
-at a glance, everywhere, which agent is waiting on you. Unlike a terminal with tabs, it knows what
+For **developers who run several CLI coding agents at once** (Claude Code, Codex, pi) and juggle
+them by hand, across terminal tabs and copies of their code, **oyez** is a **Mac terminal for
+running coding agents in parallel** that gives every task its own space (its terminals, its own
+copy of each repo it touches, set up and ready, and its markdown file) and tells you at a glance,
+everywhere, which agent is waiting on you. Unlike a terminal with tabs, it knows what
 each terminal is _for_; unlike background and cloud agents, the work happens where you can see it
 and step in; unlike a task tracker, the board is alive with what the agents are doing right now.
 
-**Category:** _a workspace for running coding agents._ Not "agent orchestration" (it orchestrates
-nothing: it never starts an agent or tells it what to do of its own accord, §3), not "AI IDE" (it has no AI and no
-editor ambitions), not "terminal" (it is one, but that sells it short).
+**Category:** _a Mac terminal for running coding agents in parallel_ (David, 28 December 2026:
+"it's important to say oyez is a Mac terminal": the reader compares it with iTerm and cmux, and
+the word says what it replaces). Not "agent orchestration" (it orchestrates nothing: it never
+starts an agent or tells it what to do of its own accord, §3), not "AI IDE" (it has no AI and no
+editor ambitions). It was "a workspace", which said less than it is.
 
-**In one line** (title tags, a bio, a cask's description): oyez, a native Mac workspace for
-running coding agents.
+**In one line** (title tags, a bio, a cask's description): oyez, a Mac terminal for running coding
+agents in parallel.
 
 ### What they use today, and where it breaks
 
@@ -138,8 +157,9 @@ copy still lacks named (§5).
 - Every terminal has a handle, four made-up letters beside what runs in it (`tamo claude`,
   `rizu nodemon`): say it, type it, or copy it with ⌘L, and your agent reads that pane by it (§6).
 
-**Worth:** five tasks in flight feel like five desks, not one desk with fifty tabs. Context lives
-in the task, not in your head.
+**Worth:** five features on one codebase at once, with none of the juggling: no worktree made by
+hand, no `.env` copied again, no copy left to clean up; and five tasks in flight feel like five
+desks, not one desk with fifty tabs. Context lives in the task, not in your head.
 
 ### Pillar 3. Be sure of the work before the PR exists.
 
@@ -267,7 +287,7 @@ says, and these rules, do not.
    keys, commands, file names and how it works come further down. No shortcut in a caption near
    the top.
 8. **Shout about the situation, never at the person** (David, 11 December 2026). Big capitals say
-   a point of view ("Never leave an agent waiting."), never an order to click or a claim about
+   a point of view ("Your agents work in parallel. Your terminal can't."), never an order to click or a claim about
    you. Inside the product the same thought is plain: `1 waiting on you`.
 9. **The name is `oyez`, lowercase, wherever it is written as a word:** running text, the app, the
    command, the cask, a title tag, a Hacker News title. **`OYEZ.`**, in capitals with its full
@@ -284,6 +304,7 @@ says, and these rules, do not.
 | task, board, space, pane, agent | workflow, swarm, fleet, teammate, copilot       |
 | working, waiting on you, done   | autonomous, agentic, orchestrate                |
 | review, move it on, your call   | ship 10x faster, supercharge, unleash, seamless |
+| the juggling, in parallel       | bookkeeping, babysitting, burnout, 3x           |
 | plain files, your git           | AI-powered, next-generation, revolutionary      |
 | native, fast, measured numbers  | blazing, lightning, magical                     |
 
@@ -313,8 +334,13 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
 
 ### Lines we use
 
-- **Never leave an agent waiting.** The page's headline.
-- **Agents got fast. Your attention didn't.** The insight.
+- **Your agents work in parallel. Your terminal can't.** The page's headline (David, 28 December
+  2026).
+- **Agents work in parallel. The juggling is still yours.** The problem (§1 here).
+- **Agents got fast. Your attention didn't.** The insight: the juggling's sharpest symptom.
+- **Never leave an agent waiting.** The page's headline until 28 December 2026; still the
+  banner's (`oyez --help`, `oyez welcome`) and the About window's (§2), until a decision moves
+  them.
 - `2 agents working · 1 waiting on you`. The product in one line.
 - **Terminals have no idea what they are for.**
 - **If oyez disappeared tomorrow, you would still have every task.**
@@ -478,9 +504,10 @@ Every surface that tells the story (the page, the 30-second film, a launch post)
 feelings, and anything that belongs to none is cut. Each act has its title (David, 11 December
 2026), read in a row as the story itself: from panic, to seeing, to calm, to pride.
 
-1. **Anxiety: "Which tab was it?"** Nine terminal tabs. One of them has been asking for
-   permission since lunch. (The problem; "Agents got fast. Your attention didn't." is its
-   insight.)
+1. **Anxiety: "Which tab was it?"** The juggling, building up (David, 28 December 2026): the
+   second agent needs its own copy of the code, the third makes nine terminal tabs, and one of
+   them has been asking for permission since lunch. (The problem, §1 here; "Agents got fast. Your
+   attention didn't." is its insight.)
 2. **Relief: "Every agent. One glance."** One dot, everywhere, tells you where you are needed.
    (Pillars 1 and 2.)
 3. **Confidence: "Push without the flinch."** You are sure of the work before anyone else sees
@@ -549,6 +576,7 @@ surface, it is a bug.
 | `at` as the command                                                                      | §2                                                             | `oyez`                                                                     |
 | "passing hooks say nothing"; a hook's output shown only when it fails, beside the agent  | 14 December 2026 (David), hooks run in a pane of the task (§9) | a run of hooks shows in its task's pane as it goes, and nowhere else       |
 | the About window at quiet volume: the icon small, a sign-off                             | 15 December 2026 (David)                                       | medium, as `--help`: the box once at the top, then its two lines           |
+| "a native Mac workspace for running coding agents", the category and the one line        | 28 December 2026 (David): "oyez is a Mac terminal"             | a Mac terminal for running coding agents in parallel                       |
 
 ---
 
