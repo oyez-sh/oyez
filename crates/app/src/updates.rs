@@ -363,19 +363,29 @@ fn check(asked: bool, cx: &mut App) {
 /// done, kept: what it found (`None` when today's was done), and that day.
 fn fetched(asked: bool, running: Version, remembered: Option<String>) -> Option<(Checked, Option<String>)> {
     let file = std::env::home_dir().map(|home| core::checked_file(&home));
-    let today = oyez_core::date::utc_today();
-    let on_disk = file.as_deref().and_then(core::last_checked);
+    fetched_at(asked, running, remembered, file.as_deref(), &oyez_core::date::utc_today())
+}
+
+/// `fetched`, with the day's `file` and `today` given.
+fn fetched_at(
+    asked: bool,
+    running: Version,
+    remembered: Option<String>,
+    file: Option<&Path>,
+    today: &str,
+) -> Option<(Checked, Option<String>)> {
+    let on_disk = file.and_then(core::last_checked);
     let remembered = [remembered.as_deref(), on_disk.as_deref()];
-    let (checked, done) = core::day_check(asked, running, &today, &remembered, core::fetch, verifies)?;
+    let (checked, done) = core::day_check(asked, running, today, &remembered, core::fetch, verifies)?;
     if !done {
         return Some((checked, None));
     }
     // A file not written is nothing yours to do: this run remembers the day, and the next launch
     // checks once more.
-    if let Some(file) = &file {
-        let _ = core::checked_on(file, &today);
+    if let Some(file) = file {
+        let _ = core::checked_on(file, today);
     }
-    Some((checked, Some(today)))
+    Some((checked, Some(today.to_string())))
 }
 
 fn set_line(line: Option<Line>, cx: &mut App) {
@@ -898,6 +908,35 @@ mod tests {
         let not_answered = Some((Checked::Out(release("0.4.0")), None));
         assert_eq!(ended(&mut state, false, not_answered), Ended::Say(Some(Line::Out(release("0.4.0")))));
         assert_eq!(state.checked_on.as_deref(), Some("2026-12-28"), "one not answered changes nothing");
+    }
+
+    /// A copy as a release checks, against the live oyez.sh: its real fetch and signature, a day
+    /// file of its own. Counts two checks on the site (two rows of the running version); asked:
+    /// `cargo test -p oyez-app --bin oyez-app -- --ignored a_copy_checks_oyez_sh`.
+    #[test]
+    #[ignore = "asks oyez.sh, and counts two checks there"]
+    fn a_copy_checks_oyez_sh_once_a_day_counted_and_check_for_updates_not() {
+        let home = crate::test_support::TempDir::new();
+        let file = core::checked_file(&home.0);
+        let running = Version::parse(RUNNING).unwrap();
+        let verified = |found: &Checked| matches!(found, Checked::UpToDate | Checked::Out(_));
+        let (today, tomorrow) = ("2026-12-29", "2026-12-30");
+
+        let (found, day) = fetched_at(false, running, None, Some(&file), today).expect("due: never checked");
+        assert!(verified(&found), "the live feed, verified with the app's keys: {found:?}");
+        assert_eq!(day.as_deref(), Some(today), "counted, the day done");
+        assert_eq!(core::last_checked(&file).as_deref(), Some(today), "kept on disk");
+
+        assert_eq!(fetched_at(false, running, None, Some(&file), today), None, "again today: nothing asked");
+
+        let (found, day) = fetched_at(true, running, None, Some(&file), today).expect("asked: always fetched");
+        assert!(verified(&found), "{found:?}");
+        assert_eq!(day, None, "Check for updates: uncounted, the day as it was");
+
+        let (found, day) = fetched_at(false, running, None, Some(&file), tomorrow).expect("a new day: due");
+        assert!(verified(&found), "{found:?}");
+        assert_eq!(day.as_deref(), Some(tomorrow));
+        assert_eq!(core::last_checked(&file).as_deref(), Some(tomorrow));
     }
 
     #[test]
