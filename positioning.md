@@ -47,9 +47,9 @@ up before your shell starts and removed once its work lands, its terminals and i
 (§5, §6). It organises the agents' work, never the agents: it does not pick, start, prompt or
 dispatch them (§3), so it is never "orchestration".
 
-And what waits on you is impossible to miss. One status light, on every surface, says whether a task's agent is
-**working** (lime) or **waiting on you** (blue). The line at the bottom of the window,
-`2 agents working · 1 waiting on you`, is the product in one sentence (§1).
+And what waits on you is impossible to miss. One status light, on every surface, says whether a
+task's agent is **working** (lime) or **waiting on you** (blue). The line at the bottom of the
+window, `2 agents working · 1 waiting on you`, is the product in one sentence (§1).
 
 **The loop** is the product, and everything else earns its place by deepening it: **an agent works
 visibly in a task's pane, its light tells you everywhere whether it is working or waiting on you,
@@ -287,8 +287,9 @@ says, and these rules, do not.
    keys, commands, file names and how it works come further down. No shortcut in a caption near
    the top.
 8. **Shout about the situation, never at the person** (David, 11 December 2026). Big capitals say
-   a point of view ("Your agents work in parallel. The juggling is still yours."), never an order to click or a claim about
-   you. Inside the product the same thought is plain: `1 waiting on you`.
+   a point of view ("Your agents work in parallel. The juggling is still yours."), never an order
+   to click or a claim about you. Inside the product the same thought is plain:
+   `1 waiting on you`.
 9. **The name is `oyez`, lowercase, wherever it is written as a word:** running text, the app, the
    command, the cask, a title tag, a Hacker News title. **`OYEZ.`**, in capitals with its full
    stop, only as the wordmark (the box, §8 here) and in the terminal banner. Never "Oyez", never
@@ -344,8 +345,8 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
 - **Never leave an agent waiting.** The mantra (David, 28 December 2026: "we keep the mantra as
   is"): the line that stands alone, wherever oyez signs (the banner of `oyez --help` and
   `oyez welcome`, the About window, §2; a sticker, a bio), and the page's close, the last line
-  before the download button. It is the promise at the end of the
-  juggling: the cost you no longer pay. It was the page's headline until 28 December 2026.
+  before the download button. It is the promise at the end of the juggling: the cost you no
+  longer pay. It was the page's headline until 28 December 2026.
 - **Your agents work in parallel. The juggling is still yours.** The page's headline (David, 28
   December 2026), and the problem (§1 here). It is read with the line under it, "oyez is a Mac
   terminal for running coding agents in parallel.", which says what oyez is; alone, it is not the
