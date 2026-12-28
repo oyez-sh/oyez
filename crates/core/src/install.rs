@@ -143,9 +143,9 @@ pub const MAX_DMG: u64 = 512 * 1024 * 1024;
 /// Updates the copy at `app` to `version` from its release's `dmg`: downloaded into `cache` (a
 /// folder of oyez's own), then put in place as `install_from` does, with a release's trust; the
 /// download goes either way. `Err` is what the status bar says, and then nothing has changed.
-pub fn update(dmg: &Dmg, version: Version, app: &Path, cache: &Path, running: &str) -> Result<(), String> {
+pub fn update(dmg: &Dmg, version: Version, app: &Path, cache: &Path) -> Result<(), String> {
     let file = cache.join(format!("oyez-{version}.dmg"));
-    let installed = download(&dmg.url, &file, running)
+    let installed = download(&dmg.url, &file)
         .and_then(|()| install_from(&file, &dmg.sha256, version, app, &Trust::release(), cache));
     let _ = std::fs::remove_file(&file);
     installed.map_err(|why| {
@@ -155,17 +155,17 @@ pub fn update(dmg: &Dmg, version: Version, app: &Path, cache: &Path, running: &s
     })
 }
 
-/// Downloads `url` to `to` with the system's `curl`, as `oyez/<running>`: HTTPS only, never
-/// prompting, bounded in time and size. Why not, as curl says it.
-fn download(url: &str, to: &Path, running: &str) -> Result<(), String> {
+/// Downloads `url` to `to` with the system's `curl`, as oyez asks (`updates::curl_args`): HTTPS
+/// only, never prompting, bounded in time and size. Why not, as curl says it.
+fn download(url: &str, to: &Path) -> Result<(), String> {
     let folder = to.parent().unwrap_or(to);
     std::fs::create_dir_all(folder).map_err(|e| say!("its folder could not be made ({})", crate::words::disk(&e)))?;
-    crate::updates::https(url, running, 30 * 60, MAX_DMG, &["--output", &to.to_string_lossy()]).map(|_| ()).map_err(
-        |why| match crate::sync::is_offline(&why) {
+    crate::updates::https(url, 30 * 60, MAX_DMG, &["--output", &to.to_string_lossy()]).map(|_| ()).map_err(|why| {
+        match crate::sync::is_offline(&why) {
             true => say!("it could not be downloaded: this Mac seems offline"),
             false => crate::words::Trouble::new(say!("it could not be downloaded")).printed(why).to_string(),
-        },
-    )
+        }
+    })
 }
 
 /// Whether the app at `app` is the one to put in place: signed as `trust` asks, accepted by

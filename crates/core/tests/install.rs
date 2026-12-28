@@ -189,7 +189,7 @@ fn a_real_release_is_downloaded_checked_and_put_in_place() {
     fs::create_dir_all(app.join("Contents")).unwrap();
     let (release, sum) = oyez_core::updates::TRY_WITH;
     let dmg = oyez_core::updates::Dmg::of(release, sum);
-    let updated = oyez_core::install::update(&dmg, version(release), &app, &dir.0.join("cache"), release);
+    let updated = oyez_core::install::update(&dmg, version(release), &app, &dir.0.join("cache"));
     assert_eq!(updated, Ok(()));
     assert_eq!(version_of(&app), Some(version(release)));
     assert!(!dir.0.join(format!("cache/oyez-{release}.dmg")).exists(), "the download goes");

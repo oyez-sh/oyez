@@ -103,33 +103,103 @@ pub const FEED_KEYS: &[&str] = &[
     "BNBgy2p7MOPy69i1eIFNvgsQJTbfeySOpt/gVUe/Q7B1ZNfQpAhylg6Ru3vlmqYgGhze/lB3lZmBUSPVRpSOZp0=",
 ];
 
-/// Where every copy asks what is out, for as long as it is in use: never moved.
+/// Where every copy up to 0.3.0 asks what is out, for as long as one is in use: never moved, and
+/// where a later copy asks when `CHECK` does not answer.
 pub const FEED: &str = "https://oyez.sh/releases/latest.txt";
+
+/// Where a copy asks what is out (`oyez-site`, `api/latest.ts`): the same signed feed as `FEED`,
+/// byte for byte, and a check of its own, which says its version, counted: one row, its time and
+/// that version, nothing else (David, 28 December 2026, `oyez/update-check-ping`).
+pub const CHECK: &str = "https://oyez.sh/latest";
+
+/// What a check asks: `CHECK`, with the version running when it is `counted` (a check of its
+/// own), else nothing (Check for updates).
+pub fn check_url(counted: Option<Version>) -> String {
+    match counted {
+        Some(running) => format!("{CHECK}?v={running}"),
+        None => CHECK.to_string(),
+    }
+}
+
+/// What a check finds for the `running` version, `get` fetching a URL: `CHECK`, then `FEED` when
+/// that gives no release oyez reads, so counting never hides an update. Whether `CHECK`
+/// answered beside it: the day's check is done, counted, even when what it answered was refused.
+pub fn check(
+    running: Version,
+    counted: bool,
+    get: impl Fn(&str) -> Result<String, String>,
+    verifies: impl Fn(&[u8], &[u8]) -> bool,
+) -> (Checked, bool) {
+    let asked = get(&check_url(counted.then_some(running)));
+    let answered = asked.is_ok();
+    match checked(running, asked, &verifies) {
+        found @ (Checked::Out(_) | Checked::UpToDate) => (found, answered),
+        _ => (checked(running, get(FEED), &verifies), answered),
+    }
+}
+
+/// Whether a check of its own is due `today` (UTC, `YYYY-MM-DD`): not when this run or this
+/// Mac's file `remembered` one today. One a UTC day, so each lands in one day of the count.
+pub fn due(today: &str, remembered: &[Option<&str>]) -> bool {
+    remembered.iter().all(|day| *day != Some(today))
+}
+
+/// The file keeping the day of the last check of its own, in oyez's folder: one Mac's, never a
+/// setting.
+pub fn checked_file(home: &Path) -> std::path::PathBuf {
+    crate::settings::support_dir(home).join("update-checked")
+}
+
+/// The day the file says, `YYYY-MM-DD`; anything else, or no file, is none, so a check is due.
+pub fn last_checked(file: &Path) -> Option<String> {
+    let read = std::fs::read_to_string(file).ok()?;
+    let day = read.trim();
+    let digits = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_digit());
+    let parts: Vec<&str> = day.split('-').collect();
+    let is_day = matches!(parts[..], [year, month, date] if digits(year, 4) && digits(month, 2) && digits(date, 2));
+    is_day.then(|| day.to_string())
+}
+
+/// Keeps `today` as the day of the last check of its own, its folder made.
+pub fn checked_on(file: &Path, today: &str) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    crate::fs::write_atomic(file, format!("{today}\n").as_bytes())
+}
 
 /// The bundle identifier of a release (M6.1, `docs/plans/signing-and-release.md`): only a
 /// release checks on its own; a development bundle or `cargo run` checks when asked.
 pub const RELEASE_IDENTIFIER: &str = "sh.oyez.app";
 
-/// How long after launch a release first checks on its own, then how often it checks again.
+/// How long after launch a release first looks whether a check of its own is due, then how often
+/// it looks again: every hour, not at midnight, as a timer's clock stops while the Mac sleeps, and
+/// a check that failed is tried again within the hour.
 pub const CHECK_AFTER_LAUNCH: Duration = Duration::from_secs(60);
-pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+pub const CHECK_AGAIN: Duration = Duration::from_secs(60 * 60);
 
 /// The longest Homebrew is given to update oyez: past it, stopped and said.
 pub const UPGRADE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
-/// Fetches the feed with the system's `curl`, as `oyez/<running>`: HTTPS only, never prompting,
-/// bounded in time and size. Why not, as curl says it.
-pub fn fetch(running: &str) -> Result<String, String> {
-    let fetched = https(FEED, running, 20, MAX_FEED as u64, &[])?;
+/// Fetches a feed at `url` (`check_url`, `FEED`) with the system's `curl`: HTTPS only, never
+/// prompting, bounded in time and size. Why not, as curl says it.
+pub fn fetch(url: &str) -> Result<String, String> {
+    let fetched = https(url, 20, MAX_FEED as u64, &[])?;
     String::from_utf8(fetched).map_err(|_| say!("the feed is not text"))
 }
 
-/// Asks the system's `curl` for `url` as oyez always does: HTTPS only, redirects too, as
-/// `oyez/<running>`, within `seconds` and `bytes`; `more` are further arguments (`--output`).
-pub(crate) fn https(url: &str, running: &str, seconds: u64, bytes: u64, more: &[&str]) -> Result<Vec<u8>, String> {
-    let (seconds, bytes, agent) = (seconds.to_string(), bytes.to_string(), format!("oyez/{running}"));
+/// Asks the system's `curl` for `url` as oyez always does (`curl_args`).
+pub(crate) fn https(url: &str, seconds: u64, bytes: u64, more: &[&str]) -> Result<Vec<u8>, String> {
+    let asked = curl_args(url, seconds, bytes, more);
+    crate::process::curl(&asked.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// What oyez asks `curl` for `url`: HTTPS only, redirects too, as `oyez` (no version, nothing of
+/// the Mac), within `seconds` and `bytes`; `more` are further arguments (`--output`).
+pub(crate) fn curl_args(url: &str, seconds: u64, bytes: u64, more: &[&str]) -> Vec<String> {
+    let (seconds, bytes) = (seconds.to_string(), bytes.to_string());
     let asked = ["--proto", "=https", "--proto-redir", "=https", "--max-time", &seconds, "--max-filesize", &bytes];
-    crate::process::curl(&[&asked[..], &["--user-agent", &agent], more, &[url]].concat())
+    [&asked[..], &["--user-agent", "oyez"], more, &[url]].concat().into_iter().map(String::from).collect()
 }
 
 /// Runs Homebrew's `brew` command (`Update::Run`) in `login_shell` (`machine::login_shell`), never
@@ -877,6 +947,120 @@ mod tests {
         assert_eq!(bundle_of(exe), Some(Path::new("/Applications/oyez.app")));
         assert_eq!(bundle_of(Path::new("/Users/d/oyez/target/debug/oyez-app")), None, "cargo run: no bundle");
         assert_eq!(bundle_of(Path::new("oyez-app")), None);
+    }
+
+    #[test]
+    fn a_check_of_its_own_says_the_version_running_and_one_asked_for_says_nothing() {
+        assert_eq!(check_url(Some(version("0.3.1"))), "https://oyez.sh/latest?v=0.3.1");
+        assert_eq!(check_url(None), "https://oyez.sh/latest");
+        assert!(CHECK.starts_with(SITE) && FEED.starts_with(SITE));
+    }
+
+    /// What a site was asked, in order.
+    type Asked = std::rc::Rc<std::cell::RefCell<Vec<String>>>;
+
+    /// A site answering `CHECK` (with or without `?v=`) with `latest`, and `FEED` with `feed`;
+    /// what was asked of it.
+    fn site(
+        latest: Result<String, String>,
+        feed: Result<String, String>,
+    ) -> (impl Fn(&str) -> Result<String, String>, Asked) {
+        let asked = Asked::default();
+        let log = asked.clone();
+        let get = move |url: &str| {
+            log.borrow_mut().push(url.to_string());
+            if url.starts_with(CHECK) { latest.clone() } else { feed.clone() }
+        };
+        (get, asked)
+    }
+
+    #[test]
+    fn a_check_asks_the_site_once_and_is_answered() {
+        let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
+        let (found, answered) = check(version("0.3.0"), true, get, good);
+        assert!(matches!(&found, Checked::Out(release) if release.version == version("0.4.0")), "{found:?}");
+        assert!(answered, "the day's check is done");
+        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0"], "once, never the old feed beside it");
+    }
+
+    #[test]
+    fn a_check_asked_for_is_not_counted() {
+        let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
+        let (found, _) = check(version("0.4.0"), false, get, good);
+        assert_eq!(found, Checked::UpToDate);
+        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest"], "no version");
+    }
+
+    #[test]
+    fn a_check_the_site_does_not_answer_reads_the_old_feed_uncounted() {
+        let (get, asked) = site(Err("The requested URL returned error: 500".into()), Ok(feed(LINE, "good")));
+        let (found, answered) = check(version("0.3.0"), true, get, good);
+        assert!(matches!(found, Checked::Out(_)), "an update never hidden by the count's endpoint");
+        assert!(!answered, "not counted, so tried again");
+        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0", "https://oyez.sh/releases/latest.txt"]);
+    }
+
+    #[test]
+    fn a_check_answered_with_nothing_oyez_reads_reads_the_old_feed_its_day_done() {
+        let (get, _) = site(Ok("<html>not a feed</html>".into()), Ok(feed(LINE, "good")));
+        let (found, answered) = check(version("0.3.0"), true, get, good);
+        assert!(matches!(found, Checked::Out(_)));
+        assert!(answered, "the site answered, so it counted: never asked again today");
+        let (get, _) = site(Ok(feed(LINE, "forged")), Ok(feed(LINE, "forged")));
+        let (found, _) = check(version("0.3.0"), true, get, good);
+        assert_eq!(found, Checked::Refused(Refused::NotVerified), "neither verifies: refused, as ever");
+    }
+
+    #[test]
+    fn a_check_reaching_neither_is_unreachable() {
+        let (get, _) =
+            site(Err("Could not resolve host: oyez.sh".into()), Err("Could not resolve host: oyez.sh".into()));
+        let (found, answered) = check(version("0.3.0"), true, get, good);
+        assert_eq!(found, Checked::Unreachable("Could not resolve host: oyez.sh".into()));
+        assert!(!answered);
+    }
+
+    #[test]
+    fn oyez_asks_as_oyez_and_says_nothing_of_its_version_or_its_mac() {
+        let asked = curl_args("https://oyez.sh/latest", 20, 16, &["--output", "/tmp/x"]);
+        let agent = asked.iter().position(|arg| arg == "--user-agent").map(|at| asked[at + 1].as_str());
+        assert_eq!(agent, Some("oyez"));
+        assert_eq!(asked.last().map(String::as_str), Some("https://oyez.sh/latest"));
+        for https_only in ["--proto", "--proto-redir"] {
+            let at = asked.iter().position(|arg| arg == https_only).unwrap();
+            assert_eq!(asked[at + 1], "=https", "{https_only}");
+        }
+        assert!(asked.windows(2).any(|pair| pair == ["--max-time", "20"]));
+        assert!(asked.windows(2).any(|pair| pair == ["--max-filesize", "16"]));
+        assert!(asked.windows(2).any(|pair| pair == ["--output", "/tmp/x"]));
+    }
+
+    #[test]
+    fn a_check_of_its_own_is_due_once_a_utc_day() {
+        assert!(due("2026-12-28", &[None, None]), "never checked");
+        assert!(due("2026-12-28", &[None, Some("2026-12-27")]), "yesterday's");
+        assert!(!due("2026-12-28", &[None, Some("2026-12-28")]), "this Mac checked today");
+        assert!(!due("2026-12-28", &[Some("2026-12-28"), Some("2026-12-27")]), "this run did, its file not written");
+        assert!(due("2026-12-28", &[None, Some("2026-12-29")]), "a clock set back: checked, never stuck");
+    }
+
+    #[test]
+    fn the_day_of_the_last_check_is_kept_in_oyezs_folder_and_read_forgivingly() {
+        let dir = std::env::temp_dir().join(format!("oyez-checked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = checked_file(&dir.join("home"));
+        assert_eq!(file, dir.join("home/Library/Application Support/oyez/update-checked"));
+        assert_eq!(last_checked(&file), None, "no file yet");
+        checked_on(&file, "2026-12-28").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "2026-12-28\n", "the folder made, the day only");
+        assert_eq!(last_checked(&file).as_deref(), Some("2026-12-28"));
+        for not_a_day in ["", "yesterday", "2026-12-28T10:00", "2026-1-28", "20261228xx"] {
+            std::fs::write(&file, not_a_day).unwrap();
+            assert_eq!(last_checked(&file), None, "{not_a_day:?}: due, never stuck");
+        }
+        std::fs::write(&file, " 2026-12-28 \n").unwrap();
+        assert_eq!(last_checked(&file).as_deref(), Some("2026-12-28"), "as a hand edit leaves it");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

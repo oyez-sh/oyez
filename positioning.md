@@ -249,8 +249,9 @@ Said plainly, on purpose. Each is true of the product (§1, §3, §11, §6).
 - No plugins, no git panel, no embedded browser. A column's hook is one line of YAML, and it can
   run anything.
 - It doesn't need an account. Open it and point it at a folder.
-- No tracking, no telemetry. Your work leaves your Mac only through your own git remote (§12;
-  §14: even a crash report stays on it).
+- No tracking. Once a day, the update check sends the version you run, and nothing else: no ID,
+  so no two checks can be tied together. Your work leaves your Mac only through your own git
+  remote (§12; §14: even a crash report stays on it).
 
 ---
 
@@ -596,6 +597,7 @@ surface, it is a bug.
 | "a native Mac workspace for running coding agents", the category and the one line        | 28 December 2026 (David): "oyez is a Mac terminal"             | a Mac terminal for running coding agents in parallel                       |
 | "Not a report for anyone else. Yours.", pride's punchline                                | 28 December 2026 (David): "too cheesy"                         | the work, said plainly: the done column, a day at a time                   |
 | "status light", "light", for the agent dot                                               | 28 December 2026 (David): "agent dot" is more concise          | the agent dot, then the dot                                                |
+| "no telemetry"                                                                           | 28 December 2026 (David): the update check is counted          | the update check sends the version you run, and nothing else               |
 
 ---
 

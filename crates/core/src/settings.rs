@@ -50,8 +50,8 @@ pub struct Settings {
 /// Settings › General (`oyez-settings-general`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct General {
-    /// A release asks oyez.sh for the latest version once a day; off, only Check for updates asks
-    /// (`docs/plans/app-updates.md`).
+    /// A release asks oyez.sh for the latest version once a day, saying the version it runs, which
+    /// the site counts; off, only Check for updates asks, uncounted (`docs/plans/app-updates.md`).
     pub check_updates: bool,
 }
 

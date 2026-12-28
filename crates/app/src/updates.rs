@@ -1,8 +1,9 @@
 //! Telling you of a new oyez (`docs/plans/app-updates.md`): the app's side of `core::updates`.
-//! A release checks the signed feed a minute after launch and daily after, and **Check for
-//! updates** (the app menu, the palette) checks now; the status bar says what is out, and its
-//! *update* runs Homebrew or opens GitHub's release page. The signature is checked by the
-//! system (the Security framework), so no cryptography of ours.
+//! A release checks the signed feed once a UTC day, from a minute after launch, saying its version
+//! so the site counts it, and **Check for updates** (the app menu, the palette) checks now,
+//! uncounted; the status bar says what is out, and its *update* runs Homebrew or opens GitHub's
+//! release page. The signature is checked by the system (the Security framework), so no
+//! cryptography of ours.
 
 use std::path::Path;
 use std::ptr;
@@ -84,6 +85,36 @@ struct State {
     pointer: Pointer,
     /// oyez is restarting: quitting, the new one opened once it is gone.
     restarting: bool,
+    /// The UTC day this run's check of its own was answered: none again that day, even when its
+    /// file could not be written.
+    checked_on: Option<String>,
+}
+
+/// What a check ended in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Ended {
+    /// A check of its own found today's done: nothing fetched, nothing to say.
+    Nothing,
+    /// The same, with Check for updates asked meanwhile: it checks now, uncounted.
+    CheckAsked,
+    /// The status bar says this.
+    Say(Option<Line>),
+}
+
+/// The check running ended, `asked` or of its own: what it `found` (none when today's was done),
+/// and the UTC day `CHECK` answered it, which this run remembers.
+fn ended(state: &mut State, asked: bool, found: Option<(Checked, Option<String>)>) -> Ended {
+    let asked = state.end_check(asked);
+    match found {
+        None if asked => Ended::CheckAsked,
+        None => Ended::Nothing,
+        Some((checked, day)) => {
+            if day.is_some() {
+                state.checked_on = day;
+            }
+            Ended::Say(after_check(state, checked, asked))
+        }
+    }
 }
 
 impl State {
@@ -199,8 +230,9 @@ fn on_restart(to: Version, counts: oyez_core::live::Counts) -> Option<Line> {
     (counts.working + counts.hooks > 0).then(|| Line::RestartAsks { to, said: core::restart_asks_said(counts) })
 }
 
-/// Starts: looks how this copy came and, in a release, checks a minute after launch and every
-/// day after. **Check for updates** checks now, in any build.
+/// Starts: looks how this copy came and, in a release, checks a minute after launch, then looks
+/// every hour whether the day's check is due (`core::due`). **Check for updates** checks now, in
+/// any build.
 pub fn start(cx: &mut App) {
     cx.set_global(State::default());
     cx.on_action(|_: &CheckForUpdates, cx| check(true, cx));
@@ -221,13 +253,13 @@ pub fn start(cx: &mut App) {
         let mut wait = core::CHECK_AFTER_LAUNCH;
         loop {
             cx.background_executor().timer(wait).await;
-            // Settings › General's switch, as it stands at each check: off, only asking checks.
+            // Settings › General's switch, as it stands at each look: off, only asking checks.
             cx.update(|cx| {
                 if crate::prefs::general(cx).check_updates {
                     check(false, cx);
                 }
             });
-            wait = core::CHECK_EVERY;
+            wait = core::CHECK_AGAIN;
         }
     })
     .detach();
@@ -314,19 +346,42 @@ fn check(asked: bool, cx: &mut App) {
     if !cx.global_mut::<State>().begin_check(asked) {
         return;
     }
-    let fetching = cx.background_executor().spawn(async move {
-        let fetched = core::fetch(RUNNING);
-        core::checked(running, fetched, verifies)
-    });
+    let remembered = cx.global::<State>().checked_on.clone();
+    let fetching = cx.background_executor().spawn(async move { fetched(asked, running, remembered) });
     cx.spawn(async move |cx| {
-        let checked = fetching.await;
-        cx.update(|cx| {
-            let asked = cx.global_mut::<State>().end_check(asked);
-            let line = after_check(cx.global::<State>(), checked, asked);
-            set_line(line, cx);
+        let found = fetching.await;
+        cx.update(|cx| match ended(cx.global_mut::<State>(), asked, found) {
+            Ended::Nothing => {}
+            Ended::CheckAsked => check(true, cx),
+            Ended::Say(line) => set_line(line, cx),
         });
     })
     .detach();
+}
+
+/// A check, off the UI thread. Asked, it always fetches, uncounted. Of its own, only once a UTC
+/// day, counted, the day kept once `CHECK` answered (`None` when today's was done): what it
+/// found, and that day.
+fn fetched(asked: bool, running: Version, remembered: Option<String>) -> Option<(Checked, Option<String>)> {
+    if asked {
+        return Some((core::check(running, false, core::fetch, verifies).0, None));
+    }
+    let file = std::env::home_dir().map(|home| core::checked_file(&home));
+    let today = oyez_core::date::utc_today();
+    let on_disk = file.as_deref().and_then(core::last_checked);
+    if !core::due(&today, &[remembered.as_deref(), on_disk.as_deref()]) {
+        return None;
+    }
+    let (checked, answered) = core::check(running, true, core::fetch, verifies);
+    if !answered {
+        return Some((checked, None));
+    }
+    // A file not written is nothing yours to do: this run remembers the day, and the next launch
+    // checks once more.
+    if let Some(file) = &file {
+        let _ = core::checked_on(file, &today);
+    }
+    Some((checked, Some(today)))
 }
 
 fn set_line(line: Option<Line>, cx: &mut App) {
@@ -406,7 +461,7 @@ fn itself(dmg: &core::Dmg, to: Version) -> Result<(), String> {
     let home = std::env::home_dir().ok_or_else(|| {
         oyez_core::say!("oyez could not update itself: this Mac gives no home folder to download it to.")
     })?;
-    install::update(dmg, to, app, &home.join("Library/Caches/oyez/updates"), RUNNING)
+    install::update(dmg, to, app, &home.join("Library/Caches/oyez/updates"))
 }
 
 /// *restart*: oyez quits and opens again from its bundle, the new version; with something
@@ -819,6 +874,36 @@ mod tests {
         assert!(state.end_check(false), "the one running answers as asked");
         assert!(state.begin_check(false), "and the next starts");
         assert!(!state.end_check(false));
+    }
+
+    #[test]
+    fn a_check_of_its_own_already_done_today_says_nothing() {
+        let mut state = State::default();
+        state.begin_check(false);
+        assert_eq!(ended(&mut state, false, None), Ended::Nothing);
+        assert!(state.begin_check(false), "none running after it");
+    }
+
+    #[test]
+    fn check_for_updates_asked_while_one_of_its_own_found_it_done_today_checks_anew() {
+        let mut state = State::default();
+        state.begin_check(false);
+        state.begin_check(true);
+        assert_eq!(ended(&mut state, false, None), Ended::CheckAsked, "you asked: answered, uncounted");
+        assert!(state.begin_check(true), "none running, so it can start");
+    }
+
+    #[test]
+    fn a_check_answered_today_is_remembered_by_this_run() {
+        let mut state = State::default();
+        state.begin_check(false);
+        let found = Some((Checked::UpToDate, Some("2026-12-28".to_string())));
+        assert_eq!(ended(&mut state, false, found), Ended::Say(None));
+        assert_eq!(state.checked_on.as_deref(), Some("2026-12-28"));
+        state.begin_check(false);
+        let not_answered = Some((Checked::Out(release("0.4.0")), None));
+        assert_eq!(ended(&mut state, false, not_answered), Ended::Say(Some(Line::Out(release("0.4.0")))));
+        assert_eq!(state.checked_on.as_deref(), Some("2026-12-28"), "one not answered changes nothing");
     }
 
     #[test]
