@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui::{ImageFormat, RenderImage, SvgRenderer};
-use oyez_terminal::graphics::PNG_SIGNATURE;
+use gpui::{Bounds, ImageFormat, Pixels, RenderImage, SvgRenderer};
+use oyez_terminal::graphics::{Crop, PNG_SIGNATURE};
 
 use oyez_terminal::screen::Tile;
 
@@ -37,6 +37,21 @@ pub fn anchors<'a>(rows: impl IntoIterator<Item = (usize, &'a [Tile])>) -> Vec<A
         }
     }
     found
+}
+
+/// Where a placement's image is drawn so that the part of it shown, `crop` of an image of
+/// `pixels`, fills its `cells`: the rest beyond them, to be cut at their edges.
+pub fn whole(cells: Bounds<Pixels>, crop: Crop, (width, height): (u32, u32)) -> Bounds<Pixels> {
+    let all = Crop { x: 0, y: 0, width, height };
+    if crop == all || crop.width == 0 || crop.height == 0 {
+        return cells;
+    }
+    // Points a pixel of the image takes, each way.
+    let across = f32::from(cells.size.width) / crop.width as f32;
+    let down = f32::from(cells.size.height) / crop.height as f32;
+    let origin =
+        gpui::point(cells.origin.x - gpui::px(crop.x as f32 * across), cells.origin.y - gpui::px(crop.y as f32 * down));
+    Bounds::new(origin, gpui::size(gpui::px(width as f32 * across), gpui::px(height as f32 * down)))
 }
 
 /// The image format `bytes` are, from their first bytes: those GPUI decodes that a file reader
@@ -195,6 +210,25 @@ mod tests {
         assert_eq!(fit((1000, 2000), 1.0, (800.0, 500.0)), (250.0, 500.0), "too tall");
         assert_eq!(fit((10, 10), 2.0, (800.0, 500.0)), (5.0, 5.0), "small stays small");
         assert_eq!(fit((10, 10), 1.0, (0.0, 500.0)), (0.0, 0.0), "no room");
+    }
+
+    #[test]
+    fn the_part_of_an_image_shown_fills_its_cells_the_rest_where_it_would_be() {
+        use gpui::{point, px, size};
+        let cells = Bounds::new(point(px(10.), px(100.)), size(px(40.), px(60.)));
+        let all = Crop { x: 0, y: 0, width: 40, height: 80 };
+        assert_eq!(whole(cells, all, (40, 80)), cells, "all of it: just its cells");
+        // Its top quarter hidden, the rest over 3 rows of 20: the whole is 4 rows, a row above.
+        let rest = Crop { x: 0, y: 20, width: 40, height: 60 };
+        let expected = Bounds::new(point(px(10.), px(80.)), size(px(40.), px(80.)));
+        assert_eq!(whole(cells, rest, (40, 80)), expected);
+        let top = Crop { x: 0, y: 0, width: 40, height: 60 };
+        let expected = Bounds::new(point(px(10.), px(100.)), size(px(40.), px(80.)));
+        assert_eq!(whole(cells, top, (40, 80)), expected, "its bottom quarter hidden: it runs on below");
+        let corner = Crop { x: 20, y: 40, width: 20, height: 40 };
+        let expected = Bounds::new(point(px(-30.), px(40.)), size(px(80.), px(120.)));
+        assert_eq!(whole(cells, corner, (40, 80)), expected, "half of it each way");
+        assert_eq!(whole(cells, Crop::default(), (0, 0)), cells, "nothing to show: its cells");
     }
 
     #[test]

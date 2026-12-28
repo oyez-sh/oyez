@@ -20,7 +20,8 @@ and nothing for the user to set up.
 - **Upload and place:** `ESC _ G a=T,f=100,q=2,c=<cols>,r=<rows>,i=<id>[,C=1] ; <base64> ESC \`,
   split into 4096-byte chunks (`m=1` until the last, `m=0`). PNG only (`f=100`), sent inline,
   never compressed, never a file path. `q=2`: no reply wanted.
-- **Place again:** `a=p,i=<id>,c,r[,C=1]` shows an image it sent before without sending it again.
+- **Place again:** `a=p,i=<id>,c,r[,C=1]` shows an image it sent before without sending it again;
+  in its alternate-screen view, with `y` and `h` (the part in view) when the view's edge cuts it.
 - **Delete:** `a=d,d=I,i=<id>` (one image and its data), `d=A` (all), `d=a` (all placements, the
   data kept for `a=p`).
 
@@ -100,8 +101,11 @@ placed going first. A placement whose image is gone draws nothing.
 
 - Raw pixels (`f=24`, `f=32`), compression (`o=z`), files and shared memory (`t=f/t/s`): pi sends
   none. `a=q` tells a tool that asks, and it falls back.
-- Pixel offsets, source crops, z-order (`x y w h X Y z`), animation, and the protocol's own
-  Unicode placeholders (`U=1`, for tmux): nothing we run sends them.
+- Pixel offsets, z-order (`X Y z`), animation, and the protocol's own Unicode placeholders
+  (`U=1`, for tmux): nothing we run sends them. Source crops (`x y w h`) are taken since 28
+  December 2026: pi's alternate-screen view places an image its edge cuts again, as the rows
+  left and the part of the image they show, and drawing the whole image there squashed it. The
+  part fills its cells; the rest of the image lies beyond them, cut at their edge.
 - iTerm2's `OSC 1337 File=`: pi picks Kitty's protocol when told.
 - Claude Code draws no image in any terminal; its panes are unchanged.
 
