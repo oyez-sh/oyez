@@ -368,6 +368,34 @@ fn what_a_hook_is_handed_goes_through_your_login_shell_as_before() {
 }
 
 #[test]
+fn what_your_login_shell_prints_as_it_starts_shows_before_the_hook_s_output() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::{Arc, Mutex};
+    let dir = TempDir::new();
+    let complaining =
+        dir.file("zsh", "#!/bin/sh\necho '.zprofile:3: command not found: pyenv' >&2\nexec /bin/sh -c \"$3\"\n");
+    fs::set_permissions(&complaining, fs::Permissions::from_mode(0o755)).unwrap();
+    let runner = Runner { login: Some(complaining), ..runner(Duration::from_secs(10)) };
+    let seen = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let out = {
+        let seen = seen.clone();
+        Arc::new(move |bytes: &[u8]| seen.lock().unwrap().extend_from_slice(bytes))
+    };
+    let watch = Watch { columns: 80, out };
+    let ran = run_watched(steps(&hooks(&["echo built"]), &here(&dir))[0].clone(), &runner, Some(&watch));
+    assert_eq!((&ran.outcome, ran.tail.as_str()), (&Outcome::Ok, ".zprofile:3: command not found: pyenv\nbuilt"));
+    let seen = String::from_utf8(seen.lock().unwrap().clone()).unwrap();
+    assert_eq!(seen, ".zprofile:3: command not found: pyenv\r\nbuilt\r\n", "as a terminal shows it");
+    // One that never says its environment: why it could not start, and what it said.
+    let broken = dir.file("bash", "#!/bin/sh\necho 'bash: .bash_profile: syntax error' >&2\nexit 2\n");
+    fs::set_permissions(&broken, fs::Permissions::from_mode(0o755)).unwrap();
+    let runner = Runner { login: Some(broken), ..runner };
+    let ran = run_all(steps(&hooks(&["true"]), &here(&dir)), &runner, |_| {});
+    assert_eq!(ran[0].outcome, Outcome::NotStarted("bash did not say its environment".into()));
+    assert_eq!(ran[0].tail, "bash: .bash_profile: syntax error");
+}
+
+#[test]
 fn a_hook_runs_in_zsh_whatever_your_shell_given_its_environment() {
     use oyez_core::hooks::prepare;
     let dir = TempDir::new();

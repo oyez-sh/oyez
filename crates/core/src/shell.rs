@@ -48,20 +48,22 @@ pub fn command(shell: &Path, login: Option<&Env>, cmd: &str, told: &Told) -> Com
 /// `cmd` run by `shell` as `command` makes it, given what `given` sets, with your `login` shell's
 /// environment: what it is given goes through that shell first, as when commands ran in it
 /// (`login_env`), and it never runs without it; why not, when your shell would not say it. With
-/// no login shell, oyez's own environment and what `given` sets.
-pub fn command_with(
-    shell: &Path,
-    login: Option<&Path>,
-    cmd: &str,
-    told: &Told,
-    given: impl Fn(&mut Command),
-) -> Result<Command, String> {
-    let env = login.map(|login| login_env(login, &given)).transpose()?;
-    let mut command = command(shell, env.as_ref(), cmd, told);
-    if env.is_none() {
-        given(&mut command);
-    }
-    Ok(command)
+/// no login shell, oyez's own environment and what `given` sets. And what your shell printed as
+/// it started, to show before the command's own output, as when the command ran in it.
+pub fn command_with(shell: &Path, login: Option<&Path>, cmd: &str, told: &Told, given: impl Fn(&mut Command)) -> Made {
+    let Some(login) = login else {
+        let mut made = command(shell, None, cmd, told);
+        given(&mut made);
+        return Made { command: Ok(made), said: Vec::new() };
+    };
+    let Asked { env, said } = login_env(login, &given);
+    Made { command: env.map(|env| command(shell, Some(&env), cmd, told)), said }
+}
+
+/// A command made by `command_with`, or why it could not be; and what your login shell printed.
+pub struct Made {
+    pub command: Result<Command, String>,
+    pub said: Vec<u8>,
 }
 
 /// Where a script's trap writes the line it stopped at: a file of its own in the temp folder,
@@ -98,6 +100,19 @@ impl Drop for Told {
     }
 }
 
+/// `said` as a terminal is written to: each line ended `\r\n`, as a hook's own output reaches
+/// its pane (its terminal adds the `\r`; a pipe does not).
+pub fn as_a_terminal_shows(said: &[u8]) -> Vec<u8> {
+    let mut shown = Vec::with_capacity(said.len() + said.len() / 16);
+    for (at, byte) in said.iter().enumerate() {
+        if *byte == b'\n' && (at == 0 || said[at - 1] != b'\r') {
+            shown.push(b'\r');
+        }
+        shown.push(*byte);
+    }
+    shown
+}
+
 /// What a login shell is asked, and what starts its answer: anything it prints first (a
 /// greeting in `.zprofile`) is before the mark. Programs by their path and nothing quoted, so any
 /// shell reads it (zsh, bash, fish).
@@ -106,11 +121,21 @@ const ENV_MARK: &str = "__OYEZ_ENV__";
 /// The longest a login shell may take to say its environment.
 pub const LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The most kept of what a login shell prints as it starts: its last bytes.
+const SAID_BYTES: usize = 16 * 1024;
+
+/// A login shell asked its environment: it, or why not; and what it printed on its errors as it
+/// started (a line of `.zprofile` that failed), its last `SAID_BYTES`.
+pub struct Asked {
+    pub env: Result<Env, String>,
+    pub said: Vec<u8>,
+}
+
 /// Your login shell's environment (`shell -l`, your login files read, as a command once ran in
 /// it), started with what `given` sets: what a hook is handed goes through it as it did when the
 /// hook ran in it (its `PATH` kept, your folders put before it). Why not, when it would not say.
 /// Runs your shell, with no terminal: off the UI thread.
-pub fn login_env(shell: &Path, given: impl FnOnce(&mut Command)) -> Result<Env, String> {
+pub fn login_env(shell: &Path, given: impl FnOnce(&mut Command)) -> Asked {
     let named = crate::words::named(shell);
     let mut login = Command::new(shell);
     login.args(["-l", "-c", &format!("/usr/bin/printf {ENV_MARK}; /usr/bin/env -0")]);
@@ -118,10 +143,18 @@ pub fn login_env(shell: &Path, given: impl FnOnce(&mut Command)) -> Result<Env, 
     crate::process::detach(&mut login);
     let output = match crate::process::output_within(login, LOGIN_TIMEOUT) {
         Ok(Some(output)) => output,
-        Ok(None) => return Err(say!("{named} did not say its environment within {} seconds", LOGIN_TIMEOUT.as_secs())),
-        Err(e) => return Err(say!("{named} would not start: {}", crate::words::disk(&e))),
+        Ok(None) => {
+            let why = say!("{named} did not say its environment within {} seconds", LOGIN_TIMEOUT.as_secs());
+            return Asked { env: Err(why), said: Vec::new() };
+        }
+        Err(e) => {
+            let why = say!("{named} would not start: {}", crate::words::disk(&e));
+            return Asked { env: Err(why), said: Vec::new() };
+        }
     };
-    read_env(&output.stdout).ok_or_else(|| say!("{named} did not say its environment"))
+    let said = output.stderr[output.stderr.len().saturating_sub(SAID_BYTES)..].to_vec();
+    let env = read_env(&output.stdout).ok_or_else(|| say!("{named} did not say its environment"));
+    Asked { env, said }
 }
 
 /// The environment `env -0` printed after `ENV_MARK`, each variable ended by a NUL: what follows
@@ -159,6 +192,12 @@ mod tests {
         assert_eq!(lines[1], "echo two");
         let odd = Path::new("/tmp/it's/at");
         assert_eq!(super::script("false", odd), "false", "a file it cannot name: no trap, the script as written");
+    }
+
+    #[test]
+    fn what_a_login_shell_printed_reads_as_a_terminal_shows_it() {
+        assert_eq!(as_a_terminal_shows(b"one\ntwo\r\n\n"), b"one\r\ntwo\r\n\r\n");
+        assert_eq!(as_a_terminal_shows(b""), b"");
     }
 
     #[test]

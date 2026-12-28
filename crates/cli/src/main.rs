@@ -424,11 +424,16 @@ fn exec(machine: &Machine, copy: &Copy, hook: &Hook) -> Ended {
         command.env(oyez_core::setup::MAIN_CHECKOUT, &copy.main_checkout).env(oyez_core::setup::REPO, &copy.name);
     };
     let told = shell::Told::new();
-    let mut command =
-        match shell::command_with(shell::ZSH.as_ref(), machine.login_shell.as_deref(), &hook.cmd, &told, given) {
-            Ok(command) => command,
-            Err(why) => return Ended { exit: Err(why), took: started.elapsed(), line: None },
-        };
+    let made = shell::command_with(shell::ZSH.as_ref(), machine.login_shell.as_deref(), &hook.cmd, &told, given);
+    // What your login shell printed as it started, as when the command ran in it.
+    if !made.said.is_empty() {
+        use std::io::Write;
+        let _ = std::io::stderr().write_all(&made.said);
+    }
+    let mut command = match made.command {
+        Ok(command) => command,
+        Err(why) => return Ended { exit: Err(why), took: started.elapsed(), line: None },
+    };
     let status = command.current_dir(&copy.dir).status();
     let exit = status.map(|status| status.code()).map_err(|e| say!("zsh would not start: {}", words::disk(&e)));
     let failed = !matches!(exit, Ok(Some(0)));

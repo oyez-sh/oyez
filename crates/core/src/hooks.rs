@@ -256,11 +256,16 @@ pub fn run_watched(step: Step, runner: &Runner, watch: Option<&Watch>) -> Ran {
         }
     };
     let told = crate::shell::Told::new();
-    let mut command =
-        match crate::shell::command_with(&runner.shell, runner.login.as_deref(), &step.command, &told, given) {
-            Ok(command) => command,
-            Err(why) => return done(step, Outcome::NotStarted(why), String::new()),
-        };
+    let made = crate::shell::command_with(&runner.shell, runner.login.as_deref(), &step.command, &told, given);
+    // What your login shell printed as it started shows first, as when the hook ran in it.
+    let said = crate::shell::as_a_terminal_shows(&made.said);
+    if let Some(watch) = watch.filter(|_| !said.is_empty()) {
+        (watch.out)(&said);
+    }
+    let mut command = match made.command {
+        Ok(command) => command,
+        Err(why) => return done(step, Outcome::NotStarted(why), tail(&said)),
+    };
     command
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -279,8 +284,8 @@ pub fn run_watched(step: Step, runner: &Runner, watch: Option<&Watch>) -> Ran {
             return done(step, Outcome::NotStarted(why), String::new());
         }
     };
-    // Its output, as it comes, watched; the last of it held.
-    let held = Arc::new(Mutex::new(std::collections::VecDeque::<u8>::new()));
+    // Its output, as it comes, watched; the last of it held, after what your login shell said.
+    let held = Arc::new(Mutex::new(std::collections::VecDeque::<u8>::from(said)));
     let (read_all, reader_done) = mpsc::channel();
     {
         let (held, watch) = (held.clone(), watch.cloned());
