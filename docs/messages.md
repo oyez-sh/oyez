@@ -252,7 +252,7 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
 - `{named} would not start: {}`
   after `could not start:`, of a hook or a setup command: your login shell, asked its environment
   before it runs, would not start.
-  > fish would not start: there is no such file
+  > fish would not start: No such file or directory
 - `{named} did not say its environment within {} seconds`
   as above: your login shell took longer than that.
   > fish did not say its environment within 30 seconds

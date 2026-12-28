@@ -307,6 +307,18 @@ fn a_failure_it_is_told_to_go_on_past_goes_on() {
 }
 
 #[test]
+fn a_failure_in_a_function_or_a_subshell_is_said_where_the_block_called_or_opened_it() {
+    let dir = TempDir::new();
+    let function = "check() {\n  echo checking\n  false\n}\necho start\ncheck\ntouch never\n";
+    assert_eq!(stops(&dir, &[function]), [(Outcome::Failed(Some(1)), Some(6))]);
+    let subshell = "echo start\n(\n  cd /\n  false\n)\ntouch never\n";
+    assert_eq!(stops(&dir, &[subshell]), [(Outcome::Failed(Some(1)), Some(2))]);
+    // Told to go on (`set +e`), its failures stop nothing, so they are not where it stopped.
+    assert_eq!(stops(&dir, &["set +e\nfalse\nexit 2\n"]), [(Outcome::Failed(Some(2)), None)]);
+    assert!(!dir.0.join("never").exists());
+}
+
+#[test]
 fn a_pipeline_fails_when_its_left_side_does() {
     let dir = TempDir::new();
     assert_eq!(stops(&dir, &["echo a\nfalse | cat\ntouch never\n"]), [(Outcome::Failed(Some(1)), Some(2))]);
