@@ -90,7 +90,7 @@ pub fn failed_words(title: &str, ran: &Ran) -> String {
         (Outcome::Failed(_), Some(repo)) => say!("{how} in {repo}"),
         _ => how,
     };
-    match ran.failed_line().filter(|line| line.number.is_some() || line.text != title) {
+    match ran.failed_line_beside(title) {
         Some(line) => format!("{how}{}", line.after_failed()),
         None => how,
     }

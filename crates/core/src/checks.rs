@@ -98,8 +98,7 @@ impl Checks {
             Some(failed) => said(failed),
             None => ran.iter().find_map(said),
         };
-        let title = &check.title;
-        check.line = failed.and_then(Ran::failed_line).filter(|line| line.number.is_some() || line.text != *title);
+        check.line = failed.and_then(|failed| failed.failed_line_beside(&check.title));
     }
 
     /// Retried from hook `at`: it and those after it wait their turn again, the task moved to

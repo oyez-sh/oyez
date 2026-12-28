@@ -72,6 +72,12 @@ impl Ran {
             _ => None,
         }
     }
+
+    /// As `failed_line`, beside the hook said as `title`: none when its one line is what names
+    /// it (`git push failed`, never `git push failed: git push`).
+    pub fn failed_line_beside(&self, title: &str) -> Option<FailedLine> {
+        self.failed_line().filter(|line| line.number.is_some() || line.text != title)
+    }
 }
 
 /// The line of a failed `command` that failed: in a block, the line a failed command stopped it
