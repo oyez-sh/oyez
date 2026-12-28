@@ -16,6 +16,22 @@ pub fn spawning() -> MutexGuard<'static, ()> {
     SPAWNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// `command` started in a session of its own, with no terminal: a shell started for what it says
+/// (your login shell, asked its PATH) never takes the one oyez runs in.
+pub fn detach(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    unsafe extern "C" {
+        fn setsid() -> i32;
+    }
+    // SAFETY: `setsid` is async-signal-safe, called in the child between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            setsid();
+            Ok(())
+        })
+    };
+}
+
 /// `command` started, holding `spawning`.
 pub fn spawn(command: &mut Command) -> io::Result<Child> {
     let _spawning = spawning();
