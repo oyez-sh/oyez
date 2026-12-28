@@ -954,7 +954,7 @@ impl Workspace {
         let ended = oyez_core::moving::ended_words(ran);
         let output = ran.tail.clone();
         let failed = stopped.failed.clone();
-        let how = format!("failed ({ended})");
+        let how = oyez_core::moving::how_failed(ran);
         let message = oyez_core::hook_run::message(&cmd, &how, &column, stopped.back.as_deref(), &output);
         let copy = oyez_core::hook_run::copied(&format!("{failed} ({ended})"), &cmd, &output);
         let foot = oyez_core::hook_run::failed_foot(&column, stopped.back.as_deref());
@@ -1196,9 +1196,7 @@ impl Workspace {
             let trust = oyez_core::hook_trust::load(&root);
             let mut prepared = hooks::prepare(&root, &machine, &run);
             // `oyez` in a hook is this app's and reaches it, as in its panes.
-            if let Some(runner) = &mut prepared.runner {
-                runner.env.extend(handed);
-            }
+            prepared.runner.env.extend(handed);
             (prepared, trust)
         });
         self.moves.insert(task.clone(), moving);
@@ -3158,7 +3156,7 @@ mod tests {
         let machine = Machine {
             work: root_work(vault),
             clones: vault.0.join("clones.json"),
-            hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+            login_shell: None,
             hook_defaults: vault.0.join("hooks.yml"),
             found_in: None,
         };
@@ -4354,7 +4352,7 @@ mod tests {
         let machine = Machine {
             work: root_work(&vault),
             clones: vault.0.join("clones.json"),
-            hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+            login_shell: None,
             hook_defaults: vault.0.join("hooks.yml"),
             found_in: None,
         };

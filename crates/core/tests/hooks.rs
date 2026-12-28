@@ -1,4 +1,5 @@
-//! The hooks runner on real processes: `/bin/sh -c` stands in for your login shell.
+//! The hooks runner on real processes, in the shell every hook runs in (`shell::ZSH`), given
+//! oyez's own environment where your login shell's would be.
 
 mod common;
 
@@ -11,8 +12,8 @@ use oyez_core::hooks::{Outcome, Place, Runner, Step, Watch, run_all, run_watched
 
 fn runner(timeout: Duration) -> Runner {
     Runner {
-        shell: "/bin/sh".into(),
-        shell_args: vec!["-c".into()],
+        shell: oyez_core::shell::ZSH.into(),
+        login: None,
         env: vec![("TASK_ID".into(), "fix-auth".into())],
         timeout,
     }
@@ -140,13 +141,13 @@ fn a_hook_whose_place_is_gone_says_it_could_not_start() {
     let _ = Step { command: String::new(), name: None, place: missing[0].clone() };
 }
 
-/// This Mac, all of it in `dir`: its task folders, its clones (none), `/bin/sh` for hooks, and its
-/// default hooks.
+/// This Mac, all of it in `dir`: its task folders, its clones (none), oyez's own environment for
+/// hooks, and its default hooks.
 fn machine(dir: &TempDir) -> oyez_core::machine::Machine {
     oyez_core::machine::Machine {
         work: dir.0.join("work"),
         clones: dir.0.join("repos.json"),
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
         found_in: None,
     }
@@ -224,7 +225,7 @@ fn a_watched_hook_is_written_as_its_pane_shows_it_headed_and_ended() {
     let dir = TempDir::new();
     let vault = dir.0.join("vault");
     fs::create_dir_all(&vault).unwrap();
-    let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n      - name: check\n        cmd: echo checked\n      - name: push\n        cmd: echo refused >&2; exit 1\n";
+    let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n      - name: check\n        cmd: echo checked\n      - name: push\n        cmd: |\n          echo refused >&2\n          false\n          echo pushed\n";
     let done = prepare(&vault, &machine(&dir), &run("done", config));
     let seen = Arc::new(Mutex::new(Vec::<u8>::new()));
     let out = {
@@ -252,29 +253,118 @@ fn a_watched_hook_is_written_as_its_pane_shows_it_headed_and_ended() {
             "\u{258d} \u{2713} check",
             "",
             "\u{258d} 2 of 2 \u{b7} push",
-            "\u{258d} echo refused >&2; exit 1",
+            "\u{258d} echo refused >&2\u{2026}",
             "refused",
-            "\u{258d} \u{d7} push failed \u{b7} exit 1",
+            "\u{258d} \u{d7} push failed at line 2: false \u{b7} exit 1",
         ],
         "{shown}"
     );
 }
 
 #[test]
-fn a_hook_with_no_shell_to_run_in_never_passes() {
+fn a_hook_whose_shell_is_not_there_never_passes() {
+    let dir = TempDir::new();
+    let runner = Runner { shell: "/nowhere/zsh".into(), ..runner(Duration::from_secs(10)) };
+    let ran = run_all(steps(&hooks(&["true"]), &here(&dir)), &runner, |_| {});
+    assert!(
+        matches!(&ran[0].outcome, Outcome::NotStarted(why) if why.starts_with("zsh would not start")),
+        "it could not start, never ok: {ran:?}"
+    );
+}
+
+/// How each of `commands` went, run as hooks in `dir`, and the line each stopped at.
+fn stops(dir: &TempDir, commands: &[&str]) -> Vec<(Outcome, Option<usize>)> {
+    let ran = run_all(steps(&hooks(commands), &here(dir)), &runner(Duration::from_secs(10)), |_| {});
+    ran.into_iter().map(|ran| (ran.outcome, ran.stopped_at)).collect()
+}
+
+#[test]
+fn a_block_stops_at_its_first_failed_line_and_says_which() {
+    let dir = TempDir::new();
+    assert_eq!(stops(&dir, &["false\ntouch two\ntouch three\n"]), [(Outcome::Failed(Some(1)), Some(1))]);
+    assert_eq!(dir.names(), Vec::<String>::new(), "nothing after it ran");
+    let missing = stops(&dir, &["touch one\nno-such-program --at-all\ntouch three\n"]);
+    assert_eq!(missing, [(Outcome::Failed(Some(127)), Some(2))]);
+    assert_eq!(dir.names(), ["one"]);
+}
+
+#[test]
+fn a_failure_inside_a_loop_is_said_at_its_own_line() {
+    let dir = TempDir::new();
+    let looped = "echo start\nfor i in 1 2 3; do\n  echo $i\n  test $i -lt 2\ndone\ntouch after\n";
+    assert_eq!(stops(&dir, &[looped]), [(Outcome::Failed(Some(1)), Some(4))]);
+    assert!(!dir.0.join("after").exists());
+}
+
+#[test]
+fn a_failure_it_is_told_to_go_on_past_goes_on() {
+    let dir = TempDir::new();
+    let on = "false || true\nif false; then exit 9; fi\ngit -C /nowhere status 2>/dev/null && exit 9\ntouch went-on\n";
+    assert_eq!(stops(&dir, &[on]), [(Outcome::Ok, None)]);
+    assert!(dir.0.join("went-on").exists());
+    // A script that ends itself says why in its own words: no line stopped it.
+    assert_eq!(stops(&dir, &["echo no >&2\nexit 3\n"]), [(Outcome::Failed(Some(3)), None)]);
+}
+
+#[test]
+fn a_pipeline_fails_when_its_left_side_does() {
+    let dir = TempDir::new();
+    assert_eq!(stops(&dir, &["echo a\nfalse | cat\ntouch never\n"]), [(Outcome::Failed(Some(1)), Some(2))]);
+    assert!(!dir.0.join("never").exists());
+}
+
+#[test]
+fn a_hook_of_one_line_stops_at_its_first_failed_command() {
+    let dir = TempDir::new();
+    assert_eq!(stops(&dir, &["false; touch never"]), [(Outcome::Failed(Some(1)), Some(1))]);
+    assert!(!dir.0.join("never").exists());
+}
+
+/// A login shell, `fish` in `dir`, that does what yours would (`.zprofile`, fish's config): greets
+/// you, puts its own folder first on what PATH it is handed, sets a variable, and runs what it is
+/// given.
+fn login_shell(dir: &TempDir) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let shell = dir.file(
+        "fish",
+        "#!/bin/sh\necho 'Welcome to fish'\nexport PATH=\"/login/bin:$PATH\" FROM_LOGIN=yes\nexec /bin/sh -c \"$3\"\n",
+    );
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+    shell
+}
+
+#[test]
+fn what_a_hook_is_handed_goes_through_your_login_shell_as_before() {
+    let dir = TempDir::new();
+    let runner = Runner {
+        login: Some(login_shell(&dir)),
+        env: vec![("PATH".into(), "/oyez/bin:/usr/bin:/bin".into()), ("TASK_ID".into(), "fix-auth".into())],
+        ..runner(Duration::from_secs(10))
+    };
+    let ran = run_all(steps(&hooks(&["echo $PATH $TASK_ID $FROM_LOGIN"]), &here(&dir)), &runner, |_| {});
+    assert_eq!(
+        ran[0].tail, "/login/bin:/oyez/bin:/usr/bin:/bin fix-auth yes",
+        "the oyez it is handed kept, after yours"
+    );
+    let gone = Runner { login: Some(dir.0.join("no-such-shell")), ..runner };
+    let ran = run_all(steps(&hooks(&["true"]), &here(&dir)), &gone, |_| {});
+    assert!(
+        matches!(&ran[0].outcome, Outcome::NotStarted(why) if why.starts_with("no-such-shell would not start")),
+        "never run without your environment: {:?}",
+        ran[0].outcome
+    );
+}
+
+#[test]
+fn a_hook_runs_in_zsh_whatever_your_shell_given_its_environment() {
     use oyez_core::hooks::prepare;
     let dir = TempDir::new();
     let vault = dir.0.join("vault");
     fs::create_dir_all(&vault).unwrap();
-    let mut machine = machine(&dir);
-    machine.hooks_shell = Vec::new();
-    let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done: [\"true\"]\n";
-    let done = prepare(&vault, &machine, &run("done", config));
-    let ran = done.run_hook(0);
-    assert!(
-        matches!(ran.as_slice(), [only] if matches!(only.outcome, Outcome::NotStarted(_))),
-        "it could not start, never ok: {ran:?}"
-    );
+    let machine = oyez_core::machine::Machine { login_shell: Some(login_shell(&dir)), ..machine(&dir) };
+    let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done: [\"echo $ZSH_NAME $FROM_LOGIN $TASK_ID\"]\n";
+    let ran = prepare(&vault, &machine, &run("done", config)).run_hook(0);
+    assert_eq!((&ran[0].outcome, ran[0].tail.as_str()), (&Outcome::Ok, "zsh yes fix-auth"));
 }
 
 #[test]

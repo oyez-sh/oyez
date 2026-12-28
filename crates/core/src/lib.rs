@@ -76,6 +76,7 @@ pub mod search;
 pub mod selection;
 pub mod settings;
 pub mod setup;
+pub mod shell;
 pub mod socket;
 pub mod space;
 pub mod space_file;

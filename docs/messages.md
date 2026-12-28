@@ -247,14 +247,22 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
   after `could not start:`.
   > the api folder it runs in is not there
 - `{} would not start: {}`
-  after `could not start:`: your login shell would not start.
+  after `could not start:`: the shell hooks run in (`/bin/zsh`) would not start.
   > zsh would not start: oyez is not allowed to write there
+- `{named} would not start: {}`
+  after `could not start:`, of a hook or a setup command: your login shell, asked its environment
+  before it runs, would not start.
+  > fish would not start: there is no such file
+- `{named} did not say its environment within {} seconds`
+  as above: your login shell took longer than that.
+  > fish did not say its environment within 30 seconds
+- `{named} did not say its environment`
+  as above: it ended without saying it.
+  > fish did not say its environment
 - `The hooks {name} ran before oyez quit could not be shown again: move it again to run them.`
   status bar, at launch: a run of hooks that failed or was cut short as oyez quit comes back in
   its pane, its retry with it; this, when it cannot be read.
   > The hooks fix-auth ran before oyez quit could not be shown again: move it again to run them.
-- `this Mac has no shell to run hooks in`
-  after `could not start:`.
 - `it ran nowhere`
   after `could not start:`.
 - `its run stopped short: oyez has a bug`
@@ -298,9 +306,7 @@ In the task's pane, each line oyez writes after a violet bar (`oyez-setup`).
 - `could not start: {why}`
   `oyez setup`, coral, under a command.
   > could not start: zsh would not start: oyez is not allowed to write there
-- `this Mac has no shell to run it in`
-  after `could not start:`.
-- `{shell} would not start: {}`
+- `zsh would not start: {}`
   after `could not start:`.
   > /bin/zsh would not start: oyez is not allowed to write there
 - `not kept as trusted ({e}): it is asked about next time`

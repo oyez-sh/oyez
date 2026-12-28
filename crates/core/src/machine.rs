@@ -1,5 +1,6 @@
-//! This Mac's own: where its task folders and its clones are, the shell its hooks run in and its
-//! default hooks (decisions.md §5, §11). Never in a vault: a vault is shared, these are per machine.
+//! This Mac's own: where its task folders and its clones are, the shell whose environment its
+//! hooks get and its default hooks (decisions.md §5, §11). Never in a vault: a vault is shared,
+//! these are per machine.
 
 use std::path::{Path, PathBuf};
 
@@ -12,9 +13,9 @@ pub struct Machine {
     pub work: PathBuf,
     /// The clones this machine knows (`repos.json`).
     pub clones: PathBuf,
-    /// The shell lifecycle hooks run in, and what it is given before a hook: your login shell, so
-    /// a hook has your PATH.
-    pub hooks_shell: Vec<String>,
+    /// The shell whose environment hooks are given, so a hook has your PATH: your login shell.
+    /// `None`, oyez's own. Hooks run in `shell::ZSH` whatever it is.
+    pub login_shell: Option<PathBuf>,
     /// The app's default hooks (`hooks.yml` in oyez's folder).
     pub hook_defaults: PathBuf,
     /// Where clones are found without being linked: your home folder.
@@ -22,10 +23,14 @@ pub struct Machine {
 }
 
 /// Your login shell and what it is given before a command (`-l -c`), so the command has your
-/// `PATH`: what hooks run in, and Homebrew when oyez updates.
+/// `PATH`: what Homebrew runs in when oyez updates.
 pub fn login_shell() -> Vec<String> {
-    let shell = std::env::var("SHELL").ok().filter(|shell| !shell.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
-    vec![shell, "-l".into(), "-c".into()]
+    vec![your_shell().to_string_lossy().into_owned(), "-l".into(), "-c".into()]
+}
+
+/// Your login shell (`SHELL`), else macOS's default.
+pub fn your_shell() -> PathBuf {
+    std::env::var_os("SHELL").filter(|shell| !shell.is_empty()).map_or_else(|| "/bin/zsh".into(), PathBuf::from)
 }
 
 impl Machine {
@@ -42,7 +47,7 @@ impl Machine {
         Machine {
             work,
             clones: support.join("repos.json"),
-            hooks_shell: login_shell(),
+            login_shell: Some(your_shell()),
             hook_defaults: support.join("hooks.yml"),
             found_in: home,
         }
