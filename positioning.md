@@ -159,7 +159,8 @@ copy still lacks named (§5).
 
 **Worth:** five features on one codebase at once, with none of the juggling: a copy of each repo
 the task touches, set up before you start and cleaned up after the merge, never one made by hand;
-and five tasks in flight feel like five desks, not one desk with fifty tabs. Context lives in the task, not in your head.
+and five tasks in flight feel like five desks, not one desk with fifty tabs. Context lives in the
+task, not in your head.
 
 ### Pillar 3. Be sure of the work before the PR exists.
 
@@ -457,8 +458,9 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
   font is: one stroke the same number of dots in every letter, the O, the Y and the dot
   mirror-true, no corner dropped. Octants (2 by 4 dots a cell) in oyez's own panes, which draw
   them; quadrants (2 by 2) anywhere else, every monospace font having them. In the terminal's own
-  text colour (bone with true colour, never lime, blue, coral or violet), then the headline in
-  bold with the version at the 80th column, then the close. Under 80 columns the 40-column box,
+  text colour (bone with true colour, never lime, blue, coral or violet), then the mantra in
+  capitals and bold with the version at the 80th column, then its second line, "Your agents work.
+  You decide." (§7 here). Under 80 columns the 40-column box,
   under 40 ` OYEZ. ` in reverse video, with `TERM=dumb` the words alone. On `--help`, and on the
   first task's welcome (`oyez welcome`, David, 12 December 2026: the first thing a new vault's
   shell shows); when its output is not a terminal, plain text. Nothing else in the command is
