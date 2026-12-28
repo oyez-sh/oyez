@@ -157,9 +157,9 @@ copy still lacks named (§5).
 - Every terminal has a handle, four made-up letters beside what runs in it (`tamo claude`,
   `rizu nodemon`): say it, type it, or copy it with ⌘L, and your agent reads that pane by it (§6).
 
-**Worth:** five features on one codebase at once, with none of the juggling: no worktree made by
-hand, no `.env` copied again, no copy left to clean up; and five tasks in flight feel like five
-desks, not one desk with fifty tabs. Context lives in the task, not in your head.
+**Worth:** five features on one codebase at once, with none of the juggling: a copy of each repo
+the task touches, set up before you start and cleaned up after the merge, never one made by hand;
+and five tasks in flight feel like five desks, not one desk with fifty tabs. Context lives in the task, not in your head.
 
 ### Pillar 3. Be sure of the work before the PR exists.
 
