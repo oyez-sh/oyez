@@ -19,6 +19,7 @@ use oyez_core::machine::Machine;
 use oyez_core::protocol::{Reply, Request, Sent};
 use oyez_core::settings;
 use oyez_core::setup::{self, Answer, Copy, Ended, Ink, Setup};
+use oyez_core::shell;
 use oyez_core::socket::{self, ClientError};
 use oyez_core::space::PaneId;
 use oyez_core::task::TaskId;
@@ -414,22 +415,30 @@ fn ink() -> Ink {
     if std::io::stdout().is_terminal() { Ink::terminal() } else { Ink::plain() }
 }
 
-/// Runs a setup command in its copy through your login shell, as hooks run, in this terminal:
-/// what it prints shows as it prints it, and it can ask you things.
+/// Runs a setup command in its copy as hooks run (`shell::ZSH`, with your login shell's
+/// environment), in this terminal: what it prints shows as it prints it, and it can ask you
+/// things.
 fn exec(machine: &Machine, copy: &Copy, hook: &Hook) -> Ended {
     let started = std::time::Instant::now();
-    let Some((shell, args)) = machine.hooks_shell.split_first() else {
-        return Ended { exit: Err(say!("this Mac has no shell to run it in")), took: started.elapsed() };
+    let given = |command: &mut std::process::Command| {
+        command.env(oyez_core::setup::MAIN_CHECKOUT, &copy.main_checkout).env(oyez_core::setup::REPO, &copy.name);
     };
-    let status = std::process::Command::new(shell)
-        .args(args)
-        .arg(&hook.cmd)
-        .current_dir(&copy.dir)
-        .env(oyez_core::setup::MAIN_CHECKOUT, &copy.main_checkout)
-        .env(oyez_core::setup::REPO, &copy.name)
-        .status();
-    let exit = status.map(|status| status.code()).map_err(|e| say!("{shell} would not start: {}", words::disk(&e)));
-    Ended { exit, took: started.elapsed() }
+    let told = shell::Told::new();
+    let made = shell::command_with(shell::ZSH.as_ref(), machine.login_shell.as_deref(), &hook.cmd, &told, given);
+    // What your login shell printed as it started, as when the command ran in it.
+    if !made.said.is_empty() {
+        use std::io::Write;
+        let _ = std::io::stderr().write_all(&made.said);
+    }
+    let mut command = match made.command {
+        Ok(command) => command,
+        Err(why) => return Ended { exit: Err(why), took: started.elapsed(), line: None },
+    };
+    let status = command.current_dir(&copy.dir).status();
+    let exit = status.map(|status| status.code()).map_err(|e| say!("zsh would not start: {}", words::disk(&e)));
+    let failed = !matches!(exit, Ok(Some(0)));
+    let line = failed.then(|| oyez_core::hooks::failed_line(&hook.cmd, told.line())).flatten();
+    Ended { exit, took: started.elapsed(), line }
 }
 
 /// `oyez setup`: sets this pane's task's copies up as `repos.yml` says, before your eyes, and says

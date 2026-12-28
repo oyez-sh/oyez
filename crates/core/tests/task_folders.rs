@@ -27,7 +27,7 @@ fn machine(dir: &Path, found_in: Option<PathBuf>) -> oyez_core::machine::Machine
     oyez_core::machine::Machine {
         work: dir.join("work"),
         clones: dir.join("repos.json"),
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: dir.join("hooks.yml"),
         found_in,
     }
@@ -176,7 +176,7 @@ fn a_task_s_repo_not_linked_is_found_in_the_home_folder() {
     let machine = oyez_core::machine::Machine {
         work: dir.0.join("work"),
         clones: dir.0.join("repos.json"),
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
         found_in: Some(dir.0.join("src")),
     };
@@ -196,7 +196,7 @@ fn making_a_task_s_folder_says_the_copies_it_just_made_and_only_then() {
     let machine = oyez_core::machine::Machine {
         work: dir.0.join("work"),
         clones: dir.0.join("repos.json"),
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
         found_in: None,
     };
@@ -619,7 +619,7 @@ fn a_task_whose_file_moved_by_hand_finds_its_copies_on_its_new_board() {
     let machine = oyez_core::machine::Machine {
         work: dir.0.join("work"),
         clones: dir.0.join("repos.json"),
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
         found_in: None,
     };

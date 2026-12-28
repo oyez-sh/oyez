@@ -2421,7 +2421,7 @@ mod tests {
         crate::test_support::write(work.0.join("boards/team/x.md"), "---\nstatus: done\n---\n# X\n");
         assert!(until(cx, &|cx| bounds(cx, "stopped-elsewhere-x").is_some()), "said in the vault shown");
         let said = cx.update(|_, cx| crate::window::stopped_elsewhere_words(cx));
-        assert_eq!(said, [("work".to_string(), x.clone(), "tests failed".to_string())]);
+        assert_eq!(said, [("work".to_string(), x.clone(), "tests failed: exit 3".to_string())]);
         let at = bounds(cx, "stopped-elsewhere-x").unwrap().center();
         cx.simulate_click(at, Modifiers::default());
         let behind = |cx: &mut VisualTestContext| {

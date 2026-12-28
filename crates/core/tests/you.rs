@@ -32,7 +32,7 @@ fn machine(dir: &TempDir) -> Machine {
     Machine {
         work: dir.0.join("work"),
         clones: dir.0.join("support/repos.json"),
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: dir.0.join("support/hooks.yml"),
         found_in: None,
     }

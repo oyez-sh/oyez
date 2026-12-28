@@ -37,9 +37,10 @@ fn path(path: &Path) -> &str {
 #[test]
 fn one_binary_per_mac_is_joined_into_one_for_both() {
     let dir = TempDir::new("universal");
-    // `true` is universal already: taken apart, then joined again.
+    // `true` is universal already: taken apart, then joined again. A slice this `lipo` cannot name
+    // (macOS 27's `arm64e.x1`, said `unknown(16777228,12)`) it cannot take out either: left aside.
     let archs = said("lipo", &["-archs", "/usr/bin/true"]);
-    let archs: Vec<&str> = archs.split_whitespace().collect();
+    let archs: Vec<&str> = archs.split_whitespace().filter(|arch| !arch.starts_with("unknown(")).collect();
     assert!(archs.len() >= 2, "{archs:?}");
     let parts: Vec<PathBuf> = archs
         .iter()

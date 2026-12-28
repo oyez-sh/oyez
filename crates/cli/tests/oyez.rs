@@ -893,6 +893,16 @@ fn a_failed_command_fails_setup_and_says_how_to_run_it_again() {
 }
 
 #[test]
+fn a_setup_command_stops_at_its_first_failed_line_and_says_which() {
+    let world = World::new("github.com/org/api:\n  setup:\n    - |\n      touch one\n      false\n      touch three\n");
+    world.trust("touch one\nfalse\ntouch three\n");
+    let (code, out, _) = world.oyez(&world.root, &["setup"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("\u{d7} failed at line 2: false \u{b7} exit 1"), "{out}");
+    assert!(world.copy().join("one").exists() && !world.copy().join("three").exists(), "{out}");
+}
+
+#[test]
 fn link_links_a_file_of_your_checkout_into_this_copy_and_every_task_s() {
     let world = World::new("");
     world.oyez(&world.root, &["setup"]);

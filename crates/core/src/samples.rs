@@ -159,8 +159,13 @@ pub fn expected() -> Samples {
             column: "done".into(),
             at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_765_620_000),
             checks: vec![
-                Check { title: "cargo test".into(), state: State::Failed, said: Some("40 passed, 1 failed".into()) },
-                Check { title: "push".into(), state: State::NotRun, said: None },
+                Check {
+                    title: "cargo test".into(),
+                    state: State::Failed,
+                    said: Some("40 passed, 1 failed".into()),
+                    line: None,
+                },
+                Check { title: "push".into(), state: State::NotRun, said: None, line: None },
             ],
             since: None,
             back_in: Some("review".into()),
