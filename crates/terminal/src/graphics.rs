@@ -236,6 +236,15 @@ pub fn cells(columns: u32, rows: u32, (width, height): (u32, u32), pane: Pane) -
 /// Keys images get, unique in the app, so a view's cache never mistakes one pane's for another's.
 static NEXT_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// A placement as a pane keeps it: its image's key, the cells it covers, the part of it shown.
+#[derive(Clone, Copy)]
+struct Placement {
+    key: u64,
+    columns: u32,
+    rows: u32,
+    crop: Crop,
+}
+
 /// A pane's images and their placements, bounded.
 #[derive(Default)]
 pub struct Store {
@@ -243,8 +252,8 @@ pub struct Store {
     images: std::collections::HashMap<u64, (Image, u64)>,
     /// The program's numbers for its images.
     by_id: std::collections::HashMap<u32, u64>,
-    /// Each placement: its image, columns, rows and the part shown; and their order, oldest first.
-    placements: std::collections::HashMap<u32, (u64, u32, u32, Crop)>,
+    /// Each placement by its number; and their order, oldest first.
+    placements: std::collections::HashMap<u32, Placement>,
     order: std::collections::VecDeque<u32>,
     /// The last placement number given (1 to 2^24 - 1, then round again).
     last: u32,
@@ -258,7 +267,7 @@ pub struct Store {
 impl Store {
     /// The placement a placeholder names, while it and its image are kept.
     pub fn placed(&self, placement: u32) -> Option<Placed> {
-        let (key, columns, rows, crop) = *self.placements.get(&placement)?;
+        let Placement { key, columns, rows, crop } = *self.placements.get(&placement)?;
         let (image, _) = self.images.get(&key)?;
         Some(Placed { image: image.clone(), columns, rows, crop })
     }
@@ -304,7 +313,7 @@ impl Store {
     fn place(&mut self, key: u64, columns: u32, rows: u32, crop: Crop) -> u32 {
         self.last = self.last % 0xff_ffff + 1;
         let placement = self.last;
-        self.placements.insert(placement, (key, columns, rows, crop));
+        self.placements.insert(placement, Placement { key, columns, rows, crop });
         self.order.retain(|kept| *kept != placement);
         self.order.push_back(placement);
         while self.order.len() > MAX_PLACEMENTS {
@@ -325,7 +334,7 @@ impl Store {
         match what {
             b'i' | b'I' => {
                 let Some(&key) = self.by_id.get(&id) else { return };
-                self.placements.retain(|_, (image, ..)| *image != key);
+                self.placements.retain(|_, placed| placed.key != key);
                 let placements = &self.placements;
                 self.order.retain(|placement| placements.contains_key(placement));
                 if what == b'I' {
