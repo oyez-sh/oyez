@@ -525,7 +525,9 @@ feelings, and anything that belongs to none is cut. Each act has its title (Davi
 3. **Confidence: "Push without the flinch."** You are sure of the work before anyone else sees
    it: no half-second of doubt as the PR goes out. (Pillar 3, the foundations.)
 4. **Pride: "Look at what you shipped."** A week of finished work, laid out by day: the done
-   timeline (§6). Not a report for anyone else. Yours.
+   timeline (§6). Said plainly, the work showing it, no punchline (David, 28 December 2026: "pride
+   is not cringe"; "Not a report for anyone else. Yours." is retired). On the page, just before
+   the mantra.
 
 Then the close, the release: **"Never leave an agent waiting."**, the mantra (David, 28 December
 2026; it was "Your agents work. You decide.", §7 here).
@@ -590,6 +592,7 @@ surface, it is a bug.
 | "passing hooks say nothing"; a hook's output shown only when it fails, beside the agent  | 14 December 2026 (David), hooks run in a pane of the task (§9) | a run of hooks shows in its task's pane as it goes, and nowhere else       |
 | the About window at quiet volume: the icon small, a sign-off                             | 15 December 2026 (David)                                       | medium, as `--help`: the box once at the top, then its two lines           |
 | "a native Mac workspace for running coding agents", the category and the one line        | 28 December 2026 (David): "oyez is a Mac terminal"             | a Mac terminal for running coding agents in parallel                       |
+| "Not a report for anyone else. Yours.", pride's punchline                                | 28 December 2026 (David): "too cheesy"                         | the work, said plainly: the done column, a day at a time                   |
 
 ---
 
