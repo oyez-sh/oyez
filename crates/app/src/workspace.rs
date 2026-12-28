@@ -718,10 +718,13 @@ impl Workspace {
         let sheet = cx.new(|cx| NewTaskSheet::new(model, board, column, &[], clones_file, window, cx));
         let subscription = cx.subscribe_in(&sheet, window, |workspace, _, event: &SheetEvent, window, cx| {
             workspace.close_sheet(window, cx);
-            if let SheetEvent::Created { task, open } = event
-                && *open
-            {
-                workspace.open_task(task, window, cx);
+            match event {
+                SheetEvent::Created { task, open: true } => workspace.open_task(task, window, cx),
+                // Made on the board, it is shown there, its column scrolled into view.
+                SheetEvent::Created { task, open: false } => {
+                    workspace.board.update(cx, |board, cx| board.reveal_task(task, cx));
+                }
+                SheetEvent::Close => {}
             }
         });
         // This machine's clones, those found in the home folder too, and the repos repos.yml lists,
@@ -3863,6 +3866,27 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_task_created_in_a_column_out_of_view_brings_it_into_view(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        cx.simulate_resize(gpui::size(px(700.), px(700.)));
+        settle(cx);
+        let shown = cx.debug_bounds("board-scroll").unwrap();
+        assert!(cx.debug_bounds("column-3").unwrap().right() > shown.right(), "out of view to begin with");
+        workspace.update_in(cx, |w, window, cx| w.new_task(Some("done".into()), window, cx));
+        settle(cx);
+        cx.simulate_input("Fix the auth");
+        let sheet = workspace.read_with(cx, |w, _| w.sheet().cloned()).unwrap();
+        sheet.update_in(cx, |sheet, window, cx| sheet.create(false, window, cx));
+        crate::test_support::until(|| {
+            settle(cx);
+            !sheet_is_open(&workspace, cx)
+        });
+        let column = cx.debug_bounds("column-3").unwrap();
+        assert!(column.left() >= shown.left() && column.right() <= shown.right(), "{column:?} in {shown:?}");
+    }
+
+    #[gpui::test]
     fn command_enter_creates_and_opens_its_space(cx: &mut TestAppContext) {
         let vault = TempDir::vault(FILES);
         let (workspace, cx) = workspace(cx, &vault, None);
@@ -5636,6 +5660,29 @@ mod tests {
         assert_eq!(here(&workspace, cx), Location::Space(task("drag-cards")));
         assert!(workspace.read_with(cx, |w, _| w.space(&task("drag-cards")).is_some()));
         assert_eq!(windows::load(&vault.0).unwrap(), [Location::Space(task("drag-cards"))], "saved for next launch");
+    }
+
+    #[gpui::test]
+    fn the_board_is_scrolled_sideways_as_you_left_it_when_you_come_back_from_a_task(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        cx.simulate_resize(gpui::size(px(700.), px(700.)));
+        settle(cx);
+        let (at, before) = (cx.debug_bounds("column-0").unwrap().center(), cx.debug_bounds("column-3").unwrap().left());
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(-100.), px(0.))),
+            ..Default::default()
+        });
+        settle(cx);
+        let scrolled = cx.debug_bounds("column-3").unwrap().left();
+        assert_eq!(scrolled, before - px(100.), "scrolled");
+        workspace.update_in(cx, |w, window, cx| w.open_task(&task("drag-cards"), window, cx));
+        settle(cx);
+        assert!(cx.debug_bounds("column-3").is_none(), "in the task");
+        cx.simulate_keystrokes("cmd-[");
+        settle(cx);
+        assert_eq!(cx.debug_bounds("column-3").unwrap().left(), scrolled, "where it was");
     }
 
     #[gpui::test]

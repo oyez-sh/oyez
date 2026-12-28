@@ -204,6 +204,8 @@ pub mod layout {
     /// Columns share the width, none narrower than this; past that the board scrolls sideways.
     pub const COLUMN_MIN_WIDTH: f32 = 220.0;
     pub const COLUMN_GAP: f32 = S32;
+    /// A card dragged this near the board's left or right edge scrolls it that way.
+    pub const EDGE_SCROLL_ZONE: f32 = S48;
     /// A column header: one 18 px line of meta text, then this, then a hairline.
     pub const COLUMN_HEADER_PAD_BOTTOM: f32 = S8;
     pub const COLUMN_HEADER_GAP: f32 = S8;
@@ -762,6 +764,11 @@ pub mod motion {
     /// Finder is a removal then a write, perhaps reported apart. Its space, agents included,
     /// goes with it, so this errs long.
     pub const REMOVED_SETTLE: Duration = Duration::from_millis(2000);
+    /// How fast a card dragged to the board's very edge scrolls it, in pixels a second; slower
+    /// further in (`layout::EDGE_SCROLL_ZONE`). A feel dial.
+    pub const EDGE_SCROLL_SPEED: f32 = 1200.0;
+    /// The longest step of that scroll: a late frame does not jump the board.
+    pub const EDGE_SCROLL_STEP: Duration = Duration::from_millis(33);
     /// How often a board says its rows' ages again (`2m ago`).
     pub const AGES: Duration = Duration::from_secs(60);
 }

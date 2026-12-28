@@ -9,10 +9,11 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
-    InteractiveElement, IntoElement, ListAlignment, ListOffset, ListState, ParentElement, Pixels, Render, SharedString,
-    StatefulInteractiveElement, Styled, StyledText, Subscription, Task, WeakEntity, Window, actions, canvas, div, list,
-    prelude::FluentBuilder, px, relative,
+    AnyElement, App, AppContext, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
+    HitboxBehavior, Hsla, InteractiveElement, IntoElement, ListAlignment, ListOffset, ListState, OngoingScroll,
+    ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    StyledText, Subscription, Task, WeakEntity, Window, actions, canvas, div, list, prelude::FluentBuilder, px,
+    relative,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
 use oyez_core::board_view::{self, ColumnView, RowState, RowView, Side};
@@ -53,6 +54,10 @@ pub struct BoardView {
     columns: Vec<Rc<ColumnView>>,
     /// One per column: what it has laid out and where it is scrolled.
     lists: Vec<ListState>,
+    /// Where the board is scrolled sideways, kept while you are in a task.
+    scroll: ScrollHandle,
+    /// The trackpad gesture under way: the axis it started on, which it keeps.
+    swipe: Rc<RefCell<OngoingScroll>>,
     focus: FocusHandle,
     /// The row under the pointer: what ⌥← and ⌥→ move.
     hovered: Option<TaskId>,
@@ -83,6 +88,10 @@ pub struct BoardView {
     empty: Option<board_view::Empty>,
     /// The task being dragged, while it is.
     dragging: Option<DraggedTask>,
+    /// Where the pointer drags it.
+    drag_at: Option<gpui::Point<Pixels>>,
+    /// The last frame a card held near the board's edge scrolled it, while it does.
+    edge_frame: Option<std::time::Instant>,
     /// Each column's place as last painted: a dragged row's copy keeps its width, its menu sits
     /// under its `···`.
     placed: Rc<RefCell<Vec<Bounds<Pixels>>>>,
@@ -131,6 +140,8 @@ impl BoardView {
             board,
             columns: Vec::new(),
             lists: Vec::new(),
+            scroll: ScrollHandle::new(),
+            swipe: Rc::default(),
             focus: cx.focus_handle(),
             hovered: None,
             held: None,
@@ -144,6 +155,8 @@ impl BoardView {
             last_opened: None,
             heights: Rc::default(),
             dragging: None,
+            drag_at: None,
+            edge_frame: None,
             rang: BTreeSet::new(),
             empty: None,
             placed: Rc::default(),
@@ -188,6 +201,7 @@ impl BoardView {
         if self.board.as_deref() != Some(board) && self.model.read(cx).vault().board(board).is_some() {
             self.board = Some(board.to_string());
             self.lists.clear();
+            self.scroll.set_offset(gpui::Point::default());
             self.refresh(cx);
         }
     }
@@ -219,9 +233,47 @@ impl BoardView {
             && let Some(list) = self.lists.get(column)
         {
             list.scroll_to_reveal_item(index);
+            self.reveal_column(column);
         }
         self.selected = Some(next);
         cx.notify();
+    }
+
+    /// Shows the column `task` is in, as its file says: a task just made lands in view.
+    pub fn reveal_task(&mut self, task: &TaskId, cx: &mut Context<Self>) {
+        let vault = self.model.read(cx).vault();
+        let status = vault.find(task).ok().map(|(_, task)| task.status.clone().unwrap_or_else(|| NO_STATUS.into()));
+        if let Some(index) = status.and_then(|status| self.columns.iter().position(|column| column.name == status)) {
+            self.reveal_column(index);
+            cx.notify();
+        }
+    }
+
+    /// Scrolls the board sideways, the least it can, to show column `index` whole, its selected
+    /// ring included.
+    fn reveal_column(&self, index: usize) {
+        let Some(column) = self.placed.borrow().get(index).copied() else { return };
+        let (offset, shown) = (self.scroll.offset(), self.scroll.bounds());
+        let ring = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        let column = (column.left() - ring, column.right() + ring);
+        nudge(&self.scroll, revealed(offset.x, (shown.left(), shown.right()), column) - offset.x);
+    }
+
+    /// A card held near the board's left or right edge scrolls it that way, a step a frame, until
+    /// it is let go, moved away, or the board goes no further.
+    fn edge_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (shown, last, now) = (self.scroll.bounds(), self.edge_frame.take(), cx.background_executor().now());
+        let at = self.drag_at.filter(|at| self.dragging.is_some() && (shown.top()..shown.bottom()).contains(&at.y));
+        let speed = at.map_or(0., |at| edge_speed(at.x, (shown.left(), shown.right())));
+        if speed == 0. {
+            return;
+        }
+        // The first step as long as a frame at 60 a second; then each as long as its frame was.
+        let step = last.map_or(motion::EDGE_SCROLL_STEP / 2, |last| now - last).min(motion::EDGE_SCROLL_STEP);
+        if nudge(&self.scroll, px(speed * step.as_secs_f32())) {
+            self.edge_frame = Some(now);
+            window.request_animation_frame();
+        }
     }
 
     /// A right-click on a task's row: it is selected, and its menu opens at the pointer.
@@ -556,6 +608,7 @@ impl BoardView {
         if name != self.board {
             self.board = name;
             self.lists.clear();
+            self.scroll.set_offset(gpui::Point::default());
             self.whole_last = false;
             // Another board: nothing of this one is selected.
             self.selected = None;
@@ -593,6 +646,57 @@ impl BoardView {
         self.columns = columns.into_iter().map(Rc::new).collect();
         cx.notify();
     }
+}
+
+/// How far a scroll moves the board sideways; zero leaves it to the column under the pointer. A
+/// trackpad's gesture keeps to the axis it started on (`swipe`), so a diagonal one moves the board
+/// or the column, never both; a wheel's notch goes its larger way, and with ⇧ it goes sideways.
+fn sideways(event: &ScrollEvent, line_height: Pixels, swipe: &mut OngoingScroll) -> Pixels {
+    let mut delta = event.delta.pixel_delta(line_height);
+    if event.modifiers.shift && delta.x == px(0.) {
+        delta = gpui::point(delta.y, px(0.));
+    }
+    if event.delta.precise() {
+        swipe.filter(&mut delta, event.touch_phase);
+    } else if delta.x.abs() <= delta.y.abs() {
+        return px(0.);
+    }
+    delta.x
+}
+
+/// The board's sideways offset that shows `column` (its left and right as drawn at `offset`)
+/// within `shown`, moved the least it can; its left edge first if it is wider.
+fn revealed(offset: Pixels, shown: (Pixels, Pixels), column: (Pixels, Pixels)) -> Pixels {
+    if column.0 < shown.0 {
+        offset + (shown.0 - column.0)
+    } else if column.1 > shown.1 {
+        offset - (column.1 - shown.1).min(column.0 - shown.0)
+    } else {
+        offset
+    }
+}
+
+/// How fast the board scrolls under a card dragged at `x`, in pixels a second (less is toward the
+/// right): within `layout::EDGE_SCROLL_ZONE` of an edge of `shown`, faster the nearer it is.
+fn edge_speed(x: Pixels, shown: (Pixels, Pixels)) -> f32 {
+    let zone = px(layout::EDGE_SCROLL_ZONE);
+    let depth = |inside: Pixels| (1. - inside / zone).clamp(0., 1.);
+    let (left, right) = (depth(x - shown.0), depth(shown.1 - x));
+    (left - right) * motion::EDGE_SCROLL_SPEED
+}
+
+/// Moves the board sideways by `dx`, no further than its ends; whether it moved.
+fn nudge(scroll: &ScrollHandle, dx: Pixels) -> bool {
+    let (offset, max) = (scroll.offset(), scroll.max_offset());
+    let x = (offset.x + dx).clamp(-max.x, px(0.));
+    scroll.set_offset(gpui::point(x, offset.y));
+    x != offset.x
+}
+
+/// How wide `count` columns are at their narrowest, side by side.
+fn columns_width(count: usize) -> f32 {
+    let gaps = count.saturating_sub(1) as f32 * layout::COLUMN_GAP;
+    count as f32 * layout::COLUMN_MIN_WIDTH + gaps
 }
 
 /// Whether a hook runs on any of these columns' cards.
@@ -718,7 +822,8 @@ impl Focusable for BoardView {
 }
 
 impl Render for BoardView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.edge_scroll(window, cx);
         let menu = self.menu.clone().map(|menu| self.menu_element(&menu, cx));
         let column_menu = self.column_menu.and_then(|index| self.column_menu_element(index, cx));
         let this = cx.entity().downgrade();
@@ -813,14 +918,53 @@ impl Render for BoardView {
         // row's ring does, and is padded back in: the first and last columns' rings stay whole,
         // and so do a column's icons, whose square hover reaches above its header.
         let outset = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        // It only clips: the board's own listener below scrolls it, so GPUI's leaves it be.
         let scroll = div()
             .id("board-scroll")
             .debug_selector(|| "board-scroll".into())
             .flex_1()
             .h_full()
             .m(-outset)
-            .overflow_x_scroll()
-            .child(div().h_full().min_w_full().p(outset).flex().gap(px(layout::COLUMN_GAP)).children(columns));
+            .overflow_hidden()
+            .track_scroll(&self.scroll)
+            // What scrolls is measured by its child, so the child is as wide as the columns are
+            // at their narrowest, not the window: else the columns spill out of it, unreachable.
+            .child(
+                div()
+                    .h_full()
+                    .w_full()
+                    .min_w(px(columns_width(count)) + outset * 2.)
+                    .p(outset)
+                    .flex()
+                    .gap(px(layout::COLUMN_GAP))
+                    .children(columns),
+            );
+        // Over the board, a scroll's sideways part moves the board before the column under the
+        // pointer sees it (listened to after the columns, so first), and the up-down part goes on
+        // to the column.
+        let (handle, swipe, board) = (self.scroll.clone(), self.swipe.clone(), cx.entity_id());
+        let swipes = canvas(
+            move |bounds, window, _| window.insert_hitbox(bounds.dilate(outset), HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble || !hitbox.should_handle_scroll(window) {
+                        return;
+                    }
+                    let dx = sideways(event, window.line_height(), &mut swipe.borrow_mut());
+                    if dx == px(0.) {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    if nudge(&handle, dx) {
+                        cx.notify(board);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         div()
             .id("board")
             .key_context("Board")
@@ -858,6 +1002,15 @@ impl Render for BoardView {
                     cx.emit(DeleteTask(task));
                 }
             }))
+            // Near an edge, it scrolls the board; drawn again to start, its frames keep it going.
+            .on_drag_move(cx.listener(|view, event: &gpui::DragMoveEvent<DraggedTask>, _, cx| {
+                view.drag_at = Some(event.event.position);
+                let shown = view.scroll.bounds();
+                if view.edge_frame.is_none() && edge_speed(event.event.position.x, (shown.left(), shown.right())) != 0.
+                {
+                    cx.notify();
+                }
+            }))
             .on_mouse_move(cx.listener(|view, event: &gpui::MouseMoveEvent, _, _| {
                 if view.pointer != Some(event.position) {
                     view.pointer = Some(event.position);
@@ -871,6 +1024,7 @@ impl Render for BoardView {
             .text_size(px(text::META))
             .line_height(relative(text::LINE_HEIGHT))
             .child(scroll)
+            .child(swipes)
             .children(self.board.is_none().then(|| self.vault_empty(cx)))
             .children(menu)
             .children(column_menu)
@@ -1113,17 +1267,20 @@ fn row(
                 cx.stop_propagation();
             }
         })
-        .on_drag(dragged, move |dragged, _, _, cx| {
+        .on_drag(dragged, move |dragged, _, window, cx| {
             let copy = cx.new(|_| DragPreview { row: preview.clone(), width });
             let board = on_drag_board.clone();
             let _ = board.update(cx, |board, cx| {
                 board.dragging = Some(dragged.clone());
+                // Where it starts, as a move would say: taken straight to an edge, it scrolls.
+                board.drag_at = Some(window.mouse_position());
                 cx.notify();
             });
             // However the drag ends (a drop, Escape, a release anywhere), its copy goes.
             cx.observe_release(&copy, move |_, cx| {
                 let _ = board.update(cx, |board, cx| {
                     board.dragging = None;
+                    board.drag_at = None;
                     cx.notify();
                 });
             })
@@ -1677,7 +1834,16 @@ mod tests {
 
     /// A board with the keyboard, and the app's keys bound.
     fn keyed<'a>(cx: &'a mut TestAppContext, vault: &TempDir) -> (Entity<BoardView>, &'a mut VisualTestContext) {
-        let (view, cx) = board(cx, vault, 1400.);
+        keyed_at(cx, vault, 1400.)
+    }
+
+    /// A board with the keyboard, in a window `width` wide.
+    fn keyed_at<'a>(
+        cx: &'a mut TestAppContext,
+        vault: &TempDir,
+        width: f32,
+    ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+        let (view, cx) = board(cx, vault, width);
         cx.update(|window, cx| {
             window.focus(&view.focus_handle(cx), cx);
             let bindings = crate::keymap::key_bindings(crate::command_action, cx);
@@ -2204,5 +2370,199 @@ mod tests {
         let (_, cx) = board(cx, &vault, 600.);
         assert_eq!(bounds(cx, "column-0").size.width, px(layout::COLUMN_MIN_WIDTH));
         assert!(bounds(cx, "column-3").right() > px(600.));
+    }
+
+    /// A trackpad's swipe of `delta` at `at`, one event, drawn.
+    fn swiped(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, delta: gpui::Point<Pixels>) {
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(delta),
+            touch_phase: gpui::TouchPhase::Moved,
+            ..Default::default()
+        });
+        drawn(cx);
+    }
+
+    #[gpui::test]
+    fn a_sideways_swipe_scrolls_the_board_over_a_card_a_header_or_a_gap(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (_, cx) = board(cx, &vault, 600.);
+        let gap = gpui::point(bounds(cx, "column-1").right() + px(layout::COLUMN_GAP / 2.), px(300.));
+        for at in [bounds(cx, "row-shortcuts").center(), bounds(cx, "column-header-1").center(), gap] {
+            let before = bounds(cx, "column-3").left();
+            swiped(cx, at, gpui::point(px(-40.), px(0.)));
+            assert_eq!(bounds(cx, "column-3").left(), before - px(40.), "swiped at {at:?}");
+        }
+    }
+
+    /// FILES, its first column holding 40 more tasks than fit.
+    fn tall() -> TempDir {
+        let vault = TempDir::vault(FILES);
+        for n in 0..40 {
+            std::fs::write(vault.0.join(format!("boards/b/t{n:02}.md")), format!("---\nstatus: todo\n---\n# T{n}\n"))
+                .unwrap();
+        }
+        vault
+    }
+
+    #[gpui::test]
+    fn an_up_down_swipe_over_a_column_moves_that_column_not_the_board(cx: &mut TestAppContext) {
+        let vault = tall();
+        let (view, cx) = board(cx, &vault, 600.);
+        let at = bounds(cx, "column-0").center();
+        let before = bounds(cx, "column-3").left();
+        swiped(cx, at, gpui::point(px(0.), px(-40.)));
+        assert_eq!(bounds(cx, "column-3").left(), before, "the board stays");
+        let top = view.read_with(cx, |view, _| view.lists[0].logical_scroll_top());
+        assert!(top.item_ix > 0 || top.offset_in_item > px(0.), "the column moved: {top:?}");
+    }
+
+    #[gpui::test]
+    fn a_diagonal_swipe_moves_only_along_its_dominant_axis(cx: &mut TestAppContext) {
+        let vault = tall();
+        let (view, cx) = board(cx, &vault, 600.);
+        let at = bounds(cx, "column-0").center();
+        let before = bounds(cx, "column-3").left();
+        for _ in 0..3 {
+            swiped(cx, at, gpui::point(px(-30.), px(-12.)));
+        }
+        assert_eq!(bounds(cx, "column-3").left(), before - px(90.), "the board moved");
+        let top = view.read_with(cx, |view, _| view.lists[0].logical_scroll_top());
+        assert_eq!((top.item_ix, top.offset_in_item), (0, px(0.)), "the column did not");
+    }
+
+    #[gpui::test]
+    fn shift_and_the_wheel_scroll_the_board_sideways(cx: &mut TestAppContext) {
+        let vault = tall();
+        let (view, cx) = board(cx, &vault, 600.);
+        let at = bounds(cx, "column-0").center();
+        let before = bounds(cx, "column-3").left();
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Lines(gpui::point(0., -2.)),
+            modifiers: gpui::Modifiers::shift(),
+            ..Default::default()
+        });
+        drawn(cx);
+        assert!(bounds(cx, "column-3").left() < before, "the board moved");
+        let top = view.read_with(cx, |view, _| view.lists[0].logical_scroll_top());
+        assert_eq!((top.item_ix, top.offset_in_item), (0, px(0.)), "the column did not");
+    }
+
+    #[test]
+    fn a_wheel_s_notch_goes_its_larger_way_and_with_shift_sideways() {
+        let notch = |x: f32, y: f32, shift: bool| {
+            let modifiers = gpui::Modifiers { shift, ..Default::default() };
+            let delta = gpui::ScrollDelta::Lines(gpui::point(x, y));
+            let event = ScrollEvent { delta, modifiers, ..Default::default() };
+            sideways(&event, px(20.), &mut OngoingScroll::default())
+        };
+        assert_eq!(notch(0., -1., false), px(0.), "up-down: the column's");
+        assert_eq!(notch(0., -1., true), px(-20.), "with shift: sideways");
+        assert_eq!(notch(-1., 0., false), px(-20.), "a tilted wheel: sideways");
+    }
+
+    #[gpui::test]
+    fn an_arrow_into_a_column_out_of_view_brings_it_into_view(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = keyed_at(cx, &vault, 600.);
+        let shown = bounds(cx, "board-scroll");
+        assert!(bounds(cx, "column-3").right() > shown.right(), "out of view to begin with");
+        cx.simulate_keystrokes("down right right right");
+        drawn(cx);
+        assert_eq!(selected(&view, cx).as_deref(), Some("pty-resize"));
+        let outset = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        assert_eq!(bounds(cx, "column-3").right() + outset, shown.right(), "its ring whole at the right edge");
+        cx.simulate_keystrokes("cmd-left");
+        drawn(cx);
+        assert_eq!(bounds(cx, "column-0").left() - outset, shown.left(), "back to the first");
+    }
+
+    #[test]
+    fn a_column_is_revealed_by_the_least_scroll_its_left_edge_first() {
+        let shown = (px(0.), px(600.));
+        assert_eq!(revealed(px(-50.), shown, (px(100.), px(320.))), px(-50.), "in view: as it is");
+        assert_eq!(revealed(px(0.), shown, (px(500.), px(720.))), px(-120.), "past the right: its right edge in");
+        assert_eq!(revealed(px(-300.), shown, (px(-40.), px(180.))), px(-260.), "past the left: its left edge in");
+        assert_eq!(revealed(px(0.), (px(0.), px(200.)), (px(300.), px(520.))), px(-300.), "wider: its left edge");
+    }
+
+    #[gpui::test]
+    fn a_card_held_near_the_board_s_edge_scrolls_it_to_a_column_out_of_view(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, MouseButton};
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = board(cx, &vault, 600.);
+        let shown = bounds(cx, "board-scroll");
+        let from = bounds(cx, "row-shortcuts").center();
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        let edge = gpui::point(shown.right() - px(layout::HAIRLINE * 4.), from.y);
+        cx.simulate_mouse_move(edge, MouseButton::Left, Modifiers::default());
+        drawn(cx);
+        // Held still at the edge, frame after frame, until the last column is in view.
+        let mut frames = 0;
+        while bounds(cx, "column-3").right() > shown.right() && frames < 300 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(16));
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+            drawn(cx);
+            frames += 1;
+        }
+        assert!(bounds(cx, "column-3").right() <= shown.right(), "in view after {frames} frames");
+        let to = bounds(cx, "column-3").center();
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(status(&view, cx, "shortcuts").as_deref(), Some("done"), "dropped into it");
+    }
+
+    #[test]
+    fn a_dragged_card_scrolls_the_board_faster_the_nearer_its_edge() {
+        let (shown, zone, speed) = ((px(100.), px(700.)), layout::EDGE_SCROLL_ZONE, motion::EDGE_SCROLL_SPEED);
+        assert_eq!(edge_speed(px(400.), shown), 0., "away from the edges");
+        assert_eq!(edge_speed(px(700.), shown), -speed, "at the right edge: full speed, toward the right");
+        assert_eq!(edge_speed(px(760.), shown), -speed, "past it: no faster");
+        assert_eq!(edge_speed(px(700. - zone / 2.), shown), -speed / 2., "half in: half");
+        assert_eq!(edge_speed(px(100.), shown), speed, "at the left edge: toward the left");
+        assert_eq!(edge_speed(px(100. + zone), shown), 0., "the zone's inner edge");
+    }
+
+    #[gpui::test]
+    fn another_board_shows_from_its_first_column(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = board(cx, &vault, 600.);
+        let at = bounds(cx, "column-0").center();
+        let first = bounds(cx, "column-0").left();
+        swiped(cx, at, gpui::point(px(-100.), px(0.)));
+        assert_eq!(bounds(cx, "column-0").left(), first - px(100.));
+        view.update(cx, |view, cx| view.open("other", cx));
+        drawn(cx);
+        assert_eq!(bounds(cx, "column-0").left(), first, "the other board from its first column");
+    }
+
+    #[gpui::test]
+    fn the_board_scrolls_no_further_than_its_last_column_however_the_window_is_resized(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (_, cx) = board(cx, &vault, 600.);
+        let outset = px(layout::ROW_SELECTED_OUTSET + layout::HAIRLINE);
+        let at = bounds(cx, "column-0").center();
+        swiped(cx, at, gpui::point(px(-5000.), px(0.)));
+        assert_eq!(
+            bounds(cx, "column-3").right() + outset,
+            bounds(cx, "board-scroll").right(),
+            "the last column at the edge"
+        );
+        cx.simulate_resize(size(px(800.), px(700.)));
+        drawn(cx);
+        assert_eq!(
+            bounds(cx, "column-3").right() + outset,
+            bounds(cx, "board-scroll").right(),
+            "wider: still, no gap after it"
+        );
+        cx.simulate_resize(size(px(1400.), px(700.)));
+        drawn(cx);
+        assert_eq!(
+            bounds(cx, "column-0").left() - outset,
+            bounds(cx, "board-scroll").left(),
+            "all fit: from the first"
+        );
     }
 }
