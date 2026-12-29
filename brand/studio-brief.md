@@ -9,8 +9,6 @@ launch posts, the film, social, the README, stickers. This brief says what oyez 
 the brand lives by, what is already decided, what is yours, what we need delivered, the budget and
 the schedule.
 
-The product was called Atelier until December 2026. Some attached files still use that name.
-
 ---
 
 ## 1. The ask, in short
@@ -282,7 +280,7 @@ In order:
   them, and the boards' HTML.
 - The page's copy, section by section.
 - Screenshots of the product, as designed (the app is the content the brand frames).
-- The current site: https://a5r.baussart.me (temporary; it still says Atelier).
+- The current site: https://oyez.sh
 - The reference: https://gretelny.com/viceland
 
 ## 16. Before we start

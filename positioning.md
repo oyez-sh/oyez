@@ -563,7 +563,6 @@ time, the task going quiet, the done timeline, then a hard cut to the box. No vo
 | What the product does                          | `decisions.md`, this repo                               |
 | The box: its system, masters, boards and HTML  | `brand/oyez/`, this repo                                |
 | The brief for the studio                       | `brand/studio-brief.md`, this repo                      |
-| Brand files and their rules                    | `brand/`, `brand/design-system/` (Cell's until redrawn) |
 | Renaming the product to oyez                   | `docs/plans/rename-to-oyez.md`, this repo               |
 | The page's copy, section by section, its calls | `docs/positioning.md`, `oyez-site`                      |
 | How an agent works in a repo                   | `CLAUDE.md` in each repo, pointing here for words       |
