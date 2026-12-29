@@ -127,7 +127,7 @@ fn make_release(publish: Publish) -> Result<(), String> {
         main_as_pushed(&root, &commit)?;
         release::identity(&root)?;
         let tag = format!("v{version}");
-        if Command::new("gh")
+        if release::gh_as(releaser()?)
             .args(["release", "view", &tag, "--repo", release::REPO])
             .output()
             .is_ok_and(|out| out.status.success())
@@ -237,7 +237,7 @@ fn make_release(publish: Publish) -> Result<(), String> {
         std::fs::write(casks.join("oyez.rb"), release::cask(version, &sha256)).map_err(|e| format!("oyez.rb: {e}"))?;
         git(&tap, &["add", "Casks/oyez.rb"])?;
         release::commit_as(&tap, &release::identity(&root)?, &format!("oyez {version}"))?;
-        release::push(&tap)
+        release::push(&tap, releaser()?)
     });
     // The release is out by now: a cask that failed is said with what is left to do by hand.
     cask.map_err(|why| {
@@ -692,7 +692,7 @@ fn publish_feed(version: &str, entry: &release::Entry, out: &Path) -> Result<(),
         &release::identity(&root()?)?,
         &format!("release: oyez {version}, its notes and the update feed"),
     )?;
-    release::push(&site)
+    release::push(&site, releaser()?)
 }
 
 /// The workspace, the version it ships and that version's `CHANGELOG.md` entry, or why it cannot.
@@ -713,9 +713,31 @@ fn main_as_pushed(root: &Path, commit: &str) -> Result<(), String> {
     release::publishable(&git(root, &["status", "--porcelain"])?, commit, pushed.trim())
 }
 
-/// What `gh <args>` printed, or why it failed.
+/// The token of `release::RELEASER`, as `gh` keeps it: asked once.
+fn releaser() -> Result<&'static str, String> {
+    static TOKEN: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
+    let token = TOKEN.get_or_init(|| {
+        let out = Command::new("gh")
+            .args(["auth", "token", "--hostname", "github.com", "--user", release::RELEASER])
+            .env_remove("GH_TOKEN")
+            .output()
+            .map_err(|e| format!("gh: {e}"))?;
+        let token = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        match out.status.success() && !token.is_empty() {
+            true => Ok(token),
+            false => Err(format!(
+                "gh has no {} account to release as: gh auth login, then try again ({})",
+                release::RELEASER,
+                String::from_utf8_lossy(&out.stderr).trim()
+            )),
+        }
+    });
+    token.as_deref().map_err(Clone::clone)
+}
+
+/// What `gh <args>` printed, as `release::RELEASER`, or why it failed.
 fn gh(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("gh").args(args).output().map_err(|e| format!("gh: {e}"))?;
+    let out = release::gh_as(releaser()?).args(args).output().map_err(|e| format!("gh: {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "gh {} failed: {}",

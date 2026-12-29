@@ -22,6 +22,16 @@ pub const NOTARY_PROFILE: &str = "oyez";
 /// Where releases are published: the DMG on GitHub Releases, the cask in the tap.
 pub const REPO: &str = "xd4v/oyez";
 pub const TAP: &str = "oyez-sh/homebrew-tap";
+/// The GitHub account releases are made as, whichever one `gh` has active (David's own, beside a
+/// work one): every `gh` a release runs, and its pushes, go with its token.
+pub const RELEASER: &str = "xd4v";
+
+/// `gh`, as the account whose `token` it is.
+pub fn gh_as(token: &str) -> Command {
+    let mut gh = Command::new("gh");
+    gh.env("GH_TOKEN", token);
+    gh
+}
 
 /// The DMG's file name, the same for every version (the version is in the release's tag), so
 /// `releases/latest/download/oyez.dmg` always serves the newest.
@@ -631,17 +641,25 @@ pub fn commit_as(folder: &Path, who: &(String, String), message: &str) -> Result
         .envs([("GIT_AUTHOR_EMAIL", email), ("GIT_COMMITTER_EMAIL", email)]))
 }
 
-/// `git push` in `folder`, never waiting on a dead connection or a prompt: ssh gives up after 15 s
+/// `git push` in `folder`, as the account whose `token` it is (over HTTPS, `gh` answering for it,
+/// not the keychain's), never waiting on a dead connection or a prompt: ssh gives up after 15 s
 /// unanswered (a push the Mac slept through hung for hours, 13 December 2026).
-pub fn push(folder: &Path) -> Result<(), String> {
+pub fn push(folder: &Path, token: &str) -> Result<(), String> {
+    run(&mut push_command(folder, token))
+}
+
+fn push_command(folder: &Path, token: &str) -> Command {
     let ssh = std::env::var("GIT_SSH_COMMAND").unwrap_or_else(|_| {
         "ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=1".into()
     });
-    run(Command::new("git")
-        .current_dir(folder)
-        .args(["push", "--quiet"])
+    let mut git = Command::new("git");
+    // An empty helper first drops every other one (the keychain's), then `gh` gives the token.
+    git.current_dir(folder)
+        .args(["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "--quiet"])
+        .env("GH_TOKEN", token)
         .env("GIT_SSH_COMMAND", ssh)
-        .env("GIT_TERMINAL_PROMPT", "0"))
+        .env("GIT_TERMINAL_PROMPT", "0");
+    git
 }
 
 /// Runs `command` to its end: what it printed when it failed, said with its program.
@@ -665,6 +683,17 @@ fn said(command: &mut Command) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_pushes_as_the_releaser_whichever_account_gh_has_active() {
+        let push = push_command(Path::new("/tap"), "t0ken");
+        let args: Vec<_> = push.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            args,
+            ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "--quiet"]
+        );
+        assert!(push.get_envs().any(|(key, value)| key == "GH_TOKEN" && value == Some("t0ken".as_ref())));
+    }
 
     const ONE: &str = r#"  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: David Baussart (3HXXXXXXXX)"
      1 valid identities found
