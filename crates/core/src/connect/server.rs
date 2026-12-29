@@ -64,7 +64,7 @@ fn servers(fields: &[(String, Json)]) -> Option<&Json> {
 }
 
 /// Whether a JSON config has a server of ours, for any `oyez`.
-pub fn has_ours_json(text: &str) -> bool {
+pub(super) fn has_ours_json(text: &str) -> bool {
     let fields = super::fields(Some(text)).unwrap_or_default();
     servers(&fields).and_then(|servers| servers.get(NAME)).is_some_and(ours)
 }
@@ -277,11 +277,13 @@ mod tests {
         assert_eq!(json_state(Some(&older), &pi_entry(oyez())), Ok(Hooked::Stale));
         let moved = add_json(None, entry(Path::new("/old/oyez"))).unwrap();
         assert_eq!(json_state(Some(&moved), &entry(oyez())), Ok(Hooked::Stale));
+        assert!(has_ours_json(&moved), "ours, for any oyez");
         assert_eq!(json_state(Some(&add_json(Some(&moved), entry(oyez())).unwrap()), &entry(oyez())), Ok(Hooked::Yes));
         let theirs = r#"{"mcpServers": {"oyez": {"command": "npx", "args": ["oyez-mcp"]}}}"#;
         assert_eq!(json_state(Some(theirs), &entry(oyez())), Err(not_ours()));
         assert_eq!(add_json(Some(theirs), entry(oyez())), Err(not_ours()));
         assert_eq!(json(&remove_json(theirs).unwrap()), json(theirs), "never ours to take out");
+        assert!(!has_ours_json(theirs), "named oyez, not ours");
         assert!(add_json(Some("[1]"), entry(oyez())).is_err(), "not an object");
     }
 

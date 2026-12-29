@@ -620,7 +620,7 @@ impl Profile {
         let file = self.file_of(piece);
         let record = self.record(piece, backups);
         // A backup kept by an earlier connect (an oyez since moved): the one to go back to while the
-        // file the file is still what that connect wrote.
+        // file is still what that connect wrote.
         let earlier = Record::load(&record)?;
         let folder = file.parent().unwrap_or(&self.folder);
         let made_folder = earlier.as_ref().map_or(!folder.exists(), |earlier| earlier.made_folder);
