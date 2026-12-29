@@ -69,8 +69,23 @@ pub struct Dmg {
     pub sha256: String,
 }
 
-/// Where every DMG the feed names must be: the releases of oyez's own repository on GitHub.
+/// Where the feed names its DMGs: oyez's releases at the repository's first address, which GitHub
+/// redirects to `oyez-sh/oyez` and the only one copies up to 0.3.0 accept (decisions.md §14).
 pub const DOWNLOADS: &str = "https://github.com/xd4v/oyez/releases/download/";
+/// Where every DMG the feed names must be: oyez's releases on GitHub, before and after the move.
+pub const ACCEPTED: [&str; 2] = [DOWNLOADS, "https://github.com/oyez-sh/oyez/releases/download/"];
+
+/// Whether `url` is a release's file on `ACCEPTED`: exactly `<tag>/<file>` after it, each plain
+/// (letters, digits, `.`, `-`, `_`, never `.` or `..` alone), so no path can climb out of it.
+fn on_releases(url: &str) -> bool {
+    let plain = |part: &str| {
+        !matches!(part, "" | "." | "..") && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    ACCEPTED
+        .iter()
+        .filter_map(|accepted| url.strip_prefix(accepted))
+        .any(|rest| rest.split_once('/').is_some_and(|(tag, file)| plain(tag) && plain(file)))
+}
 
 /// A release out and its DMG's SHA-256, as GitHub serves it: what a development build and a test
 /// try an update against, end to end (v0.1.1).
@@ -337,7 +352,7 @@ pub enum Update {
 
 /// The latest release's page: where a copy that cannot update itself sends you, never the site,
 /// so a site taken over cannot reach what oyez points you at.
-pub const LATEST: &str = "https://github.com/xd4v/oyez/releases/latest";
+pub const LATEST: &str = "https://github.com/oyez-sh/oyez/releases/latest";
 
 /// How this copy came, from whether a path `exists`.
 pub fn installed(exists: impl Fn(&Path) -> bool) -> Installed {
@@ -524,7 +539,7 @@ pub fn read(feed: &str, verifies: impl Fn(&[u8], &[u8]) -> bool) -> Result<Relea
     let dmg = match release.get("dmg") {
         Some(dmg) => {
             let text = |key: &str| dmg.get(key).and_then(Json::as_str).map(str::trim);
-            if text("url").is_some_and(|url| !url.starts_with(DOWNLOADS)) {
+            if text("url").is_some_and(|url| !on_releases(url)) {
                 return Err(Refused::LinksAway);
             }
             // Forgiving: one it cannot read is left out, and the release is updated from its page.
@@ -619,11 +634,27 @@ mod tests {
     }
 
     #[test]
+    fn a_dmg_on_oyezs_releases_at_the_org_is_read_too() {
+        let url = "https://github.com/oyez-sh/oyez/releases/download/v0.4.0/oyez.dmg";
+        let release = read(&feed(&with_dmg(url, SUM), "good"), good).unwrap();
+        assert_eq!(release.dmg, Some(Dmg { url: url.into(), sha256: SUM.into() }));
+    }
+
+    #[test]
     fn a_dmg_anywhere_but_oyezs_releases_on_github_refuses_the_feed() {
         for url in [
             "https://github.com/someone/oyez/releases/download/v0.4.0/oyez.dmg",
             "http://github.com/xd4v/oyez/releases/download/v0.4.0/oyez.dmg",
             "https://evil.com/?https://github.com/xd4v/oyez/releases/download/",
+            "https://github.com/oyez-sh/oyez-evil/releases/download/v0.4.0/oyez.dmg",
+            "https://github.com/oyez-sh/homebrew-tap/releases/download/v0.4.0/oyez.dmg",
+            "http://github.com/oyez-sh/oyez/releases/download/v0.4.0/oyez.dmg",
+            "https://evil.com/?https://github.com/oyez-sh/oyez/releases/download/",
+            "https://github.com/xd4v/oyez/releases/download/../../../someone/evil/releases/download/v1/oyez.dmg",
+            "https://github.com/oyez-sh/oyez/releases/download/v0.4.0/../../../../evil/x/releases/download/v1/oyez.dmg",
+            "https://github.com/oyez-sh/oyez/releases/download/%2e%2e/%2e%2e/x/oyez.dmg",
+            "https://github.com/oyez-sh/oyez/releases/download/v0.4.0/oyez.dmg?from=elsewhere",
+            "https://github.com/oyez-sh/oyez/releases/download/oyez.dmg",
         ] {
             assert_eq!(read(&feed(&with_dmg(url, SUM), "good"), good), Err(Refused::LinksAway), "{url}");
         }
@@ -894,7 +925,7 @@ mod tests {
     fn a_download_on_a_mac_without_homebrew_updates_itself() {
         assert_eq!(installed(|_: &Path| false), Installed::Download { brew: None });
         assert_eq!(Installed::Download { brew: None }.update(), Update::Itself);
-        assert!(LATEST.starts_with("https://github.com/xd4v/oyez/releases/"), "what it opens when it cannot");
+        assert!(LATEST.starts_with("https://github.com/oyez-sh/oyez/releases/"), "what it opens when it cannot");
     }
 
     #[test]
