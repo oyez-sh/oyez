@@ -20,7 +20,7 @@ pub const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
 /// What `xcrun notarytool store-credentials` saved the notarization key as, once.
 pub const NOTARY_PROFILE: &str = "oyez";
 /// Where releases are published: the DMG on GitHub Releases, the cask in the tap.
-pub const REPO: &str = "xd4v/oyez";
+pub const REPO: &str = "oyez-sh/oyez";
 pub const TAP: &str = "oyez-sh/homebrew-tap";
 /// The GitHub account releases are made as, whichever one `gh` has active (David's own, beside a
 /// work one): every `gh` a release runs, and its pushes, go with its token.
@@ -222,7 +222,7 @@ pub fn notes(entry: &Entry, commit: &str, sha256: &str) -> String {
 /// `src/content/docs/releases/`), under the only address the app follows a link to.
 pub const NOTES: &str = oyez_core::updates::NOTES;
 /// The site's repository, which the feed and the notes go to, last.
-pub const SITE_REPO: &str = "xd4v/oyez-site";
+pub const SITE_REPO: &str = "oyez-sh/oyez-site";
 /// The feed's private key, in the login keychain (`docs/plans/app-updates.md`).
 pub const FEED_KEY: &str = "oyez feed key";
 
@@ -873,7 +873,7 @@ mod tests {
             "{description}"
         );
         assert!(page.contains("\n---\n\n**Reorder kanban boards**\n\n- Drag a board in the sidebar.\n"), "{page}");
-        assert!(page.contains("https://github.com/xd4v/oyez/releases/tag/v0.2.0"), "{page}");
+        assert!(page.contains("https://github.com/oyez-sh/oyez/releases/tag/v0.2.0"), "{page}");
         let undated = Entry { date: None, ..entry.clone() };
         assert!(release_page("0.2.0", &undated).unwrap_err().contains("date"));
         // The longest headline a changelog takes: the description cuts it at a word, the page
@@ -932,7 +932,7 @@ mod tests {
             "cask \"oyez\" do",
             "  version \"0.2.0\"",
             "  sha256 \"c25c2f1a\"",
-            "  url \"https://github.com/xd4v/oyez/releases/download/v#{version}/oyez.dmg\"",
+            "  url \"https://github.com/oyez-sh/oyez/releases/download/v#{version}/oyez.dmg\"",
             "  depends_on macos: \">= :catalina\"",
             "  app \"oyez.app\"",
             "  binary \"#{appdir}/oyez.app/Contents/MacOS/oyez\"",
@@ -957,7 +957,7 @@ mod tests {
     fn a_user_s_download_is_the_cask_s_and_the_latest() {
         let [cask_url, latest] = downloads("0.2.0");
         assert!(cask("0.2.0", "f00d").contains(&cask_url.replace("v0.2.0", "v#{version}")), "{cask_url}");
-        assert_eq!(latest, "https://github.com/xd4v/oyez/releases/latest/download/oyez.dmg");
+        assert_eq!(latest, "https://github.com/oyez-sh/oyez/releases/latest/download/oyez.dmg");
     }
 
     #[test]

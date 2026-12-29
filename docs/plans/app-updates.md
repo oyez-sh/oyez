@@ -60,7 +60,8 @@ Homebrew would, only in the simple case. Built in `core::install`.
 1. **The feed names the DMG**: line 1 gains `"dmg":{"url":...,"sha256":...}`, the release's
    `oyez.dmg` on GitHub and the SHA-256 GitHub says it serves (`gh release view`'s asset digest,
    `xtask release`). Covered by the signature like the rest. A `url` anywhere but
-   `https://github.com/xd4v/oyez/releases/download/` refuses the feed whole (as a foreign
+   `https://github.com/xd4v/oyez/releases/download/` (or, from the release after 0.3.0, the same at
+   `oyez-sh/oyez`, where the repo moved: `decisions.md` §14) refuses the feed whole (as a foreign
    `notes`); a `sha256` that is not one leaves the DMG out, and that copy opens the page as before.
    Older copies ignore the key.
 2. ***update*** with no Homebrew: the copy must be one oyez can replace, else it says why in coral
@@ -309,7 +310,7 @@ M6.1's command (`docs/plans/signing-and-release.md`), which this adds to; still 
 `cargo xtask release --publish` asks once, then publishes in this order, so nothing is announced
 before it is there:
 
-1. The DMG to a GitHub Release on `xd4v/oyez` (public), as M6.1 does.
+1. The DMG to a GitHub Release on `oyez-sh/oyez` (public; `xd4v/oyez` until 29 December 2026), as M6.1 does.
 2. The cask in M6.1's tap (its call 5): its version and the DMG's SHA-256.
 3. Added here: one commit to `oyez-site`: the release's page and `releases/latest.txt`, pushed; Vercel
    deploys both at once.
@@ -325,7 +326,7 @@ backward.
 - **The bundle identifier:** `sh.oyez.app`, M6.1's call 1. Changing it later loses settings,
   notification permission and the cask's tracking.
 - **The feed keys:** the pair and the spare, both public halves compiled in.
-- **Downloads:** GitHub Releases on `xd4v/oyez` (public); the app links to
+- **Downloads:** GitHub Releases on `oyez-sh/oyez` (public); the app links to
   `releases/latest` there. The site's own download button may link wherever it likes.
 
 ## Built test-first

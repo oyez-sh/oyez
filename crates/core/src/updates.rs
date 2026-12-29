@@ -340,7 +340,7 @@ pub enum Update {
 
 /// The latest release's page: where a copy that cannot update itself sends you, never the site,
 /// so a site taken over cannot reach what oyez points you at.
-pub const LATEST: &str = "https://github.com/xd4v/oyez/releases/latest";
+pub const LATEST: &str = "https://github.com/oyez-sh/oyez/releases/latest";
 
 /// How this copy came, from whether a path `exists`.
 pub fn installed(exists: impl Fn(&Path) -> bool) -> Installed {
@@ -908,7 +908,7 @@ mod tests {
     fn a_download_on_a_mac_without_homebrew_updates_itself() {
         assert_eq!(installed(|_: &Path| false), Installed::Download { brew: None });
         assert_eq!(Installed::Download { brew: None }.update(), Update::Itself);
-        assert!(LATEST.starts_with("https://github.com/xd4v/oyez/releases/"), "what it opens when it cannot");
+        assert!(LATEST.starts_with("https://github.com/oyez-sh/oyez/releases/"), "what it opens when it cannot");
     }
 
     #[test]
