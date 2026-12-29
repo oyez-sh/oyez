@@ -467,6 +467,13 @@ what to do, often which tool to call.
   > no pane fabu in fix-auth: its panes are dore, mivo
 - `there is no file at {}`
   > there is no file at docs/plan.md
+- `cleared the checks of {task}, as they ran when the task landed in {column} {ago}: {lines}`
+  agent, `clear_checks`: how the run it cleared went, for it to tell you.
+  > cleared the checks of yaml-colours, as they ran when the task landed in done 2w ago: × check · 3 failed, land on main · not run
+- `{task} has no checks: nothing to clear`
+  > fix-auth has no checks: nothing to clear
+- `the hooks of {task} are running: clear its checks once they end`
+  > the hooks of fix-auth are running: clear its checks once they end
 - `{} is running something: wait for it, or run in a new pane`
   > mivo is running something: wait for it, or run in a new pane
 - `{} runs are going in this space: wait for one to end, or close one`

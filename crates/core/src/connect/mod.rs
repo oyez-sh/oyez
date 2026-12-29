@@ -1324,13 +1324,14 @@ mod tests {
         assert!(claude.contains(&line("PostToolUseFailure", "oyez status working")));
         // Its tools, and their trust.
         assert!(claude.contains(&line("mcp server oyez", "oyez mcp")));
-        assert!(
-            claude.contains(&line("asks you first", "run, open_pane, close_pane, open_space, create_and_start_task"))
-        );
-        assert!(
-            described(Harness::Codex)
-                .contains(&line("asks you first", "run, open_pane, close_pane, open_space, create_and_start_task"))
-        );
+        assert!(claude.contains(&line(
+            "asks you first",
+            "run, open_pane, close_pane, open_space, create_and_start_task, clear_checks"
+        )));
+        assert!(described(Harness::Codex).contains(&line(
+            "asks you first",
+            "run, open_pane, close_pane, open_space, create_and_start_task, clear_checks"
+        )));
         let pi = described(Harness::Pi);
         assert_eq!(pi[0], line("before_agent_start", "oyez status working --turn"), "its task's news, read");
         assert_eq!(pi[2], line("agent_settled", "oyez status done"));

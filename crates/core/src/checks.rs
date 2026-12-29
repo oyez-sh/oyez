@@ -279,6 +279,22 @@ pub fn save(vault: &Path, task: &TaskId, checks: &Checks) -> Result<(), StateFil
     crate::fs::write_atomic(&path, format!("{}\n", checks.to_json()).as_bytes()).map_err(StateFileError::Io)
 }
 
+/// Forgets a task's checks (MCP `clear_checks`): its card says nothing of them, as before any ran.
+pub fn clear(vault: &Path, task: &TaskId) -> std::io::Result<()> {
+    match std::fs::remove_file(path(vault, task)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        gone => gone,
+    }
+}
+
+/// What an agent hears of a task's checks it cleared: how they ran, so it tells you.
+pub fn cleared(task: &TaskId, checks: &Checks, now: SystemTime) -> String {
+    let ago = crate::date::ago(now.duration_since(checks.at).unwrap_or_default());
+    let lines: Vec<String> = checks.lines().into_iter().map(|(line, _)| line).collect();
+    let (column, lines) = (&checks.column, lines.join(", "));
+    say!("cleared the checks of {task}, as they ran when the task landed in {column} {ago}: {lines}")
+}
+
 /// Every task's checks in a vault, by task, as an app that is not running them reads them: a run
 /// left half way (the app quit mid-hook) ran no further. One that cannot be read is left out: its
 /// card says nothing of checks, as before any ran.
@@ -510,6 +526,29 @@ mod tests {
         assert!(all.contains_key(&readme), "read from its board's folder");
         assert_eq!(all.len(), 2, "the broken one left out");
         assert!(path(&dir, &task).is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_task_s_checks_cleared_are_gone_from_its_state_and_said_as_they_ran() {
+        let dir = std::env::temp_dir().join(format!("oyez-checks-clear-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let task = TaskId::parse("yaml-colours").unwrap();
+        assert!(clear(&dir, &task).is_ok(), "none kept: nothing to do");
+        let mut checks = Checks::started("done", at(0), &titles(&["check", "land on main"]));
+        checks.ran(0, &[ran(Outcome::Failed(Some(101)), FAILED)]);
+        checks.stopped();
+        save(&dir, &task, &checks).unwrap();
+        clear(&dir, &task).unwrap();
+        assert!(!path(&dir, &task).exists());
+        assert!(load_all(&dir).is_empty(), "read again, none");
+        let now = at(3 * 7 * 24 * 3600);
+        assert_eq!(
+            cleared(&task, &checks, now),
+            "cleared the checks of yaml-colours, as they ran when the task landed in done 3w ago: \
+             \u{d7} check \u{b7} cargo test \u{b7} 1 failed, land on main \u{b7} not run"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
