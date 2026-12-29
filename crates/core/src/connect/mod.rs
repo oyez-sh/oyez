@@ -10,7 +10,6 @@ use crate::json::Json;
 pub mod listing;
 pub mod server;
 use crate::quote::{first_word, shell_word};
-use crate::renamed;
 
 /// Whether a config has oyez's hooks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,10 +88,9 @@ pub fn hook_command(oyez: &Path, word: &str, harness: Harness, resume: &str) -> 
     format!("{oyez} status {word} --harness {} --resume {}", harness.name(), shell_word(resume))
 }
 
-/// Whether `program` is oyez's command, or Atelier's `atl` before it (decisions.md §2): what either
-/// connected is ours, so connecting again moves Atelier's over.
+/// Whether `program` is oyez's command, wherever it is.
 fn ours_program(program: &str) -> bool {
-    matches!(program_name(program), "oyez" | renamed::PROGRAM)
+    program_name(program) == "oyez"
 }
 
 /// A program's file name, wherever it is.
@@ -142,15 +140,9 @@ fn trust_rules() -> impl Iterator<Item = String> {
 /// (the work log's, revamp item 3). Still its own, so taken out, and read as out of date.
 const RETIRED: [&str; 3] = ["mcp__oyez", "mcp__oyez__append_log", "mcp__oyez__add_decision"];
 
-/// Whether a rule is one oyez no longer writes: retired, or Atelier's, for its server's old name.
+/// Whether a rule is one oyez no longer writes.
 fn retired(rule: &str) -> bool {
-    RETIRED.contains(&rule) || atelier_rule(rule)
-}
-
-/// Whether a rule trusts Atelier's server (`mcp__atelier`) or one of its tools.
-fn atelier_rule(rule: &str) -> bool {
-    let rest = rule.strip_prefix("mcp__").and_then(|rest| rest.strip_prefix(renamed::SERVER));
-    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with("__"))
+    RETIRED.contains(&rule)
 }
 
 /// Whether a rule in `permissions.allow` is one of oyez's, now or once.
@@ -584,45 +576,6 @@ impl Profile {
         })
     }
 
-    /// Whether anything Atelier connected is still in its files: its hooks, its trust in its tools,
-    /// its pi extension, its server. Reads the disk.
-    pub fn atelier_left(&self) -> bool {
-        let text = |path: &Path| read_text(path).ok().flatten().unwrap_or_default();
-        let hooks = match self.harness {
-            Harness::Pi => self.atelier_extension().is_some(),
-            _ => atelier_hooks(&text(&self.file())),
-        };
-        hooks
-            || match self.harness {
-                Harness::Claude => server::has_ours_json(&text(&self.claude_json()), renamed::SERVER),
-                Harness::Pi => server::has_ours_json(&text(&self.file_of(Piece::Server)), renamed::SERVER),
-                Harness::Codex => server::has_atelier_toml(&text(&self.file_of(Piece::Server))),
-            }
-    }
-
-    /// Atelier's own pi extension, if it is still there beside where oyez's goes. A file of that
-    /// name Atelier did not write is not ours.
-    fn atelier_extension(&self) -> Option<PathBuf> {
-        let file = self.folder.join("extensions").join(renamed::PI_EXTENSION);
-        let text = read_text(&file).ok().flatten()?;
-        (self.harness == Harness::Pi && text.starts_with(renamed::PI_EXTENSION_START)).then_some(file)
-    }
-
-    /// Takes Atelier's pi extension out, once oyez's is in or on disconnect.
-    fn drop_atelier_extension(&self) -> Result<(), String> {
-        match self.atelier_extension().map(std::fs::remove_file) {
-            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => {
-                let folder = shown(&self.folder.join("extensions"));
-                Err(say!(
-                    "Atelier's {} could not be taken out of {folder}: {}. Remove it by hand.",
-                    renamed::PI_EXTENSION,
-                    crate::words::disk(&e)
-                ))
-            }
-            _ => Ok(()),
-        }
-    }
-
     /// The `oyez` its hooks run: none without ours. Reads the disk.
     pub fn runs(&self) -> Option<PathBuf> {
         hooks_run(self.harness, &self.read(Piece::Hooks).ok().flatten()?)
@@ -631,12 +584,7 @@ impl Profile {
     /// Whether its files have what connecting writes in them, for this `oyez`. Reads the disk.
     pub fn state(&self, oyez: &Path) -> Result<Hooked, String> {
         let states = self.pieces().iter().map(|piece| self.state_of(*piece, self.read(*piece)?.as_deref(), oyez));
-        let mut states = states.collect::<Result<Vec<_>, _>>()?;
-        // Atelier's pi extension beside oyez's would report every event twice.
-        if self.atelier_extension().is_some() {
-            states.push(Hooked::Stale);
-        }
-        Ok(together(states))
+        Ok(together(states.collect::<Result<Vec<_>, _>>()?))
     }
 
     /// Writes its hooks, and for pi and Codex oyez's tools, in their files. Before the first
@@ -656,7 +604,7 @@ impl Profile {
         for piece in self.pieces() {
             self.connect_piece(*piece, oyez, backups, meanwhile)?;
         }
-        self.drop_atelier_extension()
+        Ok(())
     }
 
     fn connect_piece(
@@ -671,8 +619,8 @@ impl Profile {
         }
         let file = self.file_of(piece);
         let record = self.record(piece, backups);
-        // A backup kept by an earlier connect (an oyez since moved, or Atelier's): the one to go back
-        // to while the file is still what that connect wrote.
+        // A backup kept by an earlier connect (an oyez since moved): the one to go back to while the
+        // file the file is still what that connect wrote.
         let earlier = Record::load(&record)?;
         let folder = file.parent().unwrap_or(&self.folder);
         let made_folder = earlier.as_ref().map_or(!folder.exists(), |earlier| earlier.made_folder);
@@ -739,9 +687,8 @@ impl Profile {
     /// `disconnect`, with `meanwhile` run between each read of a file and its write.
     fn disconnect_with(&self, backups: &Path, meanwhile: &mut dyn FnMut()) -> Result<(), String> {
         // Each file on its own: one that cannot be given back does not keep the others.
-        let mut failed: Vec<String> =
+        let failed: Vec<String> =
             self.pieces().iter().filter_map(|piece| self.disconnect_piece(*piece, backups, meanwhile).err()).collect();
-        failed.extend(self.drop_atelier_extension().err());
         if failed.is_empty() { Ok(()) } else { Err(failed.join(" ")) }
     }
 
@@ -805,10 +752,10 @@ impl Profile {
             .map_err(|why| say!("oyez could not read {}: {why}. Fix that, then connect again.", shown(&path)))
     }
 
-    /// The servers of ours Claude Code has, by name: oyez's, and Atelier's from before.
-    fn claude_servers(&self) -> Result<Vec<&'static str>, String> {
+    /// Whether Claude Code has a server of ours, for any `oyez`.
+    fn claude_has_ours(&self) -> Result<bool, String> {
         let text = read_text(&self.claude_json())?.unwrap_or_default();
-        Ok([server::NAME, renamed::SERVER].into_iter().filter(|name| server::has_ours_json(&text, name)).collect())
+        Ok(server::has_ours_json(&text))
     }
 
     /// Runs Claude Code's own `claude` on this profile.
@@ -859,14 +806,6 @@ impl Profile {
             ));
         };
         let entry = server::entry(oyez).to_string();
-        // Atelier's server first, under its old name; then how oyez's stands without it.
-        let registered = match self.claude_servers()?.contains(&renamed::SERVER) {
-            true => {
-                self.claude(program, &["mcp", "remove", "--scope", "user", renamed::SERVER])?;
-                self.registered(oyez)?
-            }
-            false => registered,
-        };
         if registered == Hooked::Stale {
             self.claude(program, &["mcp", "remove", "--scope", "user", server::NAME])?;
         }
@@ -880,21 +819,19 @@ impl Profile {
     pub fn unlink(&self, backups: &Path, program: Option<&Path>) -> Result<(), String> {
         let mut failed: Vec<String> = self.disconnect(backups).err().into_iter().collect();
         if self.harness == Harness::Claude {
-            // Ours for any `oyez`, the one connected may have moved since; and Atelier's.
-            let ours = self.claude_servers().unwrap_or_default();
+            // Ours for any `oyez`: the one connected may have moved since.
+            let ours = self.claude_has_ours().unwrap_or_default();
             match program {
-                Some(program) => {
-                    for name in ours {
-                        failed.extend(self.claude(program, &["mcp", "remove", "--scope", "user", name]).err());
-                    }
+                Some(program) if ours => {
+                    failed.extend(self.claude(program, &["mcp", "remove", "--scope", "user", server::NAME]).err());
                 }
-                None if !ours.is_empty() => failed.push(say!(
+                None if ours => failed.push(say!(
                     "Claude Code was not found where your shell looks, so its `{}` server stays in {}. \
                      Disconnect again once it is.",
-                    ours.join("` and `"),
+                    server::NAME,
                     shown(&self.claude_json())
                 )),
-                None => {}
+                _ => {}
             }
         }
         if failed.is_empty() { Ok(()) } else { Err(failed.join(" ")) }
@@ -1023,22 +960,6 @@ pub fn any_connected(home: &Path, oyez: &Path) -> bool {
     profiles(home).iter().any(|profile| matches!(profile.state(oyez), Ok(Hooked::Yes | Hooked::Stale)))
 }
 
-/// Moves every profile Atelier connected over to oyez, as a connect does (backed up, merged, its
-/// first backup kept for an exact undo): how many were, or what could not be. A profile with
-/// nothing of Atelier's is not touched. Reads and writes the agents' files, and runs `claude`:
-/// off the UI thread.
-pub fn migrate(home: &Path, oyez: &Path, backups: &Path, claude: Option<&Path>) -> Result<usize, String> {
-    let mut moved = 0;
-    let mut failed = Vec::new();
-    for profile in profiles(home).iter().filter(|profile| profile.atelier_left()) {
-        match profile.link(oyez, backups, claude) {
-            Ok(()) => moved += 1,
-            Err(why) => failed.push(why),
-        }
-    }
-    if failed.is_empty() { Ok(moved) } else { Err(failed.join(" ")) }
-}
-
 /// The profiles connected before that are out of date with this `oyez`: some of what connecting
 /// writes is missing or older. Not one another copy of oyez still on this Mac runs: its own, and
 /// working. Reads the disk.
@@ -1073,7 +994,7 @@ fn to_update(state: &Hooked, runs: Option<&Path>, oyez: &Path, exists: impl Fn(&
     *state == Hooked::Stale && !runs.is_some_and(|runs| runs != oyez && exists(runs))
 }
 
-/// The `oyez` a hooks file runs, as it says: none without ours (Atelier's `atl` is not).
+/// The `oyez` a hooks file runs, as it says: none without ours.
 fn hooks_run(harness: Harness, text: &str) -> Option<PathBuf> {
     let program = match harness {
         // pi's extension names it once, as a JSON string.
@@ -1087,13 +1008,6 @@ fn hooks_run(harness: Harness, text: &str) -> Option<PathBuf> {
         }
     };
     (program_name(&program) == "oyez").then(|| PathBuf::from(program))
-}
-
-/// Whether a hooks config still has Atelier's hooks, or its trust in Atelier's tools.
-fn atelier_hooks(text: &str) -> bool {
-    let Ok(fields) = fields(Some(text)) else { return false };
-    let atelier = |handler: &&Json| ours(handler).is_some_and(|program| program_name(&program) == renamed::PROGRAM);
-    handlers(&fields).iter().any(atelier) || allowed(&fields).into_iter().any(atelier_rule)
 }
 
 /// The profiles to offer for connecting: each config folder in `home`, and the default of an agent
@@ -1152,17 +1066,11 @@ mod tests {
     const SWITCHED: &str = "{\n  \"model\": \"sonnet\"\n}\n";
 
     #[test]
-    fn atelier_s_rules_and_programs_are_its_server_s_and_its_atl_only() {
-        for rule in ["mcp__atelier", "mcp__atelier__update_task"] {
-            assert!(atelier_rule(rule) && retired(rule), "{rule}");
-        }
-        for rule in ["mcp__atelierx__run", "mcp__atelier_run", "mcp__oyez__update_task", "Bash(atl:*)"] {
-            assert!(!atelier_rule(rule), "{rule}");
-        }
-        assert!(retired("mcp__oyez__append_log") && !atelier_rule("mcp__oyez__append_log"), "oyez's own retired");
-        assert_eq!(program_name("/Applications/Atelier.app/Contents/MacOS/atl"), "atl");
+    fn ours_is_oyez_s_command_and_its_retired_rules_only() {
+        assert!(retired("mcp__oyez__append_log") && !retired("mcp__oyez__update_task"));
+        assert_eq!(program_name("/Applications/oyez.app/Contents/MacOS/oyez"), "oyez");
         assert_eq!(program_name("oyez"), "oyez");
-        assert!(ours_program("/x/atl") && ours_program("/x/oyez") && !ours_program("/x/atlas"));
+        assert!(ours_program("/x/oyez") && !ours_program("/x/oyez-app") && !ours_program("/x/atl"));
     }
 
     #[test]

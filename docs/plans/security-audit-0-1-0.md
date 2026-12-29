@@ -49,9 +49,8 @@ protected, CI actions pinned by hash, the unmaintained crates watched (`repo-har
   for one it may overwrite, so `sync::run`'s merge replaced yours without a word (shown with two
   clones and a bare remote). With a hook in `board.yml` in the same commit, the next move into
   that column ran it unasked. `.oyez/spaces/<task>.json` came the same way, and its `resume` is
-  typed into a shell when the space reopens. Two more doors: `.OYEZ/` (a Mac's disk ignores case)
-  and `.atelier/` (carried into `.oyez/` at launch).
-- **Fix:** sync never merges a remote whose tree holds `.oyez/` or `.atelier/`, in any case, and
+  typed into a shell when the space reopens. One more door: `.OYEZ/` (a Mac's disk ignores case).
+- **Fix:** sync never merges a remote whose tree holds `.oyez/`, in any case, and
   says so in the status bar, naming the folder as git has it and how to remove it; a vault whose
   own branch holds it syncs nothing until it is removed. Cloning a vault that holds it is refused
   like a folder that is no vault. What git cannot say of a commit stops the sync, never reads as
@@ -63,15 +62,12 @@ protected, CI actions pinned by hash, the unmaintained crates watched (`repo-har
 - **Opened** (`state-in-git-on-open`): a vault cloned by hand with `.oyez/` in git was read as it
   was until its first sync. Now, while the vault's `HEAD` holds oyez's state
   (`sync::holds_state`), what you trusted and the saved spaces are neither read nor written: a
-  move asks about every hook, a space opens fresh and says why in its header, and
-  `.atelier/` is not carried into `.oyez/` (carried, it would be untracked, and taken once git let
-  it go). The way out is `git rm -rf`, not `-r`: oyez may have changed a file there since, and
+  move asks about every hook, and a space opens fresh and says why in its header. The way out is `git rm -rf`, not `-r`: oyez may have changed a file there since, and
   git then suggests `--cached`, which leaves the files on disk to be taken once removed. Outside
   git and before a first commit, state is read as before; what git cannot say refuses.
   `a_vault_whose_git_holds_oyez_s_state_trusts_nothing_of_it_until_it_is_removed`,
   `a_vault_whose_git_holds_oyez_s_state_reopens_no_saved_space_and_writes_none`,
   `a_vault_whose_git_holds_oyez_s_state_under_another_name_takes_none_of_it`,
-  `atelier_s_state_that_git_holds_is_never_carried_into_oyez_s`,
   `what_git_cannot_say_of_the_vault_takes_nothing_either`.
 - **Left:** removed off script (`git rm --cached`), its files stay on disk and are taken once the
   removal is committed; oyez cannot tell them from yours. The display-only state (check results,

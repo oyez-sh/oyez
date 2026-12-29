@@ -362,12 +362,9 @@ moved are brought up to date at launch.
 
 ### Settings › Agents, and at launch
 
-- `Your agents still report to Atelier: they could not be moved over.`
-  status bar, coral, with `open Settings` and `copy output`, at launch.
 - `Your agents may not report to oyez: they could not be brought up to date.`
-  as above: oyez moved, and the agents' hooks still name the old one.
-- `Your agents still report to Atelier: this oyez has no command line beside it to move them to. Install oyez again.`
-  status bar, coral, with `open Settings`, at launch.
+  status bar, coral, with `open Settings` and `copy output`, at launch: oyez moved, and the
+  agents' hooks still name the old one.
 - `This oyez has no command line beside it ({oyez}), so connected agents would report to nothing. Install oyez again, then connect.`
   Settings › Agents, coral, above the agents.
   > This oyez has no command line beside it (/Applications/oyez.app/Contents/MacOS/oyez), so connected agents would report to nothing. Install oyez again, then connect.
@@ -397,9 +394,6 @@ moved are brought up to date at launch.
 - `` Claude Code was not found where your shell looks, so its `{}` server stays in {}. Disconnect again once it is. ``
   as above, on disconnect.
   > Claude Code was not found where your shell looks, so its `oyez` server stays in ~/.claude.json. Disconnect again once it is.
-- `Atelier's {} could not be taken out of {folder}: {}. Remove it by hand.`
-  as above.
-  > Atelier's atelier.ts could not be taken out of ~/.pi/agent/extensions: oyez is not allowed to write there. Remove it by hand.
 - `{failed} And oyez's backup of it, {}, could not be put back: {e}.`
   as above, after the sentence it follows.
 - `{} could not be read: {}.`
@@ -689,10 +683,6 @@ for a column) is kept quietly or not at all.
   as above, for settings a newer oyez wrote: never written over.
 - `Settings could not be saved: {why}.`
   Settings, coral.
-- `Atelier's settings were not brought over to oyez: {e}.`
-  status bar, coral, at launch.
-- `The {name} vault's spaces were not brought over from Atelier: {e}.`
-  status bar, coral, at launch.
 - `Panes start without oyez's shell integration: USER, HOME or SHELL is not set.`
   status bar, coral, at launch.
 - `Panes start without oyez's shell integration: its scripts could not be written ({why}).`
