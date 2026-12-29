@@ -17,8 +17,7 @@ own words, the landing page, a launch post, a README) reads it first and takes i
 `§` numbers alone (§7) are `decisions.md`'s; this document's own are written "§3 here".
 
 **The name is oyez** (David, 11 December 2026; §8 here). It was Atelier, and `atl` its command:
-both are retired (§11 here), in the app, the command, the code and the docs alike
-(`docs/plans/rename-to-oyez.md`).
+both are retired (§11 here), in the app, the command, the code and the docs alike.
 
 ---
 
@@ -474,8 +473,7 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
 - **Motion:** it does not move, it cuts. Hard cuts and linear slides; nothing loops. The breathing
   dot is the product's, and the only thing that breathes.
 - **Minimum sizes:** the box 64 px wide on screen, the wordmark 48 px, `O.` 16 px.
-- The files: `brand/oyez/`, §2 and §16. `brand/`'s other folders hold Cell's files, retired (§11
-  here), until the studio's replace them.
+- The files: `brand/oyez/`, §2 and §16.
 
 ### Colour: two materials, four meanings
 
@@ -557,15 +555,14 @@ time, the task going quiet, the done timeline, then a hard cut to the box. No vo
 
 ## 10. Where each thing lives
 
-| What                                           | Where                                                   |
-| ---------------------------------------------- | ------------------------------------------------------- |
-| What it says, how it sounds (this)             | `positioning.md`, this repo                             |
-| What the product does                          | `decisions.md`, this repo                               |
-| The box: its system, masters, boards and HTML  | `brand/oyez/`, this repo                                |
-| The brief for the studio                       | `brand/studio-brief.md`, this repo                      |
-| Renaming the product to oyez                   | `docs/plans/rename-to-oyez.md`, this repo               |
-| The page's copy, section by section, its calls | `docs/positioning.md`, `oyez-site`                      |
-| How an agent works in a repo                   | `CLAUDE.md` in each repo, pointing here for words       |
+| What                                           | Where                                             |
+| ---------------------------------------------- | ------------------------------------------------- |
+| What it says, how it sounds (this)             | `positioning.md`, this repo                       |
+| What the product does                          | `decisions.md`, this repo                         |
+| The box: its system, masters, boards and HTML  | `brand/oyez/`, this repo                          |
+| The brief for the studio                       | `brand/studio-brief.md`, this repo                |
+| The page's copy, section by section, its calls | `docs/positioning.md`, `oyez-site`                |
+| How an agent works in a repo                   | `CLAUDE.md` in each repo, pointing here for words |
 
 ---
 
@@ -576,20 +573,16 @@ surface, it is a bug.
 
 | Retired                                                                                  | Since                                                          | Say instead                                                                |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| the name Atelier, "the workshop where a master works with many hands"                    | 11 December 2026 (David): namesakes in the category, no domain | oyez, the call for your attention (§8 here)                                |
-| `atl` as the command                                                                     | 11 December 2026 (David), with the name                        | `oyez`                                                                     |
-| Cell: the braille mark, dot 1 as the letter a, the redrawn lowercase wordmark `atelier`  | 11 December 2026 (David), direction B                          | the box, `OYEZ.`; `O.` for small spaces                                    |
-| `⠁ atelier <version>` at the top of `--help`; the brand's spinner resting on dot 1       | the same                                                       | the box in block characters, on `--help` and `oyez welcome` only           |
-| "your atelier", the lockup's tagline                                                     | the same                                                       | no tagline; "your board", "your agents", "your week"                       |
+| the name Atelier, its command `atl`, its braille mark and every line built on the name   | 11 December 2026 (David): namesakes in the category, no domain | oyez, `oyez`, the box `OYEZ.` (§8 here); no tagline                        |
 | "a calm, well-run workshop" as the whole brand's character                               | 11 December 2026 (David), Volume                               | a loud brand, a quiet tool: the workshop is the product's character        |
 | sentence case for every heading; Archivo for the site's body text                        | the same                                                       | loud headlines in capitals; JetBrains Mono for every word that is not one  |
 | "sign off", "signed off", the Sign off button, `review and sign off ↵`                   | 5 December 2026, the sign-off screen gone (revamp item 3, §9)  | the task moves on; done; you decide when the work is done                  |
-| "Your agents work. You sign off." / "The master composes. The atelier paints. You sign." | the same                                                       | "Your agents work. You decide."                                            |
+| "Your agents work. You sign off."                                                        | the same                                                       | "Your agents work. You decide."                                            |
 | `3 to review` in the status bar                                                          | the same                                                       | `2 agents working · 1 waiting on you`                                      |
 | "five meanings", five states                                                             | 9 December 2026, automating (violet) added (§7)                | six meanings                                                               |
 | "checks run first", "a failing check stops the move"                                     | 9 and 10 December 2026 (§9)                                    | the task moves at once; its checks run after; one that fails takes it back |
 | a teams plan, "teams will pay for a hosted relay later", "free for solo use"             | 11 December 2026 (David)                                       | free for individuals; nothing about paid plans                             |
-| Grille, the speaker-grille icon with a lit lens; a lime dot in the icon or the logotype  | 9 December 2026, Cell (§2)                                     | the box's icon, its `O.` black on bone                                     |
+| Grille, the speaker-grille icon with a lit lens; a lime dot in the icon or the logotype  | 9 December 2026 (§2)                                           | the box's icon, its `O.` black on bone                                     |
 | the app starting an agent, telling it its task, a Claude Code tab with ⌥⌘T               | 6 December 2026 (revamp item 2, §3)                            | you type `claude`, `codex` or `pi`; oyez never starts or prompts one of its own accord (the first run's welcome starts the one you pick, its prompt shown first: 12 December 2026; an agent you ask starts one like itself in the task it creates, through a tool you approve: 14 December 2026) |
 | a command log, a summary and commands list at sign-off                                   | 5 December 2026 (revamp item 3, §8)                            | what runs is shown, never kept; the task file is the record                |
 | saved views and filters                                                                  | 5 December 2026 (revamp item 11, §6)                           | `1 waiting on you` and ⇧⌘U                                                 |
@@ -614,7 +607,6 @@ surface, it is a bug.
       public and before the studio is paid.
 - [ ] **The studio**: the finished box, the outside's design system, the icon and the banner
       (`brand/studio-brief.md`). Budget USD 14,500, perhaps more for the design system (David).
-- [x] **The rename in the code** (`docs/plans/rename-to-oyez.md`): done 11 December 2026, before
-      M6.1; the release's bundle identifier waits on the domain.
+- [x] **The rename in the code**: done 11 December 2026, before M6.1.
 - [ ] **The site's revamp**: the page at full volume (`landing-page/site-goes-loud`), after the
       studio's design system.
