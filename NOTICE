@@ -1,0 +1,14 @@
+oyez is under the MIT License (LICENSE). What MIT does not cover:
+
+The fonts keep the SIL Open Font License 1.1, which MIT cannot replace:
+  - Oyez Display, derived from Archivo: brand/oyez/font/ (OFL.txt there).
+  - JetBrains Mono, which the app ships: crates/app/assets/fonts/ (OFL.txt there).
+  - Archivo, served beside the brand's pages: brand/oyez/creative-work/*/vendor/google-fonts/
+    (LICENSES.txt there).
+
+The name and the logo are not licensed: MIT grants no trademark rights to the name oyez or its
+logo (the box, the O.). Forks are welcome, under another name and logo.
+
+Third-party code keeps its own licence: GPUI and the other crates oyez builds with (Apache-2.0,
+MIT and others), whose notices the app ships and shows in About, licences; and React, vendored
+beside the brand's pages (brand/oyez/creative-work/*/vendor/), under MIT, its notice in each file.

@@ -224,11 +224,6 @@ fn main() {
     // One that cannot be raised says nothing: nothing is yours to do, and a file a pane cannot
     // open for want of it is said where it is.
     let _ = oyez_core::limits::raise_open_files();
-    // Atelier's folder, brought over once, before anything reads oyez's (decisions.md §2).
-    let carried_note = std::env::home_dir().and_then(|home| {
-        let carried = oyez_core::renamed::carry_support(&home);
-        carried.err().map(|e| oyez_core::say!("Atelier's settings were not brought over to oyez: {e}."))
-    });
     // A panic leaves a report in oyez's folder, said at the next launch.
     let crashes = std::env::home_dir().map(|home| settings::support_dir(&home).join("crashes"));
     if let Some(crashes) = crashes.clone() {
@@ -324,7 +319,7 @@ fn main() {
             }
             // The vault: OYEZ_VAULT, else the one this Mac remembers, else ~/oyez. oyez
             // never makes one behind your back: with none there, the first run asks.
-            let mut notes: Vec<String> = carried_note.into_iter().chain(shell_note).chain(socket_note).collect();
+            let mut notes: Vec<String> = shell_note.into_iter().chain(socket_note).collect();
             let (remembered, known, boards, agents, general) = match loaded {
                 Some(Ok(settings)) => (
                     settings.current().map(std::path::PathBuf::from),
@@ -357,13 +352,6 @@ fn main() {
             prefs::know_general(general, cx);
             let overridden = std::env::var("OYEZ_VAULT").ok().filter(|vault| !vault.is_empty());
             let vault = settings::locate_vault(overridden.as_deref(), remembered.as_deref(), home.as_deref());
-            // Each vault's `.atelier/`, brought over before its spaces and windows are read.
-            for path in known.iter().map(|known| known.path.as_path()).chain(vault.as_deref()) {
-                if let Err(e) = oyez_core::renamed::carry_state(path) {
-                    let name = settings::name_of(path);
-                    notes.push(oyez_core::say!("The {name} vault's spaces were not brought over from Atelier: {e}."));
-                }
-            }
             // This Mac's vaults (§4 Several vaults); OYEZ_VAULT is that vault alone, for this
             // launch, and switching is not remembered.
             match overridden {
@@ -376,9 +364,8 @@ fn main() {
                     let chrome = cx.new(|cx| window::board_window(vault, note, window, cx));
                     // The others behind it, read off the UI thread.
                     vaults::open_others(cx);
-                    // Agents Atelier connected, moved over to oyez, and those connected before
-                    // brought up to date; then whether any agent is connected: the status bar
-                    // says so while none is.
+                    // Agents connected before brought up to date; then whether any agent is
+                    // connected: the status bar says so while none is.
                     settings_view::keep_agents_connected(cx);
                     chrome
                 }

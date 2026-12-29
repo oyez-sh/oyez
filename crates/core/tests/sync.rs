@@ -208,8 +208,7 @@ fn push_state(sam: &Path) {
     push_state_as(sam, ".oyez");
 }
 
-/// The same under another name: `folder` (`.OYEZ` is `.oyez` on a Mac's disk, and `.atelier/` is
-/// carried into `.oyez/` at launch).
+/// The same under another name: `folder` (`.OYEZ` is `.oyez` on a Mac's disk).
 fn push_state_as(sam: &Path, folder: &str) {
     fs::create_dir_all(sam.join(folder)).unwrap();
     let file = format!("{folder}/hooks-trusted.json");
@@ -260,7 +259,7 @@ fn a_vault_whose_own_branch_holds_oyez_s_state_says_so_until_it_is_removed() {
 
 #[test]
 fn a_remote_that_holds_oyez_s_state_under_another_name_is_never_merged() {
-    for folder in [".OYEZ", ".Oyez", ".atelier", ".ATELIER"] {
+    for folder in [".OYEZ", ".Oyez"] {
         let (_remote, david, sam) = team();
         push_state_as(&sam.0, folder);
         match sync(&david.0) {
