@@ -26,6 +26,12 @@ pub const TAP: &str = "oyez-sh/homebrew-tap";
 /// work one): every `gh` a release runs, and its pushes, go with its token.
 pub const RELEASER: &str = "xd4v";
 
+/// The address a release clones `repo` from (the tap, the site): HTTPS whatever `gh`'s
+/// `git_protocol`, so its push goes as the releaser's token, never this Mac's default SSH key.
+pub fn clone_url(repo: &str) -> String {
+    format!("https://github.com/{repo}.git")
+}
+
 /// `gh`, as the account whose `token` it is.
 pub fn gh_as(token: &str) -> Command {
     let mut gh = Command::new("gh");
@@ -683,6 +689,12 @@ fn said(command: &mut Command) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tap_and_the_site_are_cloned_over_https_whatever_gh_s_git_protocol() {
+        assert_eq!(clone_url(TAP), "https://github.com/oyez-sh/homebrew-tap.git");
+        assert_eq!(clone_url(SITE_REPO), "https://github.com/oyez-sh/oyez-site.git");
+    }
 
     #[test]
     fn a_release_pushes_as_the_releaser_whichever_account_gh_has_active() {

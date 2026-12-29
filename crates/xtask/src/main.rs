@@ -231,7 +231,16 @@ fn make_release(publish: Publish) -> Result<(), String> {
     let cask = step("the cask, in the tap", &mut || {
         let tap = out.join("tap");
         let _ = std::fs::remove_dir_all(&tap);
-        gh(&["repo", "clone", release::TAP, &tap.to_string_lossy(), "--", "--quiet", "--depth", "1"])?;
+        gh(&[
+            "repo",
+            "clone",
+            &release::clone_url(release::TAP),
+            &tap.to_string_lossy(),
+            "--",
+            "--quiet",
+            "--depth",
+            "1",
+        ])?;
         let casks = tap.join("Casks");
         std::fs::create_dir_all(&casks).map_err(|e| format!("{}: {e}", casks.display()))?;
         std::fs::write(casks.join("oyez.rb"), release::cask(version, &sha256)).map_err(|e| format!("oyez.rb: {e}"))?;
@@ -673,7 +682,16 @@ fn publish_feed(version: &str, entry: &release::Entry, out: &Path) -> Result<(),
     release::feed_verifies(&feed, &scratch)?;
     let site = out.join("site");
     let _ = std::fs::remove_dir_all(&site);
-    gh(&["repo", "clone", release::SITE_REPO, &site.to_string_lossy(), "--", "--quiet", "--depth", "1"])?;
+    gh(&[
+        "repo",
+        "clone",
+        &release::clone_url(release::SITE_REPO),
+        &site.to_string_lossy(),
+        "--",
+        "--quiet",
+        "--depth",
+        "1",
+    ])?;
     let written = [("public/releases/latest.txt", feed), (&*format!("src/content/docs/releases/{version}.md"), page)];
     for (file, text) in &written {
         let path = site.join(file);
