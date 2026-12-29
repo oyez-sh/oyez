@@ -319,13 +319,10 @@ pub fn run(vault: &Path, you: &Finder, phase: &dyn Fn(Phase)) -> Outcome {
 /// The folder of oyez's state the commit `rev` holds, if any, named as git has it: what you
 /// trusted and what your spaces type are this Mac's, and a merge would write over them without a
 /// word (git takes an ignored file for one it may replace). `.oyez/` in any case, which a Mac's
-/// disk ignores, or Atelier's `.atelier/`, carried into `.oyez/` at launch. What git cannot say is
-/// an error, never "none".
+/// disk ignores. What git cannot say is an error, never "none".
 pub fn state_in(vault: &Path, rev: &str) -> Result<Option<String>, String> {
     let names = git::run(vault, &["ls-tree", "--name-only", rev])?;
-    let state = |name: &&str| {
-        [crate::state::STATE_DIR, crate::renamed::STATE].iter().any(|state| name.eq_ignore_ascii_case(state))
-    };
+    let state = |name: &&str| name.eq_ignore_ascii_case(crate::state::STATE_DIR);
     Ok(names.lines().find(state).map(String::from))
 }
 

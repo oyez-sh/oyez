@@ -66,7 +66,6 @@ pub mod paths;
 pub mod process;
 pub mod protocol;
 pub mod quote;
-pub mod renamed;
 pub mod repos_file;
 pub mod results;
 pub mod review;
