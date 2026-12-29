@@ -542,6 +542,9 @@ Rules:
 - **Open files** (10 December 2026, measured): a process gets launchd's 256 from the Dock, and oyez held 5 for each terminal pane (2 since, see Terminal above), so a few dozen panes ran out; the git reads beside them add about a dozen at most. `terminal/tests/open_files.rs` holds it to its budget: 200 panes, 20 agents, a vault of 500 tasks read whole and code state read on every thread, about 450 files. The app raises its own limit to macOS's `OPEN_MAX` (10,240, within the hard limit) first thing in `main`, as terminals do, and says so in the status bar when it cannot. What it starts inherits it (a pane's shell, a hook, `cargo test` in a pane): oyez is where agents build and test, and 256 fails a test suite by the hundred.
 - **Formatting:** `rustfmt` from day one, configured wide in `rustfmt.toml`, enforced in CI. The formatter owns layout, so a diff only ever shows a real change.
 
+### Licence
+The whole repo's code is under **MIT** (`LICENSE`), its fonts stay under the **SIL Open Font License** (Oyez Display, JetBrains Mono, Archivo), and the name and the logo are not licensed: forks are welcome, under another name and logo (`NOTICE`; David, 29 December 2026).
+
 ### Licensing caution
 Zed's terminal view and markdown preview are **GPL**. Reference only; write our own. GPUI itself is Apache-2.0. cmux is GPL too: don't copy code.
 

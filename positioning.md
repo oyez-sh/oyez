@@ -260,6 +260,10 @@ Said plainly, on purpose. Each is true of the product (§1, §3, §11, §6).
 **Free for individuals** (David, 11 December 2026): every feature, sync through your own git
 remote, any number of boards and agents. No account, no card.
 
+**Open source, under MIT** (David, 29 December 2026): the code is anyone's to read, fork and
+change; the name and the logo are not. Said as "open source, MIT", never as a promise about
+what stays free.
+
 Nothing is said about a paid plan until there is one to say: no "teams later", no relay promised.
 `decisions.md` §15 is an internal direction, never copy.
 
