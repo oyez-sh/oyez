@@ -12,6 +12,7 @@ oyez is open source, under MIT. A hook stops at the line that failed and says wh
 - Hooks and `repos.yml`'s setup commands run in zsh, with your login shell's `PATH`, whatever your shell, so a board means the same on every Mac. One that needs another shell says so: `bash -c '…'`. What your login shell prints as it starts shows in the hook's pane.
 - A board wider than its window scrolls sideways: swipe with two fingers, ⇧ and the wheel with a mouse, ← and → into a column out of view, or hold a card at the board's edge.
 - An image in a pane (pi's screenshots) keeps its proportions as it scrolls out, cut at the pane's edge instead of squashed.
+- Ask your agent to clear a task's old failed checks, and the coral goes from its card. It asks you first.
 - A vault whose remote cannot be reached says offline again, not a failed sync, with newer versions of git.
 - oyez already checks for updates once a day. The check now also sends the version you run, so we know when we can stop supporting an old one. Nothing else is passed or stored: no ID or anything that would help us identify a user and match two checks. To send nothing, turn off Settings › General › Check for updates automatically.
 

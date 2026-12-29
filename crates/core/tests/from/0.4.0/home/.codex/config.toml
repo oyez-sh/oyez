@@ -14,3 +14,5 @@ approval_mode = "prompt"
 approval_mode = "prompt"
 [mcp_servers.oyez.tools.create_and_start_task]
 approval_mode = "prompt"
+[mcp_servers.oyez.tools.clear_checks]
+approval_mode = "prompt"
