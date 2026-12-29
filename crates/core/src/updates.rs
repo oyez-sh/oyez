@@ -75,6 +75,18 @@ pub const DOWNLOADS: &str = "https://github.com/xd4v/oyez/releases/download/";
 /// Where every DMG the feed names must be: oyez's releases on GitHub, before and after the move.
 pub const ACCEPTED: [&str; 2] = [DOWNLOADS, "https://github.com/oyez-sh/oyez/releases/download/"];
 
+/// Whether `url` is a release's file on `ACCEPTED`: exactly `<tag>/<file>` after it, each plain
+/// (letters, digits, `.`, `-`, `_`, never `.` or `..` alone), so no path can climb out of it.
+fn on_releases(url: &str) -> bool {
+    let plain = |part: &str| {
+        !matches!(part, "" | "." | "..") && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    ACCEPTED
+        .iter()
+        .filter_map(|accepted| url.strip_prefix(accepted))
+        .any(|rest| rest.split_once('/').is_some_and(|(tag, file)| plain(tag) && plain(file)))
+}
+
 /// A release out and its DMG's SHA-256, as GitHub serves it: what a development build and a test
 /// try an update against, end to end (v0.1.1).
 pub const TRY_WITH: (&str, &str) = ("0.1.1", "b4859a3fe09f1faac56a6c9f8aa77a56362166f141a4a04ad34d6c8b8649feb5");
@@ -527,7 +539,7 @@ pub fn read(feed: &str, verifies: impl Fn(&[u8], &[u8]) -> bool) -> Result<Relea
     let dmg = match release.get("dmg") {
         Some(dmg) => {
             let text = |key: &str| dmg.get(key).and_then(Json::as_str).map(str::trim);
-            if text("url").is_some_and(|url| !ACCEPTED.iter().any(|accepted| url.starts_with(accepted))) {
+            if text("url").is_some_and(|url| !on_releases(url)) {
                 return Err(Refused::LinksAway);
             }
             // Forgiving: one it cannot read is left out, and the release is updated from its page.
@@ -638,6 +650,11 @@ mod tests {
             "https://github.com/oyez-sh/homebrew-tap/releases/download/v0.4.0/oyez.dmg",
             "http://github.com/oyez-sh/oyez/releases/download/v0.4.0/oyez.dmg",
             "https://evil.com/?https://github.com/oyez-sh/oyez/releases/download/",
+            "https://github.com/xd4v/oyez/releases/download/../../../someone/evil/releases/download/v1/oyez.dmg",
+            "https://github.com/oyez-sh/oyez/releases/download/v0.4.0/../../../../evil/x/releases/download/v1/oyez.dmg",
+            "https://github.com/oyez-sh/oyez/releases/download/%2e%2e/%2e%2e/x/oyez.dmg",
+            "https://github.com/oyez-sh/oyez/releases/download/v0.4.0/oyez.dmg?from=elsewhere",
+            "https://github.com/oyez-sh/oyez/releases/download/oyez.dmg",
         ] {
             assert_eq!(read(&feed(&with_dmg(url, SUM), "good"), good), Err(Refused::LinksAway), "{url}");
         }
