@@ -13,7 +13,7 @@ oyez is open source, under MIT. A hook stops at the line that failed and says wh
 - A board wider than its window scrolls sideways: swipe with two fingers, ⇧ and the wheel with a mouse, ← and → into a column out of view, or hold a card at the board's edge.
 - An image in a pane (pi's screenshots) keeps its proportions as it scrolls out, cut at the pane's edge instead of squashed.
 - A vault whose remote cannot be reached says offline again, not a failed sync, with newer versions of git.
-- Once a day, the update check now says which version you run, and nothing else: no ID, nothing of your Mac, so no two checks can be tied together. Counting how many copies run each version says when an old one can be left behind, and what only it needs retired. Check for updates sends no version; with Settings › General's automatic check off, nothing is sent at all.
+- oyez already checks for updates once a day. The check now also sends the version you run, so we know when we can stop supporting an old one. Nothing else is passed or stored: no ID or anything that would help us identify a user and match two checks. To send nothing, turn off Settings › General › Check for updates automatically.
 
 ## 0.3.0 · 2026-12-16
 Every pane has a name you can say, search finds what agents drew over, and your board's hooks run where you can watch.
