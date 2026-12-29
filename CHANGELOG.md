@@ -4,6 +4,17 @@ Each version's entry opens with its headline, what a user would feel, at most 14
 the what's-new banner and the update card say it, and the release's notes start with it. `cargo xtask release` refuses a
 version whose entry is missing or has none.
 
+## 0.4.0 · 2026-12-29
+oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.
+
+- oyez is open source, under MIT: the code is yours to read, fork and change. It lives at `github.com/oyez-sh/oyez` now, and updates come from there.
+- A hook stops at its first failed line, one line or a block, and says which: `push failed at line 2: git push`. A hook that used to go on past a failure now fails.
+- Hooks and `repos.yml`'s setup commands run in zsh, with your login shell's `PATH`, whatever your shell, so a board means the same on every Mac. One that needs another shell says so: `bash -c '…'`. What your login shell prints as it starts shows in the hook's pane.
+- A board wider than its window scrolls sideways: swipe with two fingers, ⇧ and the wheel with a mouse, ← and → into a column out of view, or hold a card at the board's edge.
+- An image in a pane (pi's screenshots) keeps its proportions as it scrolls out, cut at the pane's edge instead of squashed.
+- A vault whose remote cannot be reached says offline again, not a failed sync, with newer versions of git.
+- Once a day, the update check now says which version you run, and nothing else: no ID, nothing of your Mac, so no two checks can be tied together. Counting how many copies run each version says when an old one can be left behind, and what only it needs retired. Check for updates sends no version; with Settings › General's automatic check off, nothing is sent at all.
+
 ## 0.3.0 · 2026-12-16
 Every pane has a name you can say, search finds what agents drew over, and your board's hooks run where you can watch.
 
