@@ -808,13 +808,7 @@ impl Workspace {
             self.tell_news(cx, |news| news.moved(&entered.task, from, &entered.status, by_person));
         }
         self.lay_out_arrived(entered, window, cx);
-        // Moved on: its last move's failure is no longer to retry, its last run no longer shown,
-        // nor said where it took the task back to. A run under way goes on, shown, until the next
-        // move starts (`start_move`).
-        self.clear_stopped(&entered.task, window, cx);
-        if !self.moves.contains_key(&entered.task) {
-            self.drop_run(&entered.task, window, cx);
-        }
+        self.moved_on(&entered.task, window, cx);
         // Taken only when there is something to clear: a pull lands thousands of tasks.
         if let Some(checks) = self.model.read(cx).checks(&entered.task).filter(|checks| checks.back_in.is_some()) {
             let mut checks = checks.clone();
@@ -883,6 +877,16 @@ impl Workspace {
         );
         self.note = Some(Note::Done { said: oyez_core::say!("{task} moved to {} anyway", moving.to), failed: None });
         cx.notify();
+    }
+
+    /// A task moved on (or its checks cleared): its last move's failure is no longer to retry, its
+    /// last run no longer shown, nor said where it took the task back to. A run under way goes on,
+    /// shown, until the next move starts (`start_move`).
+    fn moved_on(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_stopped(task, window, cx);
+        if !self.moves.contains_key(task) {
+            self.drop_run(task, window, cx);
+        }
     }
 
     /// A stopped move let go: retried, moved anyway, or its task moved on.
@@ -1587,7 +1591,7 @@ impl Workspace {
             request => request,
         };
         if let Request::ClearChecks { .. } = request {
-            return answer(self.clear_checks(&task, window, cx));
+            return self.clear_checks(&task, answer, window, cx);
         }
         let space = self.spaces.get(&task).cloned();
         if let Request::OpenSpace { .. } = request {
@@ -1659,28 +1663,41 @@ impl Workspace {
     }
 
     /// Clears a task's checks for an agent (MCP `clear_checks`), never while its hooks run or wait
-    /// to: its light goes, and a move a hook stopped is let go, as when the task moves on. It
-    /// stays where it is; nothing runs.
+    /// to: its light goes, and its last run is let go, as when the task moves on. It stays where it
+    /// is; nothing runs. Answered once their file is deleted, or said to come back.
     fn clear_checks(
         &mut self,
         task: &TaskId,
+        answer: crate::space_view::Answer,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<oyez_core::protocol::Reply, oyez_core::protocol::Refusal> {
+    ) {
         use oyez_core::protocol::{Refusal, Reply};
         if self.under_way(task) {
-            return Err(Refusal::failed(oyez_core::say!(
-                "the hooks of {task} are running: clear its checks once they end"
-            )));
+            let refused = oyez_core::say!("the hooks of {task} are running: clear its checks once they end");
+            return answer(Err(Refusal::failed(refused)));
         }
-        if self.clear_stopped(task, window, cx).is_some() {
-            self.drop_run(task, window, cx);
-        }
-        let text = match self.model.update(cx, |model, cx| model.clear_checks(task, cx)) {
-            Some(checks) => oyez_core::checks::cleared(task, &checks, std::time::SystemTime::now()),
-            None => oyez_core::say!("{task} has no checks: nothing to clear"),
-        };
-        Ok(Reply::Said { text })
+        self.moved_on(task, window, cx);
+        let (cleared, deleting) = self.model.update(cx, |model, cx| model.clear_checks(task, cx));
+        let task = task.clone();
+        cx.spawn(async move |_, _| {
+            answer(match deleting.await {
+                Err(e) => {
+                    let why = oyez_core::words::disk(&e);
+                    Err(Refusal::failed(oyez_core::say!(
+                        "cleared the checks of {task} until oyez quits: their file could not be deleted ({why}), so \
+                         they come back when this vault opens again"
+                    )))
+                }
+                Ok(()) => Ok(Reply::Said {
+                    text: match cleared {
+                        Some(checks) => oyez_core::checks::cleared(&task, &checks, std::time::SystemTime::now()),
+                        None => oyez_core::say!("{task} has no checks: nothing to clear"),
+                    },
+                }),
+            })
+        })
+        .detach();
     }
 
     /// The agent in `caller`, a pane of `task`, as it would start in a new task: its harness and the
@@ -5253,7 +5270,9 @@ mod tests {
     /// An agent clears `fix-auth`'s checks: what it heard.
     fn clear(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> oyez_core::protocol::Response {
         let asked = oyez_core::protocol::Request::ClearChecks { task: task("fix-auth") };
-        ask_live(workspace, asked, cx).borrow().clone().expect("answered at once")
+        let answer = ask_live(workspace, asked, cx);
+        assert!(until(cx, &|_| answer.borrow().is_some()), "answered");
+        answer.borrow().clone().unwrap()
     }
 
     #[gpui::test]
@@ -5285,6 +5304,35 @@ mod tests {
             "twice is once"
         );
         assert!(read(&vault, "boards/b/fix-auth.md").contains("status: done"), "it stays where it is");
+    }
+
+    #[gpui::test]
+    fn checks_that_cannot_be_forgotten_on_disk_are_said_to_come_back(cx: &mut TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        let vault = TempDir::vault(&[("boards/b/fix-auth.md", "---\nstatus: done\n---\n# Fix auth\n")]);
+        let mut failed = oyez_core::checks::Checks::started("done", std::time::SystemTime::now(), &["check".into()]);
+        failed.stopped();
+        oyez_core::checks::save(&vault.0, &task("fix-auth"), &failed).unwrap();
+        let (workspace, cx) = workspace(cx, &vault, None);
+        let read = |cx: &mut VisualTestContext| {
+            workspace.read_with(cx, |w, cx| w.model.read(cx).checks(&task("fix-auth")).is_some())
+        };
+        assert!(until(cx, &read));
+        let folder = oyez_core::checks::path(&vault.0, &task("fix-auth")).parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let asked = oyez_core::protocol::Request::ClearChecks { task: task("fix-auth") };
+        let answer = ask_live(&workspace, asked, cx);
+        assert!(until(cx, &|_| answer.borrow().is_some()), "answered once its file is dealt with");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let said = answer.borrow().clone().unwrap().unwrap_err().message;
+        assert!(
+            said.starts_with(
+                "cleared the checks of fix-auth until oyez quits: their file could not be deleted (oyez is not \
+                 allowed to write there), so"
+            ),
+            "{said}"
+        );
+        assert!(!read(cx), "cleared all the same");
     }
 
     #[gpui::test]

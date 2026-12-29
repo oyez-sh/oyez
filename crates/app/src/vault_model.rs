@@ -270,9 +270,14 @@ impl VaultModel {
         cx.background_executor().spawn(async move { oyez_core::checks::save(&root, &task, &kept) }).detach();
     }
 
-    /// Forgets a task's checks (MCP `clear_checks`): its light goes at once, as before any ran.
-    /// Not forgotten on disk, it comes back as the vault opens: nothing of yours is lost.
-    pub fn clear_checks(&mut self, task: &TaskId, cx: &mut Context<Self>) -> Option<Checks> {
+    /// Forgets a task's checks (MCP `clear_checks`): its light goes at once, as before any ran;
+    /// what they were, and their file being deleted, off the UI thread, as the task returned runs
+    /// (dropped, it does not).
+    pub fn clear_checks(
+        &mut self,
+        task: &TaskId,
+        cx: &mut Context<Self>,
+    ) -> (Option<Checks>, Task<std::io::Result<()>>) {
         if !self.checks_read {
             self.cleared_unread.insert(task.clone());
         }
@@ -282,8 +287,7 @@ impl VaultModel {
             cx.notify();
         }
         let (root, task) = (self.root.clone(), task.clone());
-        cx.background_executor().spawn(async move { oyez_core::checks::clear(&root, &task) }).detach();
-        cleared
+        (cleared, cx.background_executor().spawn(async move { oyez_core::checks::clear(&root, &task) }))
     }
 
     pub(crate) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
@@ -1048,7 +1052,9 @@ pub mod tests {
         checks::save(&vault.0, &two, &failed).unwrap();
         let model = model(cx, &vault);
         // Cleared before the vault's checks are read: that read does not bring it back.
-        let early = model.update(cx, |model, cx| model.clear_checks(&two, cx));
+        // Its file deleted as the returned task runs: dropped, it is not.
+        let (early, deleting) = model.update(cx, |model, cx| model.clear_checks(&two, cx));
+        deleting.detach();
         assert_eq!(early, None, "not read yet: nothing shown to clear");
         let read = crate::test_support::until(|| {
             cx.run_until_parked();
@@ -1061,7 +1067,8 @@ pub mod tests {
         cx.update(|cx| {
             cx.subscribe(&model, move |_, event: &ChecksChanged, _| heard.borrow_mut().push(event.0.clone())).detach()
         });
-        let cleared = model.update(cx, |model, cx| model.clear_checks(&one, cx));
+        let (cleared, deleting) = model.update(cx, |model, cx| model.clear_checks(&one, cx));
+        deleting.detach();
         assert_eq!(cleared, Some(failed), "as they ran, to say");
         assert_eq!(model.read_with(cx, |model, _| model.checks(&one).cloned()), None, "at once");
         cx.run_until_parked();
@@ -1071,7 +1078,7 @@ pub mod tests {
             checks::load_all(&vault.0).is_empty()
         });
         assert!(gone, "and from disk, both: nothing writes them back");
-        assert_eq!(model.update(cx, |model, cx| model.clear_checks(&one, cx)), None, "twice is once");
+        assert_eq!(model.update(cx, |model, cx| model.clear_checks(&one, cx)).0, None, "twice is once");
     }
 
     #[gpui::test]
