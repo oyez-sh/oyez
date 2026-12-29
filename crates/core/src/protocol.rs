@@ -69,6 +69,9 @@ pub enum Request {
     /// An agent wrote `path` of the vault (relative to it) through its MCP tools, from `pane` of
     /// `task`: its edit, to be committed under its name (decisions.md §12). Answered `Noted`.
     Wrote { task: TaskId, pane: PaneId, path: String },
+    /// Forgets how a task's column's hooks last ran, never while they run (MCP `clear_checks`):
+    /// its light goes. Answered `Said`: how they ran.
+    ClearChecks { task: TaskId },
 }
 
 /// A pane as an agent names it (decisions.md §10): its number, or its handle (`fabu`) or its
@@ -289,6 +292,9 @@ impl Request {
                 fields.extend(caller.map(|caller| ("caller", pane_json(caller))));
                 fields.push(("new", Json::str(new.as_str())));
             }
+            Request::ClearChecks { task } => {
+                fields.extend([("kind", Json::str("clear_checks")), ("task", Json::str(task.as_str()))]);
+            }
         }
         fields
     }
@@ -365,6 +371,7 @@ impl Request {
                 caller: pane("caller").ok(),
                 new: TaskId::parse(text("new")?).map_err(|e| malformed(&e.to_string()))?,
             }),
+            "clear_checks" => Ok(Request::ClearChecks { task: task()? }),
             "wrote" => Ok(Request::Wrote { task: task()?, pane: pane("pane")?, path: text("path")?.to_string() }),
             "status" => {
                 let task = TaskId::parse(text("task")?).map_err(|e| malformed(&e.to_string()))?;
@@ -607,6 +614,7 @@ mod tests {
             Request::CanStart { task: task(), caller: Some(PaneId(0)) },
             Request::CanStart { task: task(), caller: None },
             Request::Start { task: task(), caller: Some(PaneId(2)), new: TaskId::parse("say-hello").unwrap() },
+            Request::ClearChecks { task: task() },
         ];
         for request in requests {
             let line = request.to_line();

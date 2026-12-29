@@ -139,7 +139,8 @@ fn it_lists_the_file_tools_each_with_what_it_takes() {
             "close_pane",
             "open_space",
             "create_and_start_task",
-            "open_file"
+            "open_file",
+            "clear_checks"
         ]
     );
     for tool in &tools {
@@ -620,6 +621,27 @@ fn an_agent_opens_a_file_beside_its_pane() {
     let opened =
         Request::OpenFile { task, caller: Some(PaneId(0)), path: file.to_string_lossy().into_owned(), line: Some(4) };
     assert_eq!(heard.join().unwrap(), [opened]);
+}
+
+#[test]
+fn an_agent_clears_its_task_s_checks_or_another_s() {
+    use oyez_core::protocol::{Reply, Request};
+    use oyez_core::space::PaneId;
+    use oyez_core::task::TaskId;
+    let vault = Vault::new();
+    let said = |text: &str| Ok(Reply::Said { text: text.into() });
+    let (path, heard) = fake_app("clear", vec![said("cleared"), said("cleared too")]);
+    let mut server = vault.server(Some("fix-auth")).with_app(path.clone(), Some(PaneId(0)), None);
+    let (failed, answer) = call(&mut server, "clear_checks", "{}");
+    assert!(!failed && answer == "cleared", "{answer}");
+    let (failed, answer) = call(&mut server, "clear_checks", r#"{"task":"export-md"}"#);
+    assert!(!failed && answer == "cleared too", "{answer}");
+    done(&path);
+    let task = |id: &str| TaskId::parse(id).unwrap();
+    assert_eq!(
+        heard.join().unwrap(),
+        [Request::ClearChecks { task: task("fix-auth") }, Request::ClearChecks { task: task("export-md") }]
+    );
 }
 
 /// As `call`, every text it said, a line each.

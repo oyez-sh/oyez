@@ -208,9 +208,10 @@ pub fn expected_from(version: &str) -> Samples {
     if before("0.1.1") {
         samples.settings.agents.back_at_launch = false;
     }
-    // `create_and_start_task` asks you first, after 0.1.1: Codex's table from before has no prompt
-    // for it, so it reads out of date, and is connected again at launch.
-    if before("0.1.2") {
+    // `create_and_start_task` asks you first, after 0.1.1, and `clear_checks`, after 0.3.0: Codex's
+    // table from before has no prompt for it, so it reads out of date, and is connected again at
+    // launch.
+    if before("0.3.1") {
         for (harness, hooked) in &mut samples.agents {
             if harness == Harness::Codex.name() {
                 *hooked = Hooked::Stale;

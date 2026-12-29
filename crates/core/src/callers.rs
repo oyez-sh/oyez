@@ -98,7 +98,7 @@ impl Origin {
 }
 
 /// Whether a request is answered only from inside oyez: it types, runs, opens or closes
-/// something, or says an edit is an agent's (committed under its name). Reading a pane, waiting on
+/// something, clears a task's checks, or says an edit is an agent's (committed under its name). Reading a pane, waiting on
 /// one and an agent's state are answered to any caller of this user; starting a space is decided
 /// where its space is known (`OpenSpace` lists an open one to anyone).
 pub fn needs_proof(request: &Request) -> bool {
@@ -112,6 +112,7 @@ pub fn needs_proof(request: &Request) -> bool {
             | Request::Wrote { .. }
             | Request::CanStart { .. }
             | Request::Start { .. }
+            | Request::ClearChecks { .. }
     )
 }
 
@@ -237,6 +238,7 @@ mod tests {
             Request::Wrote { task: t(), pane: PaneId(2), path: "a.md".into() },
             Request::CanStart { task: t(), caller: None },
             Request::Start { task: t(), caller: None, new: task("say-hello") },
+            Request::ClearChecks { task: t() },
         ];
         assert!(acting.iter().all(needs_proof));
         let open = [
