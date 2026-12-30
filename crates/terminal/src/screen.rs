@@ -557,7 +557,7 @@ fn parts<L: EventListener>(
             (run.text, run.columns) = (" ".into(), 1);
             continue;
         }
-        let columns = if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
+        let columns = width(cell);
         let mut style = Style::of(cell, term.colors(), palette);
         if lit.iter().any(|columns| columns.contains(&column)) && !cell.flags.contains(Flags::HIDDEN) {
             style.foreground = palette.link;
@@ -848,31 +848,22 @@ impl Glance {
 /// The screen line `line` as text, with the lines it wraps from and into (bounded).
 pub fn text_line<L: EventListener>(term: &Term<L>, line: usize) -> TextLine {
     let Some((first, end)) = wrapped(term, line) else { return TextLine::default() };
-    let grid = term.grid();
-    let offset = grid.display_offset() as i32;
     let mut text = TextLine::default();
     let mut links: Vec<alacritty_terminal::term::cell::Hyperlink> = Vec::new();
-    for grid_line in first.0..=end.0 {
-        let cells = &grid[Line(grid_line)];
-        for column in 0..grid.columns() {
-            let cell = &cells[Column(column)];
-            if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-                continue;
+    for (line, column, cell) in text_cells(term, first, end) {
+        let link = cell.hyperlink().map(|link| match links.iter().position(|known| *known == link) {
+            Some(index) => index,
+            None => {
+                links.push(link);
+                links.len() - 1
             }
-            let link = cell.hyperlink().map(|link| match links.iter().position(|known| *known == link) {
-                Some(index) => index,
-                None => {
-                    links.push(link);
-                    links.len() - 1
-                }
-            });
-            let at = |width| TextCell { line: grid_line + offset, column, width, link };
-            text.text.push(as_text(cell.c));
-            text.cells.push(at(if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 }));
-            for c in cell.zerowidth().into_iter().flatten() {
-                text.text.push(*c);
-                text.cells.push(at(0));
-            }
+        });
+        let at = |width| TextCell { line, column, width, link };
+        text.text.push(as_text(cell.c));
+        text.cells.push(at(width(cell)));
+        for c in cell.zerowidth().into_iter().flatten() {
+            text.text.push(*c);
+            text.cells.push(at(0));
         }
     }
     // The blank end of the last line is not text.
@@ -906,18 +897,10 @@ fn wrapped<L: EventListener>(term: &Term<L>, line: usize) -> Option<(Line, Line)
 /// The text of grid lines `first` to `end`, character for character as `text_line` reads it,
 /// without where each is: what is lit is read from it, the cells only once something is.
 fn plain_text<L: EventListener>(term: &Term<L>, first: Line, end: Line) -> String {
-    let grid = term.grid();
-    let mut text = String::with_capacity(grid.columns() * (end.0 - first.0 + 1) as usize);
-    for grid_line in first.0..=end.0 {
-        let cells = &grid[Line(grid_line)];
-        for column in 0..grid.columns() {
-            let cell = &cells[Column(column)];
-            if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-                continue;
-            }
-            text.push(as_text(cell.c));
-            text.extend(cell.zerowidth().into_iter().flatten());
-        }
+    let mut text = String::with_capacity(term.columns() * (end.0 - first.0 + 1) as usize);
+    for (_, _, cell) in text_cells(term, first, end) {
+        text.push(as_text(cell.c));
+        text.extend(cell.zerowidth().into_iter().flatten());
     }
     text
 }
@@ -927,35 +910,42 @@ fn plain_text<L: EventListener>(term: &Term<L>, first: Line, end: Line) -> Strin
 fn spans_of<L: EventListener>(term: &Term<L>, first: Line, end: Line, chars: &[Range<usize>]) -> Spans {
     let mut spans = Spans::new();
     let Some(last) = chars.last().map(|range| range.end) else { return spans };
-    let grid = term.grid();
-    let offset = grid.display_offset() as i32;
     let (mut index, mut range) = (0, chars.iter().peekable());
-    for grid_line in first.0..=end.0 {
-        let cells = &grid[Line(grid_line)];
-        for column in 0..grid.columns() {
-            let cell = &cells[Column(column)];
-            if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-                continue;
+    for (line, column, cell) in text_cells(term, first, end) {
+        let count = 1 + cell.zerowidth().map_or(0, <[char]>::len);
+        while range.next_if(|range| range.end <= index).is_some() {}
+        if let Some(lit) = range.peek().filter(|lit| lit.start < index + count) {
+            let end = column + width(cell);
+            match spans.last_mut() {
+                // The same run, on the same line: its span goes on.
+                Some((on, columns)) if *on == line && columns.end == column && lit.start < index => columns.end = end,
+                _ => spans.push((line, column..end)),
             }
-            let width = if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
-            let count = 1 + cell.zerowidth().map_or(0, <[char]>::len);
-            while range.next_if(|range| range.end <= index).is_some() {}
-            if let Some(lit) = range.peek().filter(|lit| lit.start < index + count) {
-                let (line, end) = (grid_line + offset, column + width);
-                match spans.last_mut() {
-                    Some((on, columns)) if *on == line && columns.end == column && lit.start < index => {
-                        columns.end = end
-                    }
-                    _ => spans.push((line, column..end)),
-                }
-            }
-            index += count;
-            if index >= last {
-                return spans;
-            }
+        }
+        index += count;
+        if index >= last {
+            break;
         }
     }
     spans
+}
+
+/// The cells of grid lines `first` to `end` as text reads them, each with its screen line and
+/// column: a wide character once, its spacer passed over.
+fn text_cells<L: EventListener>(term: &Term<L>, first: Line, end: Line) -> impl Iterator<Item = (i32, usize, &Cell)> {
+    let grid = term.grid();
+    let offset = grid.display_offset() as i32;
+    (first.0..=end.0)
+        .flat_map(move |line| {
+            let cells = &grid[Line(line)];
+            (0..grid.columns()).map(move |column| (line + offset, column, &cells[Column(column)]))
+        })
+        .filter(|(_, _, cell)| !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER))
+}
+
+/// The columns a cell's character covers.
+fn width(cell: &Cell) -> usize {
+    if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 }
 }
 
 /// Drops the blank end of a row: spaces on the default background, with no line through them.
