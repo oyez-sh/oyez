@@ -403,7 +403,7 @@ tool: you are using a quiet tool from a loud brand, and that is why it feels coo
 | ------ | -------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------- |
 | Loud   | the site, launch posts, the film, social cards, stickers | get noticed, get picked                | the box, display capitals, the whole width                                       |
 | Medium | the README, `oyez --help`, the About window              | be recognised, like the sign on a door | the box once, at the top; shown only when someone asks for it                    |
-| Quiet  | the app icon, the weekly "what you shipped" card         | sign off; the work is the hero         | the box small, or the icon's `O.`; on the card, the work in big capitals, not us |
+| Quiet  | the app icon, the weekly "what you shipped" card         | sign off; the work is the hero         | the box small, or the icon's flag; on the card, the work in big capitals, not us |
 | Silent | the app window, everyday command output                  | get out of the way                     | the product's own mono, hairlines and dots. No wordmark, no capitals, no Archivo |
 
 - **One filled shape on each side.** Outside, the only filled shapes are the box and the one blue
@@ -451,10 +451,10 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
 - **The box:** the wordmark knocked out of a solid slab. Bone on night is the default, night on
   bone the light version. Its padding is fixed: half the letter height at the sides, a third above
   and below. The wordmark without the box only on images and in motion.
-- **`O.`** for small spaces, open or boxed: the favicon, the avatar, the icon.
-- **App icon:** the box made into an object, a bone slab with a black `O.`; the dark appearance
-  inverts it. It never changes with what the agents do, and is never lime; the Dock badge counts
-  what waits on you.
+- **`O.`** for small spaces, open or boxed: the favicon, the avatar.
+- **App icon:** a crier's flag on its pole, folded once, `OYEZ.` on it: night on a bone body, bone
+  on night in the dark appearance; at the smallest sizes, the flag alone. It never changes with
+  what the agents do, and is never lime; the Dock badge counts what waits on you.
 - **Terminal:** `oyez --help` opens with the box in block characters across 80 columns, drawn
   from the master's own outlines for the cell it is printed in, so it keeps the box's proportions
   whatever the terminal's rows (David, 12 December 2026: "this banner is so important"; it
@@ -582,7 +582,7 @@ surface, it is a bug.
 | "five meanings", five states                                                             | 9 December 2026, automating (violet) added (§7)                | six meanings                                                               |
 | "checks run first", "a failing check stops the move"                                     | 9 and 10 December 2026 (§9)                                    | the task moves at once; its checks run after; one that fails takes it back |
 | a teams plan, "teams will pay for a hosted relay later", "free for solo use"             | 11 December 2026 (David)                                       | free for individuals; nothing about paid plans                             |
-| Grille, the speaker-grille icon with a lit lens; a lime dot in the icon or the logotype  | 9 December 2026 (§2)                                           | the box's icon, its `O.` black on bone                                     |
+| Grille, the speaker-grille icon with a lit lens; a lime dot in the icon or the logotype  | 9 December 2026 (§2)                                           | the flag icon, `OYEZ.` on it (§8 here)                                     |
 | the app starting an agent, telling it its task, a Claude Code tab with ⌥⌘T               | 6 December 2026 (revamp item 2, §3)                            | you type `claude`, `codex` or `pi`; oyez never starts or prompts one of its own accord (the first run's welcome starts the one you pick, its prompt shown first: 12 December 2026; an agent you ask starts one like itself in the task it creates, through a tool you approve: 14 December 2026) |
 | a command log, a summary and commands list at sign-off                                   | 5 December 2026 (revamp item 3, §8)                            | what runs is shown, never kept; the task file is the record                |
 | saved views and filters                                                                  | 5 December 2026 (revamp item 11, §6)                           | `1 waiting on you` and ⇧⌘U                                                 |
@@ -594,6 +594,7 @@ surface, it is a bug.
 | "Not a report for anyone else. Yours.", pride's punchline                                | 28 December 2026 (David): "too cheesy"                         | the work, said plainly: the done column, a day at a time                   |
 | "status light", "light", for the agent dot                                               | 28 December 2026 (David): "agent dot" is more concise          | the agent dot, then the dot                                                |
 | "no telemetry"                                                                           | 28 December 2026 (David): the update check is counted          | the update check sends the version you run, and nothing else               |
+| the box made into an object as the app icon, a bone slab with a black `O.`               | 30 December 2026 (David): it does not hold up as an icon       | the flag, `OYEZ.` on it; the box stays the brand                           |
 
 ---
 

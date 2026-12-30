@@ -235,7 +235,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         gpui_base::init(cx);
         *gpui_base::Theme::global_mut(cx) = theme::base_theme();
-        dock_icon::set();
+        dock_icon::set(cx.window_appearance());
         if let Err(e) = cx.text_system().add_fonts(FONTS.map(Cow::Borrowed).to_vec()) {
             // No window exists yet to show it in; the app still runs on the system's fallback font.
             eprintln!("oyez: could not load the bundled JetBrains Mono: {e}");
@@ -314,6 +314,8 @@ fn main() {
                 away::leave(away::Leave::KeepWorking, cx);
                 false
             });
+            // The Dock's icon follows the Mac's appearance: bone in the light, night in the dark.
+            window.observe_window_appearance(|_, cx| dock_icon::set(cx.window_appearance())).detach();
             if show_gallery {
                 return cx.new(|_| Chrome { main: Some(gallery::slot()), ..Chrome::default() });
             }

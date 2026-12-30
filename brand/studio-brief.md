@@ -112,9 +112,10 @@ from (`creative-work/`). It is a strong start, not finished work.
   the app the same dot turns lime when an agent works, blue when it waits on you.
 - **The box:** the wordmark knocked out of a solid slab. Bone on night by default, night on bone
   for light grounds. Padding today: half the letter height at the sides, a third above and below.
-- **`O.`** for small spaces, open or boxed: favicon, avatar, the app icon.
-- **The app icon:** the box made into an object, a bone slab with a black `O.`, inverted in the
-  dark appearance. Never lime, never changes with what the agents do.
+- **`O.`** for small spaces, open or boxed: favicon, avatar.
+- **The app icon:** a crier's flag on its pole, folded once, `OYEZ.` on it (30 December 2026,
+  `assets/Logos/oyez-app-icon-*.svg`): night on bone, bone on night in the dark appearance, the
+  flag alone at 16 and 32 px. Never lime, never changes with what the agents do.
 - **Two colours:** night `#0E0F13` and bone `#ECE8DF`. Nothing else is the brand's (section 8).
 - **Two typefaces, one shouts, one types:** Archivo at its blackest, in capitals, tight (about
   -4.5% tracking, leading 0.88) for anything said out loud; JetBrains Mono for every other word,
@@ -204,8 +205,8 @@ volume, on the weekly card, and there the person's work is what is set big.
 - **Wordmark and box:** `OYEZ.` drawn, the box and its proportions at large and small sizes, `O.`
   open and boxed. Four colourways (bone on night, night on bone, one-colour white, one-colour
   black). Outlined SVG and 2400 px PNG.
-- **App icon:** a vector master on Apple's macOS grid; the 16, 32, 64 and 128 px sizes each drawn
-  on its own pixel grid, not scaled; every size Apple's iconset asks for; flat layers for macOS
+- **App icon:** the flag (section 6), refined from its master on Apple's macOS grid; the 16, 32,
+  64 and 128 px sizes each drawn on its own pixel grid, not scaled; every size Apple's iconset asks for; flat layers for macOS
   Tahoe's Icon Composer; checked in the default, dark, clear and tinted appearances.
 - **Favicons:** ICO (16, 32, 48), SVG, apple-touch and web manifest icons.
 - **The terminal banner:** the 80- and 40-column boxes as plain text, with the true-colour
