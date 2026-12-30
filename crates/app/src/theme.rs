@@ -296,6 +296,8 @@ pub mod layout {
     /// How far its ring reaches past its column: the grey and the hairline around it. What clips
     /// the columns (the board's sideways scroll, a column's list) reaches this far past them.
     pub const ROW_RING_REACH: f32 = ROW_SELECTED_OUTSET + HAIRLINE;
+    /// A tooltip (a card's failed hook, `oyez-task-states`): its padding (vertical, horizontal).
+    pub const TOOLTIP_PAD: (f32, f32) = (S4, S8);
     // The diff pane (`oyez-review`, `oyez-review-comment`).
     /// A file's header: its padding (vertical, horizontal) and the gap between its parts.
     pub const DIFF_FILE_PAD: (f32, f32) = (10.0, S16);
