@@ -268,7 +268,7 @@ mod tests {
     fn ran(outcome: Outcome, repo: Option<&str>, secs: u64) -> Ran {
         let place = Place { dir: "/w".into(), repo: repo.map(String::from) };
         let step = Step { command: "cargo test".into(), name: Some("check".into()), place };
-        Ran { step, outcome, duration: Duration::from_secs(secs), tail: String::new() }
+        Ran { step, outcome, duration: Duration::from_secs(secs), tail: String::new(), stopped_at: None }
     }
 
     #[test]
@@ -302,11 +302,11 @@ mod tests {
             "\u{258d} \u{2713} check in api \u{b7} 3.0s\n"
         );
         let failed = ended("check", &ran(Outcome::Failed(Some(101)), None, 53));
-        assert_eq!(shown(&failed), "\u{258d} \u{d7} check failed \u{b7} exit 101 \u{b7} 53s\n");
+        assert_eq!(shown(&failed), "\u{258d} \u{d7} check failed: cargo test \u{b7} exit 101 \u{b7} 53s\n");
         assert!(failed.contains(&format!("{}\u{d7} check failed", fg(FAILED))), "coral: {failed:?}");
         assert_eq!(
             shown(&ended("check", &ran(Outcome::Failed(Some(1)), Some("web"), 2))),
-            "\u{258d} \u{d7} check failed in web \u{b7} exit 1 \u{b7} 2.0s\n"
+            "\u{258d} \u{d7} check failed in web: cargo test \u{b7} exit 1 \u{b7} 2.0s\n"
         );
         assert_eq!(
             shown(&ended("check", &ran(Outcome::TimedOut, None, 600))),

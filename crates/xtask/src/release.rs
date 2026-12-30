@@ -20,8 +20,24 @@ pub const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
 /// What `xcrun notarytool store-credentials` saved the notarization key as, once.
 pub const NOTARY_PROFILE: &str = "oyez";
 /// Where releases are published: the DMG on GitHub Releases, the cask in the tap.
-pub const REPO: &str = "xd4v/oyez";
+pub const REPO: &str = "oyez-sh/oyez";
 pub const TAP: &str = "oyez-sh/homebrew-tap";
+/// The GitHub account releases are made as, whichever one `gh` has active (David's own, beside a
+/// work one): every `gh` a release runs, and its pushes, go with its token.
+pub const RELEASER: &str = "xd4v";
+
+/// The address a release clones `repo` from (the tap, the site): HTTPS whatever `gh`'s
+/// `git_protocol`, so its push goes as the releaser's token, never this Mac's default SSH key.
+pub fn clone_url(repo: &str) -> String {
+    format!("https://github.com/{repo}.git")
+}
+
+/// `gh`, as the account whose `token` it is.
+pub fn gh_as(token: &str) -> Command {
+    let mut gh = Command::new("gh");
+    gh.env("GH_TOKEN", token);
+    gh
+}
 
 /// The DMG's file name, the same for every version (the version is in the release's tag), so
 /// `releases/latest/download/oyez.dmg` always serves the newest.
@@ -212,7 +228,7 @@ pub fn notes(entry: &Entry, commit: &str, sha256: &str) -> String {
 /// `src/content/docs/releases/`), under the only address the app follows a link to.
 pub const NOTES: &str = oyez_core::updates::NOTES;
 /// The site's repository, which the feed and the notes go to, last.
-pub const SITE_REPO: &str = "xd4v/oyez-site";
+pub const SITE_REPO: &str = "oyez-sh/oyez-site";
 /// The feed's private key, in the login keychain (`docs/plans/app-updates.md`).
 pub const FEED_KEY: &str = "oyez feed key";
 
@@ -557,6 +573,13 @@ pub fn feed_names(feed: &str, version: &str) -> Result<(), String> {
     (named == version).then_some(()).ok_or_else(|| format!("the live feed names {named}, not {version}"))
 }
 
+/// Whether the check copies ask (`updates::CHECK`) serves what `latest.txt` does, byte for byte,
+/// its signature too: one feed, at two addresses.
+pub fn same_feed(check: &str, feed: &str) -> Result<(), String> {
+    use oyez_core::updates::{CHECK, FEED};
+    (check == feed).then_some(()).ok_or_else(|| format!("{CHECK} does not serve what {FEED} does"))
+}
+
 /// Whether `feed` reads as the app reads it, its signature checked against the app's own keys.
 pub fn feed_verifies(feed: &str, scratch: &Path) -> Result<(), String> {
     feed_verifies_with(oyez_core::updates::FEED_KEYS, feed, scratch)
@@ -624,17 +647,25 @@ pub fn commit_as(folder: &Path, who: &(String, String), message: &str) -> Result
         .envs([("GIT_AUTHOR_EMAIL", email), ("GIT_COMMITTER_EMAIL", email)]))
 }
 
-/// `git push` in `folder`, never waiting on a dead connection or a prompt: ssh gives up after 15 s
+/// `git push` in `folder`, as the account whose `token` it is (over HTTPS, `gh` answering for it,
+/// not the keychain's), never waiting on a dead connection or a prompt: ssh gives up after 15 s
 /// unanswered (a push the Mac slept through hung for hours, 13 December 2026).
-pub fn push(folder: &Path) -> Result<(), String> {
+pub fn push(folder: &Path, token: &str) -> Result<(), String> {
+    run(&mut push_command(folder, token))
+}
+
+fn push_command(folder: &Path, token: &str) -> Command {
     let ssh = std::env::var("GIT_SSH_COMMAND").unwrap_or_else(|_| {
         "ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=1".into()
     });
-    run(Command::new("git")
-        .current_dir(folder)
-        .args(["push", "--quiet"])
+    let mut git = Command::new("git");
+    // An empty helper first drops every other one (the keychain's), then `gh` gives the token.
+    git.current_dir(folder)
+        .args(["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "--quiet"])
+        .env("GH_TOKEN", token)
         .env("GIT_SSH_COMMAND", ssh)
-        .env("GIT_TERMINAL_PROMPT", "0"))
+        .env("GIT_TERMINAL_PROMPT", "0");
+    git
 }
 
 /// Runs `command` to its end: what it printed when it failed, said with its program.
@@ -658,6 +689,23 @@ fn said(command: &mut Command) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tap_and_the_site_are_cloned_over_https_whatever_gh_s_git_protocol() {
+        assert_eq!(clone_url(TAP), "https://github.com/oyez-sh/homebrew-tap.git");
+        assert_eq!(clone_url(SITE_REPO), "https://github.com/oyez-sh/oyez-site.git");
+    }
+
+    #[test]
+    fn a_release_pushes_as_the_releaser_whichever_account_gh_has_active() {
+        let push = push_command(Path::new("/tap"), "t0ken");
+        let args: Vec<_> = push.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            args,
+            ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "--quiet"]
+        );
+        assert!(push.get_envs().any(|(key, value)| key == "GH_TOKEN" && value == Some("t0ken".as_ref())));
+    }
 
     const ONE: &str = r#"  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: David Baussart (3HXXXXXXXX)"
      1 valid identities found
@@ -837,7 +885,7 @@ mod tests {
             "{description}"
         );
         assert!(page.contains("\n---\n\n**Reorder kanban boards**\n\n- Drag a board in the sidebar.\n"), "{page}");
-        assert!(page.contains("https://github.com/xd4v/oyez/releases/tag/v0.2.0"), "{page}");
+        assert!(page.contains("https://github.com/oyez-sh/oyez/releases/tag/v0.2.0"), "{page}");
         let undated = Entry { date: None, ..entry.clone() };
         assert!(release_page("0.2.0", &undated).unwrap_err().contains("date"));
         // The longest headline a changelog takes: the description cuts it at a word, the page
@@ -896,7 +944,7 @@ mod tests {
             "cask \"oyez\" do",
             "  version \"0.2.0\"",
             "  sha256 \"c25c2f1a\"",
-            "  url \"https://github.com/xd4v/oyez/releases/download/v#{version}/oyez.dmg\"",
+            "  url \"https://github.com/oyez-sh/oyez/releases/download/v#{version}/oyez.dmg\"",
             "  depends_on macos: \">= :catalina\"",
             "  app \"oyez.app\"",
             "  binary \"#{appdir}/oyez.app/Contents/MacOS/oyez\"",
@@ -921,7 +969,7 @@ mod tests {
     fn a_user_s_download_is_the_cask_s_and_the_latest() {
         let [cask_url, latest] = downloads("0.2.0");
         assert!(cask("0.2.0", "f00d").contains(&cask_url.replace("v0.2.0", "v#{version}")), "{cask_url}");
-        assert_eq!(latest, "https://github.com/xd4v/oyez/releases/latest/download/oyez.dmg");
+        assert_eq!(latest, "https://github.com/oyez-sh/oyez/releases/latest/download/oyez.dmg");
     }
 
     #[test]
@@ -931,5 +979,14 @@ mod tests {
         let before = feed_names(&feed("0.1.0"), "0.2.0").unwrap_err();
         assert!(before.contains("0.1.0") && before.contains("0.2.0"), "{before}");
         assert!(feed_names("<html>not found</html>", "0.2.0").is_err());
+    }
+
+    #[test]
+    fn the_check_serves_the_old_feed_byte_for_byte() {
+        let feed = |version: &str| format!("{}\nAAAA\n", feed_line(version, "Reorder", &[], SUM));
+        assert_eq!(same_feed(&feed("0.2.0"), &feed("0.2.0")), Ok(()));
+        let behind = same_feed(&feed("0.1.0"), &feed("0.2.0")).unwrap_err();
+        assert!(behind.contains("https://oyez.sh/latest") && behind.contains("latest.txt"), "{behind}");
+        assert!(same_feed(&feed("0.2.0").replace("AAAA", "BBBB"), &feed("0.2.0")).is_err(), "its signature too");
     }
 }

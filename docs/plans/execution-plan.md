@@ -33,7 +33,7 @@ milestone builds the rest of its screen and leaves that slot to M4.5.
 | [`oyez-type-and-colour`](../../mockups/oyez-type-and-colour.html) | the type and colour sheet | M1.1 |
 | [`oyez-task-states`](../../mockups/oyez-task-states.html) | the six dots, and a card as its hooks run | M1.1 |
 | [`oyez-tabs`](../../mockups/oyez-tabs.html) | tabs in a pane: the strip, its menu, dragging | M1.8 |
-| [`oyez-board`](../../mockups/oyez-board.html) | the board, the vault switcher on top of the sidebar | M2.1, M4.5 |
+| [`oyez-board`](../../mockups/oyez-board.html) | the board, the vault switcher on top of the sidebar; a board dragged in the sidebar to reorder it | M2.1, M4.5 |
 | [`oyez-space`](../../mockups/oyez-space.html) | a space: panes of tabs, agents, the task file, a file | M2.3, M1.8 |
 | [`oyez-new-task`](../../mockups/oyez-new-task.html) | the new task sheet | M2.5 |
 | [`oyez-new-board`](../../mockups/oyez-new-board.html), [`-taken`](../../mockups/oyez-new-board-taken.html) | the new board sheet | M5.7 |
@@ -282,8 +282,8 @@ regression is a number, not a feeling.
 
 ### M1.9 The app's icon in the Dock · GO · §2 App icon
 - Today `cargo run` starts a bare binary, so the Dock and ⌘-Tab show macOS's generic `exec`
-  icon. At launch, the app sets `NSApplication.applicationIconImage` to the lit Grille
-  (`crates/app/icon/AppIcon.icns`, every size with the hand-tuned small ones), compiled into the
+  icon. At launch, the app sets `NSApplication.applicationIconImage` to the app icon
+  (`crates/app/icon/AppIcon.icns`, every size), compiled into the
   binary like the fonts: no bundle needed, so every development build shows it. Through `objc2-app-kit`, already built
   for GPUI: no new crate in the tree.
 - Set once, on the main thread, before the first window; never per frame. A bundled build
@@ -291,10 +291,9 @@ regression is a number, not a feeling.
   generic one there.
 - Only the lit icon (§2). The Dock following agent state stays an open item (§2 Open).
 - **Done when:** a test checks the compiled icon holds every size from 16 to 1024 px; David runs
-  the app and sees the Grille in the Dock and in ⌘-Tab.
+  the app and sees the icon in the Dock and in ⌘-Tab.
 - *Built:* `crates/app/src/dock_icon.rs`, called first thing at launch. The icns rather than one
-  PNG, so macOS picks the hand-tuned 3 × 3 and 2 × 2 grilles where it draws small (680 KB in the
-  binary). The lockfile names `objc2`, `objc2-app-kit` and `objc2-foundation` for the app; all
+  PNG, so macOS picks the size it draws at, small ones included. The lockfile names `objc2`, `objc2-app-kit` and `objc2-foundation` for the app; all
   three were already built for GPUI, at the same versions and features.
 
 ---

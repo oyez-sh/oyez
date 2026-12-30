@@ -208,8 +208,7 @@ fn push_state(sam: &Path) {
     push_state_as(sam, ".oyez");
 }
 
-/// The same under another name: `folder` (`.OYEZ` is `.oyez` on a Mac's disk, and `.atelier/` is
-/// carried into `.oyez/` at launch).
+/// The same under another name: `folder` (`.OYEZ` is `.oyez` on a Mac's disk).
 fn push_state_as(sam: &Path, folder: &str) {
     fs::create_dir_all(sam.join(folder)).unwrap();
     let file = format!("{folder}/hooks-trusted.json");
@@ -260,17 +259,26 @@ fn a_vault_whose_own_branch_holds_oyez_s_state_says_so_until_it_is_removed() {
 
 #[test]
 fn a_remote_that_holds_oyez_s_state_under_another_name_is_never_merged() {
-    for folder in [".OYEZ", ".Oyez", ".atelier", ".ATELIER"] {
+    for folder in [".OYEZ", ".Oyez"] {
         let (_remote, david, sam) = team();
         push_state_as(&sam.0, folder);
         match sync(&david.0) {
             // Named as git has it, so the way out it gives works.
             Outcome::Failed(said) => {
-                assert!(said.words.contains(&format!("git rm -r {folder},")), "{folder}: {}", said.words)
+                assert!(said.words.contains(&format!("git rm -rf {folder},")), "{folder}: {}", said.words)
             }
             other => panic!("{folder}: {other:?}"),
         }
     }
+}
+
+#[test]
+fn a_vault_before_its_first_commit_holds_no_state_and_its_sync_says_nothing() {
+    let (remote, vault) = (TempDir::new(), TempDir::new());
+    git(&remote.0, &["init", "-q", "--bare"]);
+    git(&vault.0, &["init", "-q"]);
+    git(&vault.0, &["remote", "add", "origin", remote.0.to_str().unwrap()]);
+    assert_eq!(sync(&vault.0), synced(0, 0));
 }
 
 #[test]

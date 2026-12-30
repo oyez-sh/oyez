@@ -77,18 +77,30 @@ pub fn stopped_by(hook: &Hook, ran: Option<Vec<Ran>>) -> Option<Ran> {
     }
 }
 
-/// What failed, as said: the hook and how (`cargo test failed`), and where it was
-/// among several repos (`cargo test failed in api`).
+/// What failed, as said: the hook and how (`cargo test failed`), where it was among several
+/// repos (`cargo test failed in api`), and the line that failed (`push failed at line 1: git
+/// push`, `push failed: git push`), unless the hook is said by it.
 pub fn failed_words(title: &str, ran: &Ran) -> String {
     let how = match &ran.outcome {
         Outcome::TimedOut => say!("{title} was stopped after {} minutes", TIMEOUT.as_secs() / 60),
         Outcome::NotStarted(why) => say!("{title} could not start: {why}"),
         _ => say!("{title} failed"),
     };
-    match (&ran.outcome, &ran.step.place.repo) {
+    let how = match (&ran.outcome, &ran.step.place.repo) {
         (Outcome::Failed(_), Some(repo)) => say!("{how} in {repo}"),
         _ => how,
+    };
+    match ran.failed_line_beside(title) {
+        Some(line) => format!("{how}{}", line.after_failed()),
+        None => how,
     }
+}
+
+/// How a hook failed, after its command (what its agent is sent): the line of its block that
+/// failed, then how it ended (`failed at line 2: git push (exit 1 · 2.0s)`).
+pub fn how_failed(ran: &Ran) -> String {
+    let line = ran.failed_line().filter(|line| line.number.is_some()).map(|line| line.after_failed());
+    format!("failed{} ({})", line.unwrap_or_default(), ended_words(ran))
 }
 
 /// Where a move whose hook failed takes the task back to: `from`, the column it came from, while
@@ -196,7 +208,7 @@ mod tests {
     fn ran(outcome: Outcome, repo: Option<&str>, millis: u64) -> Ran {
         let place = Place { dir: "/w".into(), repo: repo.map(String::from) };
         let step = Step { command: "cargo test".into(), name: None, place };
-        Ran { step, outcome, duration: Duration::from_millis(millis), tail: String::new() }
+        Ran { step, outcome, duration: Duration::from_millis(millis), tail: String::new(), stopped_at: None }
     }
 
     #[test]
@@ -220,10 +232,45 @@ mod tests {
     fn a_failure_says_which_hook_how_and_where() {
         let failed = ran(Outcome::Failed(Some(101)), None, 6_200);
         assert_eq!(failed_words("cargo test", &failed), "cargo test failed");
-        assert_eq!(failed_words("tests", &ran(Outcome::Failed(Some(1)), Some("api"), 0)), "tests failed in api");
+        let in_api = ran(Outcome::Failed(Some(1)), Some("api"), 0);
+        assert_eq!(failed_words("tests", &in_api), "tests failed in api: cargo test");
         assert_eq!(failed_words("deploy", &ran(Outcome::TimedOut, None, 0)), "deploy was stopped after 10 minutes");
         let not_started = ran(Outcome::NotStarted("no folder".into()), None, 0);
         assert_eq!(failed_words("push", &not_started), "push could not start: no folder");
+    }
+
+    #[test]
+    fn what_an_agent_is_sent_says_the_line_of_a_block_its_command_does_not() {
+        let failed = ran(Outcome::Failed(Some(1)), None, 2_000);
+        let block = Ran {
+            step: Step { command: "git fetch\ngit push\n".into(), ..failed.step.clone() },
+            stopped_at: Some(2),
+            ..failed.clone()
+        };
+        assert_eq!(how_failed(&block), "failed at line 2: git push (exit 1 \u{b7} 2.0s)");
+        assert_eq!(how_failed(&failed), "failed (exit 1 \u{b7} 2.0s)", "the hook is said by its command");
+    }
+
+    #[test]
+    fn a_failure_says_the_line_it_stopped_at() {
+        let at = |cmd: &str, stopped_at: Option<usize>, repo: Option<&str>| {
+            let failed = ran(Outcome::Failed(Some(1)), repo, 0);
+            Ran { step: Step { command: cmd.into(), ..failed.step }, stopped_at, ..failed }
+        };
+        let block = "git fetch\n  git push --tags\necho pushed\n";
+        assert_eq!(failed_words("push", &at(block, Some(2), None)), "push failed at line 2: git push --tags");
+        assert_eq!(
+            failed_words("push", &at(block, Some(2), Some("api"))),
+            "push failed in api at line 2: git push --tags"
+        );
+        assert_eq!(failed_words("push", &at(block, None, None)), "push failed", "ended itself: no line stopped it");
+        assert_eq!(failed_words("push", &at(block, Some(9), None)), "push failed", "a line it does not have");
+        // One line: its command, whatever stopped it, needing no number; not said twice.
+        assert_eq!(failed_words("push", &at("git push", Some(1), None)), "push failed: git push");
+        assert_eq!(failed_words("push", &at("git push\n", None, None)), "push failed: git push");
+        assert_eq!(failed_words("git push", &at("git push", Some(1), None)), "git push failed");
+        let timed_out = Ran { outcome: Outcome::TimedOut, ..at(block, Some(2), None) };
+        assert_eq!(failed_words("push", &timed_out), "push was stopped after 10 minutes", "no failed line stopped it");
     }
 
     #[test]

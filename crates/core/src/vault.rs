@@ -142,6 +142,9 @@ pub struct Vault {
     /// Files and board folders there but not read, shown as last read: whether to read them again
     /// soon (the system ran short), else when they next change.
     unread: BTreeMap<PathBuf, bool>,
+    /// This Mac's order of the boards (`boards_order`), each named once: the boards it does not
+    /// name come after them, alphabetical; a name no board has is passed over.
+    order: Vec<String>,
 }
 
 /// Where the vault lives: `OYEZ_VAULT` if set (a leading `~/` is the home folder), otherwise
@@ -326,6 +329,9 @@ impl Vault {
     /// not there; every file it cannot use becomes a problem.
     pub fn load(root: &Path) -> io::Result<Vault> {
         let mut vault = Vault::default();
+        // This Mac's order first, so a read cut short has it too (a reload keeps the order it
+        // had); one it cannot read leaves them alphabetical, said nowhere (a convenience).
+        vault.set_order(crate::boards_order::load(root).unwrap_or_default());
         let boards = match fs::read_dir(root.join(BOARDS)) {
             Ok(boards) => boards,
             Err(e) if e.kind() == io::ErrorKind::NotFound && root.is_dir() => return Ok(vault),
@@ -636,8 +642,57 @@ impl Vault {
         }
     }
 
+    /// The boards in the order they show: this Mac's order, then those it does not name,
+    /// alphabetical. The order names a few boards at most: the lookups cost nothing to speak of.
     pub fn boards(&self) -> impl Iterator<Item = &Board> {
-        self.boards.values()
+        let named = self.order.iter().filter_map(|name| self.boards.get(name));
+        named.chain(self.boards.values().filter(|board| !self.order.contains(&board.name)))
+    }
+
+    /// Puts the boards in `order` (by name), this Mac's; a name given twice counts once.
+    pub fn set_order(&mut self, order: Vec<String>) {
+        self.order.clear();
+        for name in order {
+            if !self.order.contains(&name) {
+                self.order.push(name);
+            }
+        }
+    }
+
+    /// This Mac's order as given: the boards it names, first.
+    pub fn order(&self) -> &[String] {
+        &self.order
+    }
+
+    /// The boards' names in the order they show.
+    pub fn board_order(&self) -> Vec<String> {
+        self.boards().map(|board| board.name.clone()).collect()
+    }
+
+    /// Board `board` let go at `slot` (the gap before the board shown there, the count after the
+    /// last): the boards' whole new order, to keep; `None` where it was or gone, nothing moving.
+    /// By name, not place: a board that appears while it is dragged never moves in its stead.
+    pub fn move_board(&mut self, board: &str, slot: usize) -> Option<Vec<String>> {
+        let mut order = self.board_order();
+        let from = order.iter().position(|name| name == board)?;
+        let to = crate::settings::moved_to(from, slot, order.len())?;
+        let board = order.remove(from);
+        order.insert(to, board);
+        self.order = order.clone();
+        Some(order)
+    }
+
+    /// Board `from` renamed `to`: it keeps its place in the order (one it does not name stays
+    /// among the alphabetical).
+    pub fn rename_in_order(&mut self, from: &str, to: &str) {
+        if let Some(name) = self.order.iter_mut().find(|name| *name == from) {
+            *name = to.to_string();
+        }
+    }
+
+    /// Board `board` deleted: it leaves the order, so a new board of its name comes last.
+    pub fn forget_in_order(&mut self, board: &str) {
+        self.order.retain(|name| name != board);
     }
 
     /// The task a file holds (`boards/<board>/<id>.md`, relative to the vault), and the column it
@@ -984,6 +1039,60 @@ mod tests {
         assert_eq!(refresh("/v"), Refresh::Ignore, "the root itself changing says nothing");
         assert_eq!(refresh_for(root, Path::new("/v/boards/b/x.md"), true), Refresh::Reload, "lost track");
         assert_eq!(refresh_for(root, Path::new("/v"), true), Refresh::Reload);
+    }
+
+    fn names(vault: &Vault) -> Vec<&str> {
+        vault.boards().map(Board::name).collect()
+    }
+
+    fn boards(names: &[&str]) -> Vault {
+        let files: Vec<String> = names.iter().map(|name| format!("boards/{name}/board.yml")).collect();
+        Vault::from_raw(files.iter().map(|path| (path.as_str(), "columns: [todo, done]\n")))
+    }
+
+    #[test]
+    fn boards_come_in_this_mac_s_order_those_not_in_it_last_and_alphabetical() {
+        let mut vault = boards(&["a", "b", "c", "d", "e"]);
+        assert_eq!(names(&vault), ["a", "b", "c", "d", "e"], "no order: alphabetical");
+        vault.set_order(vec!["d".into(), "gone".into(), "b".into(), "d".into()]);
+        assert_eq!(names(&vault), ["d", "b", "a", "c", "e"], "a board gone is passed over, one named twice once");
+        assert_eq!(vault.board_order(), ["d", "b", "a", "c", "e"]);
+    }
+
+    #[test]
+    fn a_board_moved_takes_its_place_and_the_whole_order_is_kept() {
+        let mut vault = boards(&["a", "b", "c"]);
+        vault.set_order(vec!["gone".into(), "b".into()]);
+        // b, a, c: c dragged to the top.
+        assert_eq!(vault.move_board("c", 0), Some(vec!["c".into(), "b".into(), "a".into()]));
+        assert_eq!(names(&vault), ["c", "b", "a"]);
+        assert_eq!(vault.move_board("b", 1), None, "let go where it was: nothing to write");
+        assert_eq!(vault.move_board("b", 2), None, "the gap after it is where it is too");
+        assert_eq!(vault.move_board("gone", 0), None, "a board no longer there: nothing moves");
+        assert_eq!(names(&vault), ["c", "b", "a"]);
+        assert_eq!(vault.move_board("c", 3), Some(vec!["b".into(), "a".into(), "c".into()]), "to the end");
+    }
+
+    #[test]
+    fn a_board_that_appears_during_a_drag_never_moves_in_its_place() {
+        let mut vault = boards(&["a", "b", "c"]);
+        // c, third, is picked up; a pull brings `aa` before it is let go, at the top.
+        vault.apply(written("boards/aa/board.yml", "columns: [todo, done]\n"));
+        assert_eq!(vault.move_board("c", 0), Some(vec!["c".into(), "a".into(), "aa".into(), "b".into()]), "c, not b");
+    }
+
+    #[test]
+    fn a_board_renamed_keeps_its_place_and_one_deleted_leaves_it() {
+        let mut vault = boards(&["a", "b", "c"]);
+        vault.set_order(vec!["c".into(), "a".into(), "b".into()]);
+        vault.rename_in_order("a", "z");
+        vault.apply(Change::Removed { path: "boards/a".into() });
+        vault.apply(written("boards/z/board.yml", "columns: [todo, done]\n"));
+        assert_eq!(names(&vault), ["c", "z", "b"], "renamed, in its place");
+        vault.forget_in_order("c");
+        vault.apply(Change::Removed { path: "boards/c".into() });
+        vault.apply(written("boards/c/board.yml", "columns: [todo, done]\n"));
+        assert_eq!(names(&vault), ["z", "b", "c"], "a new board of a deleted one's name comes last");
     }
 
     #[test]

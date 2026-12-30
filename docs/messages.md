@@ -150,16 +150,16 @@ pulled and a clash kept yours are states, in grey (`oyez-sync-states`), not mess
   > board.yml changed here and on the remote in a way git cannot merge, so the vault is not synced. Merge it by hand (git pull in the vault).
 - `The vault was left in the middle of a merge oyez could not undo. Undo it by hand (git merge --abort, in the vault).`
   status bar, at its right, coral, with `copy output`.
-- `The vault is not synced: its remote has {folder}/ in git, which holds each Mac's own settings, so nothing of it is taken. Remove it there (git rm -r {folder}, then commit and push).`
+- `The vault is not synced: its remote has {folder}/ in git, which holds each Mac's own settings, so nothing of it is taken. Remove it there (git rm -rf {folder}, then commit and push).`
   status bar, at its right, coral. A teammate's push carried oyez's state; pulling it would
   write over the hooks you trusted.
-  > The vault is not synced: its remote has .oyez/ in git, which holds each Mac's own settings, so nothing of it is taken. Remove it there (git rm -r .oyez, then commit and push).
-- `The vault is not synced: it has {folder}/ in git, which holds each Mac's own settings. Remove it (git rm -r {folder}, then commit, in the vault).`
+  > The vault is not synced: its remote has .oyez/ in git, which holds each Mac's own settings, so nothing of it is taken. Remove it there (git rm -rf .oyez, then commit and push).
+- `The vault is not synced: it has {folder}/ in git, which holds each Mac's own settings. Remove it (git rm -rf {folder}, then commit, in the vault).`
   as above, when the vault's own branch holds it.
-  > The vault is not synced: it has .oyez/ in git, which holds each Mac's own settings. Remove it (git rm -r .oyez, then commit, in the vault).
-- `{remote} has {folder}/ in git, which holds each Mac's own settings, so it is not cloned. Remove it there (git rm -r {folder}, then commit and push).`
+  > The vault is not synced: it has .oyez/ in git, which holds each Mac's own settings. Remove it (git rm -rf .oyez, then commit, in the vault).
+- `{remote} has {folder}/ in git, which holds each Mac's own settings, so it is not cloned. Remove it there (git rm -rf {folder}, then commit and push).`
   sheet (add vault), after cloning a team's vault.
-  > github.com/acme/vault has .oyez/ in git, which holds each Mac's own settings, so it is not cloned. Remove it there (git rm -r .oyez, then commit and push).
+  > github.com/acme/vault has .oyez/ in git, which holds each Mac's own settings, so it is not cloned. Remove it there (git rm -rf .oyez, then commit and push).
 - `The vault's changes are not committed: git does not know your name. Set it (git config --global user.name, then user.email), and oyez commits them.`
   status bar, coral, with `copy output`.
 - `The vault's changes are not committed. oyez tries again with the next change.`
@@ -247,14 +247,22 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
   after `could not start:`.
   > the api folder it runs in is not there
 - `{} would not start: {}`
-  after `could not start:`: your login shell would not start.
+  after `could not start:`: the shell hooks run in (`/bin/zsh`) would not start.
   > zsh would not start: oyez is not allowed to write there
+- `{named} would not start: {}`
+  after `could not start:`, of a hook or a setup command: your login shell, asked its environment
+  before it runs, would not start.
+  > fish would not start: No such file or directory
+- `{named} did not say its environment within {} seconds`
+  as above: your login shell took longer than that.
+  > fish did not say its environment within 30 seconds
+- `{named} did not say its environment`
+  as above: it ended without saying it.
+  > fish did not say its environment
 - `The hooks {name} ran before oyez quit could not be shown again: move it again to run them.`
   status bar, at launch: a run of hooks that failed or was cut short as oyez quit comes back in
   its pane, its retry with it; this, when it cannot be read.
   > The hooks fix-auth ran before oyez quit could not be shown again: move it again to run them.
-- `this Mac has no shell to run hooks in`
-  after `could not start:`.
 - `it ran nowhere`
   after `could not start:`.
 - `its run stopped short: oyez has a bug`
@@ -298,9 +306,7 @@ In the task's pane, each line oyez writes after a violet bar (`oyez-setup`).
 - `could not start: {why}`
   `oyez setup`, coral, under a command.
   > could not start: zsh would not start: oyez is not allowed to write there
-- `this Mac has no shell to run it in`
-  after `could not start:`.
-- `{shell} would not start: {}`
+- `zsh would not start: {}`
   after `could not start:`.
   > /bin/zsh would not start: oyez is not allowed to write there
 - `not kept as trusted ({e}): it is asked about next time`
@@ -339,6 +345,13 @@ In the task's pane, each line oyez writes after a violet bar (`oyez-setup`).
   > it is garbled (offset 2: expected a key)
 - `a newer oyez wrote it: update this one`
   after a message's colon, when one of oyez's own files was written by a newer oyez.
+- `the vault has {folder}/ in git, which holds each Mac's own settings, so none of it is used: remove it with git rm -rf {folder}, then commit, in the vault`
+  after a message's colon, when the vault's git holds oyez's state (cloned by hand with it): the
+  hooks trusted and the layouts saved there were chosen by whoever committed them, so they are neither
+  read nor written. `-f`: a file oyez changed there since would stop `-r`.
+  > the vault has .oyez/ in git, which holds each Mac's own settings, so none of it is used: remove it with git rm -rf .oyez, then commit, in the vault
+- `git could not say whether the vault has {STATE_DIR}/ in it ({why})`
+  as above, when git cannot read the vault's last commit: nothing of it is used either.
 
 ## Agents and connect
 
@@ -349,12 +362,9 @@ moved are brought up to date at launch.
 
 ### Settings › Agents, and at launch
 
-- `Your agents still report to Atelier: they could not be moved over.`
-  status bar, coral, with `open Settings` and `copy output`, at launch.
 - `Your agents may not report to oyez: they could not be brought up to date.`
-  as above: oyez moved, and the agents' hooks still name the old one.
-- `Your agents still report to Atelier: this oyez has no command line beside it to move them to. Install oyez again.`
-  status bar, coral, with `open Settings`, at launch.
+  status bar, coral, with `open Settings` and `copy output`, at launch: oyez moved, and the
+  agents' hooks still name the old one.
 - `This oyez has no command line beside it ({oyez}), so connected agents would report to nothing. Install oyez again, then connect.`
   Settings › Agents, coral, above the agents.
   > This oyez has no command line beside it (/Applications/oyez.app/Contents/MacOS/oyez), so connected agents would report to nothing. Install oyez again, then connect.
@@ -384,9 +394,6 @@ moved are brought up to date at launch.
 - `` Claude Code was not found where your shell looks, so its `{}` server stays in {}. Disconnect again once it is. ``
   as above, on disconnect.
   > Claude Code was not found where your shell looks, so its `oyez` server stays in ~/.claude.json. Disconnect again once it is.
-- `Atelier's {} could not be taken out of {folder}: {}. Remove it by hand.`
-  as above.
-  > Atelier's atelier.ts could not be taken out of ~/.pi/agent/extensions: oyez is not allowed to write there. Remove it by hand.
 - `{failed} And oyez's backup of it, {}, could not be put back: {e}.`
   as above, after the sentence it follows.
 - `{} could not be read: {}.`
@@ -454,6 +461,15 @@ what to do, often which tool to call.
   > no pane fabu in fix-auth: its panes are dore, mivo
 - `there is no file at {}`
   > there is no file at docs/plan.md
+- `cleared the checks of {task}, as they ran when the task landed in {column} {ago}: {lines}`
+  agent, `clear_checks`: how the run it cleared went, for it to tell you.
+  > cleared the checks of yaml-colours, as they ran when the task landed in done 2w ago: × check · 3 failed, land on main · not run
+- `cleared the checks of {task} until oyez quits: their file could not be deleted ({why}), so they come back when this vault opens again`
+  > cleared the checks of fix-auth until oyez quits: their file could not be deleted (oyez is not allowed to write there), so they come back when this vault opens again
+- `{task} has no checks: nothing to clear`
+  > fix-auth has no checks: nothing to clear
+- `the hooks of {task} are running: clear its checks once they end`
+  > the hooks of fix-auth are running: clear its checks once they end
 - `{} is running something: wait for it, or run in a new pane`
   > mivo is running something: wait for it, or run in a new pane
 - `{} runs are going in this space: wait for one to end, or close one`
@@ -660,6 +676,9 @@ for a column) is kept quietly or not at all.
   > fix-auth was not moved: oyez is not allowed to write there.
 - `{id} was not renamed: {why}.`
   as above, for a title typed in the title bar.
+- `The boards are back in their order: it could not be saved ({e}).`
+  status bar, coral, after a board was dragged in the sidebar; the rows go back.
+  > The boards are back in their order: it could not be saved (oyez is not allowed to write there).
 - `The vault could not be read again ({why}): its boards are as last read.`
   status bar, coral.
 - `Changes made to this vault outside oyez show only once oyez opens again: it could not follow them ({e}).`
@@ -673,10 +692,6 @@ for a column) is kept quietly or not at all.
   as above, for settings a newer oyez wrote: never written over.
 - `Settings could not be saved: {why}.`
   Settings, coral.
-- `Atelier's settings were not brought over to oyez: {e}.`
-  status bar, coral, at launch.
-- `The {name} vault's spaces were not brought over from Atelier: {e}.`
-  status bar, coral, at launch.
 - `Panes start without oyez's shell integration: USER, HOME or SHELL is not set.`
   status bar, coral, at launch.
 - `Panes start without oyez's shell integration: its scripts could not be written ({why}).`
@@ -747,7 +762,8 @@ What a board's edit refused says after it:
 - `Your side of {} could not be kept aside ({why}): copy it out before you go on.`
   status bar, coral, as the file changed elsewhere while you edited it.
 - `This space opens fresh: its saved layout could not be read ({e}).`
-  status bar, coral, in a task's space: a layout a newer oyez saved, never written over.
+  status bar, coral, in a task's space: a layout a newer oyez saved, or one the vault's git holds,
+  never written over.
   > This space opens fresh: its saved layout could not be read (a newer oyez wrote it: update this one).
 - `This space's layout is not kept for next time: {e}.`
   status bar, coral, in a task's space.
@@ -909,6 +925,7 @@ After `it is garbled (...)`, rarely seen: a file of oyez's own garbled is starte
 - `not a task's checks: {why}`
 - `not a task's marks: no schema version`
 - `not a list of windows: no schema version`
+- `not an order of boards: no schema version`
 - `not a saved space: {why}`
 - `no column`
 - `no time`
@@ -929,6 +946,18 @@ After `it is garbled (...)`, rarely seen: a file of oyez's own garbled is starte
 - `it is not there`
 - `macOS did not say who you are, so there is no shell to start`
 - `no program to follow`
+
+## About
+
+About and its licences open from the oyez menu. Run outside its app (`cargo run`), oyez has no
+licences to show: only a developer sees that.
+
+- `About could not open. Try again from the oyez menu.`
+  status bar, coral, with `copy output` (what macOS said).
+- `The licences could not open. Try again from About.`
+  as above, from About's `licences`.
+- `This oyez runs outside its app, which holds the licences. Run cargo xtask bundle, then open the app.`
+  status bar, coral, from About's `licences`, run outside a bundle.
 
 ## Updates
 

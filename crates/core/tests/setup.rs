@@ -63,7 +63,7 @@ fn a_task_s_copies_are_made_and_come_with_their_setup_and_what_went_wrong() {
     let machine = oyez_core::machine::Machine {
         work: vault.join("work"),
         clones: root.join("repos.json"),
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: root.join("hooks.yml"),
         found_in: None,
     };

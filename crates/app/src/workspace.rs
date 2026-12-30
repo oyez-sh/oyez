@@ -493,6 +493,7 @@ impl Workspace {
         match choice {
             Choice::Go(Place::Task(task)) => self.open_task(&task, window, cx),
             Choice::Find { task, pane, phrase, nth } => self.open_task_found(task, pane, phrase, nth, window, cx),
+            Choice::Pane { task, pane } => self.open_task_at(task, pane, window, cx),
             Choice::Go(Place::Board(board)) => self.go(Location::Board(board), window, cx),
             Choice::Go(Place::Vault(path)) => crate::vaults::switch(&path, window, cx),
             Choice::Run(command) => window.dispatch_action(crate::command_action(command), cx),
@@ -717,10 +718,13 @@ impl Workspace {
         let sheet = cx.new(|cx| NewTaskSheet::new(model, board, column, &[], clones_file, window, cx));
         let subscription = cx.subscribe_in(&sheet, window, |workspace, _, event: &SheetEvent, window, cx| {
             workspace.close_sheet(window, cx);
-            if let SheetEvent::Created { task, open } = event
-                && *open
-            {
-                workspace.open_task(task, window, cx);
+            match event {
+                SheetEvent::Created { task, open: true } => workspace.open_task(task, window, cx),
+                // Made on the board, it is shown there, its column scrolled into view.
+                SheetEvent::Created { task, open: false } => {
+                    workspace.board.update(cx, |board, cx| board.reveal_task(task, cx));
+                }
+                SheetEvent::Close => {}
             }
         });
         // This machine's clones, those found in the home folder too, and the repos repos.yml lists,
@@ -804,13 +808,7 @@ impl Workspace {
             self.tell_news(cx, |news| news.moved(&entered.task, from, &entered.status, by_person));
         }
         self.lay_out_arrived(entered, window, cx);
-        // Moved on: its last move's failure is no longer to retry, its last run no longer shown,
-        // nor said where it took the task back to. A run under way goes on, shown, until the next
-        // move starts (`start_move`).
-        self.clear_stopped(&entered.task, window, cx);
-        if !self.moves.contains_key(&entered.task) {
-            self.drop_run(&entered.task, window, cx);
-        }
+        self.moved_on(&entered.task, window, cx);
         // Taken only when there is something to clear: a pull lands thousands of tasks.
         if let Some(checks) = self.model.read(cx).checks(&entered.task).filter(|checks| checks.back_in.is_some()) {
             let mut checks = checks.clone();
@@ -879,6 +877,16 @@ impl Workspace {
         );
         self.note = Some(Note::Done { said: oyez_core::say!("{task} moved to {} anyway", moving.to), failed: None });
         cx.notify();
+    }
+
+    /// A task moved on (or its checks cleared): its last move's failure is no longer to retry, its
+    /// last run no longer shown, nor said where it took the task back to. A run under way goes on,
+    /// shown, until the next move starts (`start_move`).
+    fn moved_on(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_stopped(task, window, cx);
+        if !self.moves.contains_key(task) {
+            self.drop_run(task, window, cx);
+        }
     }
 
     /// A stopped move let go: retried, moved anyway, or its task moved on.
@@ -950,7 +958,7 @@ impl Workspace {
         let ended = oyez_core::moving::ended_words(ran);
         let output = ran.tail.clone();
         let failed = stopped.failed.clone();
-        let how = format!("failed ({ended})");
+        let how = oyez_core::moving::how_failed(ran);
         let message = oyez_core::hook_run::message(&cmd, &how, &column, stopped.back.as_deref(), &output);
         let copy = oyez_core::hook_run::copied(&format!("{failed} ({ended})"), &cmd, &output);
         let foot = oyez_core::hook_run::failed_foot(&column, stopped.back.as_deref());
@@ -1192,9 +1200,7 @@ impl Workspace {
             let trust = oyez_core::hook_trust::load(&root);
             let mut prepared = hooks::prepare(&root, &machine, &run);
             // `oyez` in a hook is this app's and reaches it, as in its panes.
-            if let Some(runner) = &mut prepared.runner {
-                runner.env.extend(handed);
-            }
+            prepared.runner.env.extend(handed);
             (prepared, trust)
         });
         self.moves.insert(task.clone(), moving);
@@ -1556,7 +1562,8 @@ impl Workspace {
             | Request::Send { task, .. }
             | Request::CanStart { task, .. }
             | Request::Start { task, .. }
-            | Request::OpenSpace { task } => task.clone(),
+            | Request::OpenSpace { task }
+            | Request::ClearChecks { task } => task.clone(),
             Request::Ping | Request::Status { .. } | Request::Wrote { .. } => {
                 return answer(Err(Refusal::new(Code::Unknown, oyez_core::say!("not a request of a task's space"))));
             }
@@ -1583,6 +1590,9 @@ impl Workspace {
             Request::Start { caller, new, .. } => return self.start_agent(&task, caller, new, answer, window, cx),
             request => request,
         };
+        if let Request::ClearChecks { .. } = request {
+            return self.clear_checks(&task, answer, window, cx);
+        }
         let space = self.spaces.get(&task).cloned();
         if let Request::OpenSpace { .. } = request {
             match space {
@@ -1643,12 +1653,51 @@ impl Workspace {
             Request::OpenSpace { .. }
             | Request::CanStart { .. }
             | Request::Start { .. }
+            | Request::ClearChecks { .. }
             | Request::Ping
             | Request::Status { .. }
             | Request::Wrote { .. } => {
                 unreachable!("answered above")
             }
         });
+    }
+
+    /// Clears a task's checks for an agent (MCP `clear_checks`), never while its hooks run or wait
+    /// to: its light goes, and its last run is let go, as when the task moves on. It stays where it
+    /// is; nothing runs. Answered once their file is deleted, or said to come back.
+    fn clear_checks(
+        &mut self,
+        task: &TaskId,
+        answer: crate::space_view::Answer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use oyez_core::protocol::{Refusal, Reply};
+        if self.under_way(task) {
+            let refused = oyez_core::say!("the hooks of {task} are running: clear its checks once they end");
+            return answer(Err(Refusal::failed(refused)));
+        }
+        self.moved_on(task, window, cx);
+        let (cleared, deleting) = self.model.update(cx, |model, cx| model.clear_checks(task, cx));
+        let task = task.clone();
+        cx.spawn(async move |_, _| {
+            answer(match deleting.await {
+                Err(e) => {
+                    let why = oyez_core::words::disk(&e);
+                    Err(Refusal::failed(oyez_core::say!(
+                        "cleared the checks of {task} until oyez quits: their file could not be deleted ({why}), so \
+                         they come back when this vault opens again"
+                    )))
+                }
+                Ok(()) => Ok(Reply::Said {
+                    text: match cleared {
+                        Some(checks) => oyez_core::checks::cleared(&task, &checks, std::time::SystemTime::now()),
+                        None => oyez_core::say!("{task} has no checks: nothing to clear"),
+                    },
+                }),
+            })
+        })
+        .detach();
     }
 
     /// The agent in `caller`, a pane of `task`, as it would start in a new task: its harness and the
@@ -1900,10 +1949,13 @@ impl Workspace {
     /// waiting, asked about or stopped, its folder following it to another board.
     fn busy(&self, task: &TaskId) -> bool {
         let spaces = self.spaces.contains_key(task) || self.starting.contains(task) || self.opening.contains_key(task);
-        let moves =
-            self.moves.contains_key(task) || self.moves_next.contains_key(task) || self.stopped.contains_key(task);
+        spaces || self.under_way(task) || self.stopped.contains_key(task) || self.following.contains_key(task)
+    }
+
+    /// Whether `task`'s hooks run, wait to (a move waiting its turn), or are asked about.
+    fn under_way(&self, task: &TaskId) -> bool {
         let asked = self.confirming.as_ref().is_some_and(|(asked, _, _)| asked == task);
-        spaces || moves || asked || self.following.contains_key(task)
+        self.moves.contains_key(task) || self.moves_next.contains_key(task) || asked
     }
 
     /// Deletes a task (⌘⌫, its menu): what goes and what stays is planned off the UI thread;
@@ -2151,6 +2203,8 @@ impl Workspace {
                 let trust = oyez_core::hook_trust::rename_board(&root, &from, &to)
                     .err()
                     .map(|why| format!("the hooks you trusted on it are asked about again: {why}"));
+                // Its place in the sidebar: a convenience, so one not kept is said nowhere (§16).
+                let _ = oyez_core::boards_order::rename_board(&root, &from, &to);
                 Ok::<_, String>((changes, copies.or(trust)))
             }
         });
@@ -2161,7 +2215,10 @@ impl Workspace {
                 workspace.note = Some(match renamed {
                     Err(why) => Note::Done { said: oyez_core::say!("board {from} not renamed"), failed: Some(why) },
                     Ok((changes, failed)) => {
-                        workspace.model.update(cx, |model, cx| model.changed(changes, cx));
+                        workspace.model.update(cx, |model, cx| {
+                            model.rename_in_order(&from, &to);
+                            model.changed(changes, cx)
+                        });
                         workspace.history.rename_board(&from, &to);
                         // Its open spaces: what their programs are told of where the task is.
                         let root = workspace.model.read(cx).root().to_path_buf();
@@ -2257,7 +2314,10 @@ impl Workspace {
                     workspace.model.update(cx, |model, cx| model.removed(task_path(&plan.board, task), cx));
                 }
                 let folder = oyez_core::vault::Change::Removed { path: Path::new("boards").join(&plan.board) };
-                workspace.model.update(cx, |model, cx| model.changed(vec![folder], cx));
+                workspace.model.update(cx, |model, cx| {
+                    model.forget_in_order(&plan.board);
+                    model.changed(vec![folder], cx)
+                });
                 // Where you were was on it: another board, the first.
                 let on_it = match workspace.current() {
                     Location::Board(board)
@@ -2282,6 +2342,8 @@ impl Workspace {
                     let forgot = histories.iter().find_map(|dir| oyez_core::histories::forget(dir).err());
                     // The hooks trusted on it go with it: a new board of its name is asked again.
                     let untrusted = oyez_core::hook_trust::forget_board(&root, &plan.board).err();
+                    // It leaves the sidebar's order: a convenience, said nowhere (§16).
+                    let _ = oyez_core::boards_order::forget_board(&root, &plan.board);
                     let sent = delete::run(&plan.rest(), |path| trash(path));
                     // Their folders gone, their branches with them (David: everything goes).
                     let unbranched = sent.is_ok().then(|| {
@@ -2656,14 +2718,18 @@ impl Workspace {
             let (root, task) = (root.clone(), task.clone());
             async move {
                 let opened = task_folder::open(&root, &machine, &board, &task, &repos);
-                let histories = kept
-                    .map(|kept| crate::space_view::load_histories(&kept, &root, &task, std::time::SystemTime::now()))
+                let (histories, earlier) = kept
+                    .map(|kept| {
+                        let histories =
+                            crate::space_view::load_histories(&kept, &root, &task, std::time::SystemTime::now());
+                        (histories, crate::space_view::load_earlier(&kept, &root, &task))
+                    })
                     .unwrap_or_default();
-                (opened, histories)
+                (opened, histories, earlier)
             }
         });
         cx.spawn_in(window, async move |this, cx| {
-            let ((loaded, env, folder), histories) = load.await;
+            let ((loaded, env, folder), histories, earlier) = load.await;
             let _ = this.update_in(cx, |workspace, window, cx| {
                 workspace.starting.remove(&task);
                 let setup = !folder.added.is_empty();
@@ -2673,7 +2739,7 @@ impl Workspace {
                 let model = workspace.model.clone();
                 let to_start = workspace.to_start.remove(&task);
                 let start = to_start.as_ref().map(|to_start| (to_start.harness, to_start.line.clone()));
-                let opened = crate::space_view::Opened { loaded, env, diff, histories, setup, start };
+                let opened = crate::space_view::Opened { loaded, env, diff, histories, earlier, setup, start };
                 let space = cx.new(|cx| SpaceView::reopen(None, store, model, opened, window, cx));
                 // The status bar reads the space, and the agents what it shows: both follow it.
                 workspace._subscriptions.push(cx.observe_in(&space, window, |workspace, _, window, cx| {
@@ -3140,7 +3206,7 @@ mod tests {
         let machine = Machine {
             work: root_work(vault),
             clones: vault.0.join("clones.json"),
-            hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+            login_shell: None,
             hook_defaults: vault.0.join("hooks.yml"),
             found_in: None,
         };
@@ -3848,6 +3914,27 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_task_created_in_a_column_out_of_view_brings_it_into_view(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        cx.simulate_resize(gpui::size(px(700.), px(700.)));
+        settle(cx);
+        let shown = cx.debug_bounds("board-scroll").unwrap();
+        assert!(cx.debug_bounds("column-3").unwrap().right() > shown.right(), "out of view to begin with");
+        workspace.update_in(cx, |w, window, cx| w.new_task(Some("done".into()), window, cx));
+        settle(cx);
+        cx.simulate_input("Fix the auth");
+        let sheet = workspace.read_with(cx, |w, _| w.sheet().cloned()).unwrap();
+        sheet.update_in(cx, |sheet, window, cx| sheet.create(false, window, cx));
+        crate::test_support::until(|| {
+            settle(cx);
+            !sheet_is_open(&workspace, cx)
+        });
+        let column = cx.debug_bounds("column-3").unwrap();
+        assert!(column.left() >= shown.left() && column.right() <= shown.right(), "{column:?} in {shown:?}");
+    }
+
+    #[gpui::test]
     fn command_enter_creates_and_opens_its_space(cx: &mut TestAppContext) {
         let vault = TempDir::vault(FILES);
         let (workspace, cx) = workspace(cx, &vault, None);
@@ -4315,7 +4402,7 @@ mod tests {
         let machine = Machine {
             work: root_work(&vault),
             clones: vault.0.join("clones.json"),
-            hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+            login_shell: None,
             hook_defaults: vault.0.join("hooks.yml"),
             found_in: None,
         };
@@ -5180,6 +5267,90 @@ mod tests {
         (vault, workspace, cx)
     }
 
+    /// An agent clears `fix-auth`'s checks: what it heard.
+    fn clear(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> oyez_core::protocol::Response {
+        let asked = oyez_core::protocol::Request::ClearChecks { task: task("fix-auth") };
+        let answer = ask_live(workspace, asked, cx);
+        assert!(until(cx, &|_| answer.borrow().is_some()), "answered");
+        answer.borrow().clone().unwrap()
+    }
+
+    #[gpui::test]
+    fn an_agent_clears_a_task_s_checks_once_its_hooks_end_never_while_they_run(cx: &mut TestAppContext) {
+        use oyez_core::protocol::Reply;
+        let (vault, workspace, cx) = three_hooks(cx, false);
+        you_move(&workspace, cx, "done");
+        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.is_moving(&task("fix-auth")))));
+        let refused = clear(&workspace, cx).unwrap_err().message;
+        assert_eq!(refused, "the hooks of fix-auth are running: clear its checks once they end");
+        crate::test_support::write(vault.0.join("go"), "");
+        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| !w.is_moving(&task("fix-auth")))));
+        let checks = |cx: &mut VisualTestContext| {
+            workspace.read_with(cx, |w, cx| w.model.read(cx).checks(&task("fix-auth")).cloned())
+        };
+        assert!(checks(cx).is_some(), "they ran");
+        let Ok(Reply::Said { text }) = clear(&workspace, cx) else { panic!("refused") };
+        assert!(
+            text.starts_with("cleared the checks of fix-auth, as they ran when the task landed in done "),
+            "{text}"
+        );
+        assert!(text.ends_with(": \u{2713} first, \u{2713} second, \u{2713} third"), "{text}");
+        assert_eq!(checks(cx), None, "its light gone at once");
+        let record = oyez_core::checks::path(&vault.0, &task("fix-auth"));
+        assert!(until(cx, &|_| !record.exists()), "and from disk");
+        assert_eq!(
+            clear(&workspace, cx),
+            Ok(Reply::Said { text: "fix-auth has no checks: nothing to clear".into() }),
+            "twice is once"
+        );
+        assert!(read(&vault, "boards/b/fix-auth.md").contains("status: done"), "it stays where it is");
+    }
+
+    #[gpui::test]
+    fn checks_that_cannot_be_forgotten_on_disk_are_said_to_come_back(cx: &mut TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        let vault = TempDir::vault(&[("boards/b/fix-auth.md", "---\nstatus: done\n---\n# Fix auth\n")]);
+        let mut failed = oyez_core::checks::Checks::started("done", std::time::SystemTime::now(), &["check".into()]);
+        failed.stopped();
+        oyez_core::checks::save(&vault.0, &task("fix-auth"), &failed).unwrap();
+        let (workspace, cx) = workspace(cx, &vault, None);
+        let read = |cx: &mut VisualTestContext| {
+            workspace.read_with(cx, |w, cx| w.model.read(cx).checks(&task("fix-auth")).is_some())
+        };
+        assert!(until(cx, &read));
+        let folder = oyez_core::checks::path(&vault.0, &task("fix-auth")).parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let asked = oyez_core::protocol::Request::ClearChecks { task: task("fix-auth") };
+        let answer = ask_live(&workspace, asked, cx);
+        assert!(until(cx, &|_| answer.borrow().is_some()), "answered once its file is dealt with");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let said = answer.borrow().clone().unwrap().unwrap_err().message;
+        assert!(
+            said.starts_with(
+                "cleared the checks of fix-auth until oyez quits: their file could not be deleted (oyez is not \
+                 allowed to write there), so"
+            ),
+            "{said}"
+        );
+        assert!(!read(cx), "cleared all the same");
+    }
+
+    #[gpui::test]
+    fn a_move_a_hook_stopped_is_let_go_with_its_checks(cx: &mut TestAppContext) {
+        let (vault, workspace, cx) = failing_move(cx);
+        you_move(&workspace, cx, "done");
+        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.stopped(&task("fix-auth")).is_some())));
+        assert!(clear(&workspace, cx).is_ok());
+        workspace.read_with(cx, |w, cx| {
+            assert!(w.stopped(&task("fix-auth")).is_none(), "nothing to retry");
+            assert!(w.run_of(&task("fix-auth")).is_none(), "its failure no longer shown");
+            assert!(w.model.read(cx).checks(&task("fix-auth")).is_none());
+        });
+        // Where the failure took it back to, and nothing ran again.
+        assert!(read(&vault, "boards/b/fix-auth.md").contains("status: doing"));
+        assert!(!vault.0.join("third-ran").exists());
+    }
+
     /// `fix-auth`'s run of hooks: what its foot says, and the hook running.
     fn run_foot(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<(String, Option<String>)> {
         workspace.read_with(cx, |w, cx| w.run_of(&task("fix-auth")).map(|run| run.read(cx).foot()))
@@ -5621,6 +5792,29 @@ mod tests {
         assert_eq!(here(&workspace, cx), Location::Space(task("drag-cards")));
         assert!(workspace.read_with(cx, |w, _| w.space(&task("drag-cards")).is_some()));
         assert_eq!(windows::load(&vault.0).unwrap(), [Location::Space(task("drag-cards"))], "saved for next launch");
+    }
+
+    #[gpui::test]
+    fn the_board_is_scrolled_sideways_as_you_left_it_when_you_come_back_from_a_task(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        cx.simulate_resize(gpui::size(px(700.), px(700.)));
+        settle(cx);
+        let (at, before) = (cx.debug_bounds("column-0").unwrap().center(), cx.debug_bounds("column-3").unwrap().left());
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(-100.), px(0.))),
+            ..Default::default()
+        });
+        settle(cx);
+        let scrolled = cx.debug_bounds("column-3").unwrap().left();
+        assert_eq!(scrolled, before - px(100.), "scrolled");
+        workspace.update_in(cx, |w, window, cx| w.open_task(&task("drag-cards"), window, cx));
+        settle(cx);
+        assert!(cx.debug_bounds("column-3").is_none(), "in the task");
+        cx.simulate_keystrokes("cmd-[");
+        settle(cx);
+        assert_eq!(cx.debug_bounds("column-3").unwrap().left(), scrolled, "where it was");
     }
 
     #[gpui::test]
@@ -6300,6 +6494,51 @@ mod tests {
     }
 
     #[gpui::test]
+    fn search_finds_what_a_pane_drew_over_says_when_and_focuses_that_pane(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        workspace.update_in(cx, |w, window, cx| w.open_task(&task("export-md"), window, cx));
+        let terminal = |cx: &mut VisualTestContext| {
+            workspace
+                .read_with(cx, |w, cx| w.space(&task("export-md")).and_then(|s| s.read(cx).focused_terminal().cloned()))
+        };
+        let ready = crate::test_support::until(|| {
+            settle(cx);
+            terminal(cx).is_some_and(|t| t.read_with(cx, |t, _| !t.tail_text(3).trim().is_empty()))
+        });
+        assert!(ready, "its shell");
+        let pane = terminal(cx).unwrap();
+        cx.update(|window, cx| window.focus(&pane.focus_handle(cx), cx));
+        // As a full-screen agent draws: shown for 0.7 s, drawn over, never in the history.
+        cx.simulate_input(r"printf '\033[?1049hwhy only on'; printf ' push?'; sleep 0.7; printf '\r\033[Kdone'; sleep 0.3; printf '\033[?1049l'");
+        cx.simulate_keystrokes("enter");
+        let kept = crate::test_support::until(|| {
+            settle(cx);
+            pane.read_with(cx, |t, _| t.earlier().iter().any(|line| line.text == "why only on push?"))
+        });
+        assert!(kept, "{:?}", pane.read_with(cx, |t, _| t.earlier()));
+        workspace.update_in(cx, |w, window, cx| w.open_board("b", window, cx));
+        settle(cx);
+        cx.simulate_keystrokes("cmd-shift-f");
+        cx.simulate_input("only on push");
+        let counted = (0..300).find_map(|_| {
+            settle(cx);
+            searched(&workspace, cx).filter(|counted| counted != "no matches")
+        });
+        assert_eq!(
+            counted.as_deref(),
+            Some("1 match in 1 task \u{b7} 1 board"),
+            "the typed line splits it: only what showed"
+        );
+        assert!(cx.debug_bounds("search-age-0-0").is_some(), "when it showed, on the right");
+        cx.simulate_keystrokes("enter");
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Space(task("export-md")));
+        assert!(cx.update(|window, cx| pane.focus_handle(cx).is_focused(window)), "that pane has the keyboard");
+        assert_eq!(pane.read_with(cx, |t, _| t.selected_text()), None, "no longer on its screen: nothing selected");
+    }
+
+    #[gpui::test]
     fn a_long_title_in_go_to_is_cut_and_its_place_stays_whole(cx: &mut TestAppContext) {
         let long = "Fix the Usage report broken by dim_item.created_channel and every other column it renamed";
         let file = format!("---\nstatus: todo\n---\n# {long}\n");
@@ -6412,6 +6651,7 @@ mod tests {
         let vault = TempDir::vault(FILES);
         let trusted = oyez_core::hook_trust::Trusted { board: "b".into(), column: "done".into(), cmd: "true".into() };
         oyez_core::hook_trust::trust(&vault.0, &trusted).unwrap();
+        oyez_core::boards_order::save(&vault.0, &["other".to_string(), "b".to_string()]).unwrap();
         let (workspace, cx) = workspace(cx, &vault, Some(Location::Space(task("drag-cards"))));
         let space = workspace.read_with(cx, |w, _| w.space(&task("drag-cards")).cloned()).expect("started");
         workspace.update_in(cx, |w, window, cx| w.open_board("b", window, cx));
@@ -6439,6 +6679,9 @@ mod tests {
         );
         let trust = oyez_core::hook_trust::load(&vault.0).unwrap();
         assert!(trust.trusts("engine", "done", "true"), "its hooks still trusted");
+        let order = workspace.read_with(cx, |w, cx| w.model().read(cx).vault().board_order());
+        assert_eq!(order, ["other", "engine"], "in its place in the sidebar, not alphabetical");
+        assert_eq!(oyez_core::boards_order::load(&vault.0).unwrap(), ["other", "engine"], "and on this Mac");
         let said = Note::Done { said: "board b renamed engine".into(), failed: None };
         assert_eq!(workspace.read_with(cx, |w, _| w.note().cloned()), Some(said));
         // A name a board cannot take: nothing changes, and why is said.
@@ -6704,6 +6947,8 @@ mod tests {
     fn a_board_without_tasks_goes_without_asking(cx: &mut TestAppContext) {
         let vault =
             TempDir::vault(&[FILES[0], FILES[1], FILES[2], ("boards/empty/board.yml", "columns: [todo, done]\n")]);
+        let order = ["empty", "other", "b"].map(String::from);
+        oyez_core::boards_order::save(&vault.0, &order).unwrap();
         let (workspace, cx) = workspace(cx, &vault, Some(Location::Board("empty".into())));
         let sent = fake_trash(cx, vault.0.join(".test-trash"), Default::default());
         workspace.update_in(cx, |w, window, cx| w.delete_board("empty", window, cx));
@@ -6713,6 +6958,13 @@ mod tests {
         }));
         assert!(workspace.read_with(cx, |w, _| w.delete_sheet.is_none()), "nothing to ask");
         assert!(workspace.read_with(cx, |w, cx| w.model.read(cx).vault().board("empty").is_none()));
+        let order = workspace.read_with(cx, |w, cx| w.model.read(cx).vault().order().to_vec());
+        assert_eq!(order, ["other", "b"], "it leaves the sidebar's order");
+        let forgotten = crate::test_support::until(|| {
+            settle(cx);
+            oyez_core::boards_order::load(&vault.0).unwrap() == ["other", "b"]
+        });
+        assert!(forgotten, "and this Mac's: a new board of its name comes last");
     }
 
     /// What leaving asked of the platform, recorded instead of done.

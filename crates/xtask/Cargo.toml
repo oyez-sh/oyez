@@ -3,6 +3,7 @@ name = "xtask"
 description = "oyez's own build tasks: `cargo xtask bundle` makes a development oyez.app, `cargo xtask mockups` serves the mockups."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [[bin]]

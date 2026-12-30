@@ -73,7 +73,7 @@ const NAME: (&str, &str, &str, bool) = (
     false,
 );
 
-pub(crate) const TOOLS: [Tool; 8] = [
+pub(crate) const TOOLS: [Tool; 9] = [
     Tool {
         name: "run",
         description: "Runs a shell command in a pane the person can see, next to yours: use it for anything \
@@ -152,6 +152,14 @@ pub(crate) const TOOLS: [Tool; 8] = [
             ("line", "integer", "The line to show.", false),
         ],
     },
+    Tool {
+        name: "clear_checks",
+        description: "Clears a task's checks, how its column's hooks last ran: the light on its card goes. No hook \
+                      runs and the task stays where it is. Use it when the person asks, or when a failed run no \
+                      longer matters (its work landed on main anyway); it answers how the run went: tell the \
+                      person. Refused while the task's hooks run.",
+        takes: &[TASK],
+    },
 ];
 
 /// Calls a live tool: what the app said, or why it could not be done.
@@ -162,6 +170,7 @@ pub(crate) fn call(name: &str, arguments: &Json, here: Option<&str>, app: Option
     };
     let request = match name {
         "open_space" => Request::OpenSpace { task: task(arg(arguments, "task")?)? },
+        "clear_checks" => Request::ClearChecks { task: task(arg(arguments, "task")?)? },
         _ => {
             let (task, caller) = from_pane(here, app)?;
             match name {

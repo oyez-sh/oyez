@@ -71,6 +71,9 @@ pub struct VaultModel {
     agents: Entity<AgentsModel>,
     /// Each task's checks as they last ran (revamp item 7), this Mac's: read as the vault opens.
     checks: HashMap<TaskId, Checks>,
+    /// Whether the vault's checks have been read; those cleared before, not taken from that read.
+    checks_read: bool,
+    cleared_unread: HashSet<TaskId>,
     /// Checks that could not be read as the vault opened, and the last that could not be kept
     /// (said until one is).
     /// The names its tasks are written by, taken when first asked after a task came or went.
@@ -204,6 +207,8 @@ impl VaultModel {
             crossings: Crossings::default(),
             agents: cx.new(|_| AgentsModel::default()),
             checks: HashMap::new(),
+            checks_read: false,
+            cleared_unread: HashSet::new(),
             task_names: Default::default(),
             read_again: None,
             read_again_tries: 0,
@@ -224,10 +229,12 @@ impl VaultModel {
         cx.spawn(async move |this, cx| {
             let read = reading.await;
             let _ = this.update(cx, |model, cx| {
-                // Those set meanwhile are newer.
-                for (task, checks) in read {
+                // Those set meanwhile are newer; those cleared meanwhile, gone.
+                let cleared = std::mem::take(&mut model.cleared_unread);
+                for (task, checks) in read.into_iter().filter(|(task, _)| !cleared.contains(task)) {
                     model.checks.entry(task).or_insert(checks);
                 }
+                model.checks_read = true;
                 cx.emit(ChecksChanged(None));
                 cx.notify();
             });
@@ -261,6 +268,26 @@ impl VaultModel {
         cx.notify();
         // Not kept, its card says them until oyez quits: nothing of yours is lost, nothing to do.
         cx.background_executor().spawn(async move { oyez_core::checks::save(&root, &task, &kept) }).detach();
+    }
+
+    /// Forgets a task's checks (MCP `clear_checks`): its light goes at once, as before any ran;
+    /// what they were, and their file being deleted, off the UI thread, as the task returned runs
+    /// (dropped, it does not).
+    pub fn clear_checks(
+        &mut self,
+        task: &TaskId,
+        cx: &mut Context<Self>,
+    ) -> (Option<Checks>, Task<std::io::Result<()>>) {
+        if !self.checks_read {
+            self.cleared_unread.insert(task.clone());
+        }
+        let cleared = self.checks.remove(task);
+        if cleared.is_some() {
+            cx.emit(ChecksChanged(self.vault.board_of(task).map(String::from)));
+            cx.notify();
+        }
+        let (root, task) = (self.root.clone(), task.clone());
+        (cleared, cx.background_executor().spawn(async move { oyez_core::checks::clear(&root, &task) }))
     }
 
     pub(crate) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
@@ -347,6 +374,9 @@ impl VaultModel {
                 let before = std::mem::replace(&mut self.vault, vault);
                 // What could not be read this time stays as it was read last.
                 self.vault.keep_unread(&before);
+                // The boards' order is this Mac's, changed only here: as on screen, even when
+                // a drag's is not written yet.
+                self.vault.set_order(before.order().to_vec());
                 // Read again whole (the watcher lost count): tasks no longer there may be gone.
                 let removed = before
                     .boards()
@@ -649,6 +679,43 @@ impl VaultModel {
             });
         })
         .detach();
+    }
+
+    /// Board `board` let go at `slot` (the gap before the board shown there): every board in its
+    /// new place at once, its ⌘ key with it; this Mac's order written off the UI thread. Let go
+    /// where it was, nothing is written; an order that cannot be written goes back, said why.
+    pub fn move_board(&mut self, board: &str, slot: usize, cx: &mut Context<Self>) {
+        let before = self.vault.order().to_vec();
+        let Some(order) = self.vault.move_board(board, slot) else { return };
+        self.move_trouble = None;
+        // No file of the vault changed (nothing to commit, no board to read again): only what
+        // draws the order, which follows the model.
+        cx.notify();
+        let (root, written) = (self.root.clone(), order.clone());
+        let writing = cx.background_executor().spawn(async move { oyez_core::boards_order::save(&root, &written) });
+        cx.spawn(async move |this, cx| {
+            let Err(e) = writing.await else { return };
+            let _ = this.update(cx, |model, cx| {
+                // Unless another drop has ordered them since: that one is what you see.
+                if model.vault.order() == order {
+                    model.vault.set_order(before);
+                }
+                let said = oyez_core::say!("The boards are back in their order: it could not be saved ({e}).");
+                model.move_trouble = Some(said.into());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Board `from` renamed `to`: it keeps its place.
+    pub fn rename_in_order(&mut self, from: &str, to: &str) {
+        self.vault.rename_in_order(from, to);
+    }
+
+    /// Board `board` deleted: it leaves the order.
+    pub fn forget_in_order(&mut self, board: &str) {
+        self.vault.forget_in_order(board);
     }
 
     /// Who you are, found otherwise: a stand-in in tests.
@@ -972,6 +1039,49 @@ pub mod tests {
     }
 
     #[gpui::test]
+    fn a_task_s_checks_cleared_are_gone_at_once_and_from_disk_and_stay_gone(cx: &mut TestAppContext) {
+        use oyez_core::checks::{self, Checks};
+        let vault = TempDir::vault(&[
+            ("boards/b/one.md", "---\nstatus: done\n---\n# One\n"),
+            ("boards/b/two.md", "---\nstatus: done\n---\n# Two\n"),
+        ]);
+        let (one, two) = (TaskId::parse("one").unwrap(), TaskId::parse("two").unwrap());
+        let mut failed = Checks::started("done", std::time::SystemTime::UNIX_EPOCH, &["check".into()]);
+        failed.stopped();
+        checks::save(&vault.0, &one, &failed).unwrap();
+        checks::save(&vault.0, &two, &failed).unwrap();
+        let model = model(cx, &vault);
+        // Cleared before the vault's checks are read: that read does not bring it back.
+        // Its file deleted as the returned task runs: dropped, it is not.
+        let (early, deleting) = model.update(cx, |model, cx| model.clear_checks(&two, cx));
+        deleting.detach();
+        assert_eq!(early, None, "not read yet: nothing shown to clear");
+        let read = crate::test_support::until(|| {
+            cx.run_until_parked();
+            model.read_with(cx, |model, _| model.checks(&one).is_some())
+        });
+        assert!(read);
+        assert_eq!(model.read_with(cx, |model, _| model.checks(&two).cloned()), None, "not read back");
+        let changed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let heard = changed.clone();
+        cx.update(|cx| {
+            cx.subscribe(&model, move |_, event: &ChecksChanged, _| heard.borrow_mut().push(event.0.clone())).detach()
+        });
+        let (cleared, deleting) = model.update(cx, |model, cx| model.clear_checks(&one, cx));
+        deleting.detach();
+        assert_eq!(cleared, Some(failed), "as they ran, to say");
+        assert_eq!(model.read_with(cx, |model, _| model.checks(&one).cloned()), None, "at once");
+        cx.run_until_parked();
+        assert_eq!(changed.borrow().as_slice(), [Some("b".to_string())], "its board drawn again");
+        let gone = crate::test_support::until(|| {
+            cx.run_until_parked();
+            checks::load_all(&vault.0).is_empty()
+        });
+        assert!(gone, "and from disk, both: nothing writes them back");
+        assert_eq!(model.update(cx, |model, cx| model.clear_checks(&one, cx)).0, None, "twice is once");
+    }
+
+    #[gpui::test]
     fn a_task_whose_file_goes_is_said_gone_one_broken_or_moved_is_not(cx: &mut TestAppContext) {
         let vault =
             TempDir::vault(&[("boards/b/one.md", TASK), ("boards/b/two.md", TASK), ("boards/b/three.md", TASK)]);
@@ -1276,6 +1386,54 @@ pub mod tests {
         let trouble = model.read_with(cx, |model, _| model.trouble()).expect("said");
         assert!(trouble.starts_with("one was not renamed: "), "{trouble}");
         assert_eq!(std::fs::read_to_string(vault.0.join("boards/b/one.md")).unwrap(), TASK);
+    }
+
+    const BOARD: &str = "columns: [todo, done]\n";
+
+    fn order(model: &Entity<VaultModel>, cx: &mut TestAppContext) -> Vec<String> {
+        model.read_with(cx, |model, _| model.vault().board_order())
+    }
+
+    #[gpui::test]
+    fn a_board_dragged_takes_its_place_at_once_and_this_mac_keeps_it(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(&[
+            ("boards/a/board.yml", BOARD),
+            ("boards/b/board.yml", BOARD),
+            ("boards/c/board.yml", BOARD),
+        ]);
+        let model = model(cx, &vault);
+        let heard = std::rc::Rc::new(std::cell::Cell::new(false));
+        let told = heard.clone();
+        cx.update(|cx| cx.subscribe(&model, move |_, _: &VaultChanged, _| told.set(true)).detach());
+        model.update(cx, |model, cx| model.move_board("b", 1, cx));
+        settle(cx);
+        assert!(!vault.0.join(".oyez/boards-order.json").exists(), "let go where it was: nothing written");
+        model.update(cx, |model, cx| model.move_board("c", 0, cx));
+        assert_eq!(order(&model, cx), ["c", "a", "b"], "before anything is written");
+        assert!(!heard.get(), "no file of the vault changed: nothing to commit or read again");
+        // The vault read again whole before the order is written: the screen keeps it.
+        model.update(cx, |model, cx| model.apply(Update::Reload(Vault::load(&vault.0), next_read()), cx));
+        assert_eq!(order(&model, cx), ["c", "a", "b"]);
+        settle(cx);
+        assert_eq!(oyez_core::boards_order::load(&vault.0).unwrap(), ["c", "a", "b"], "written");
+        assert_eq!(model.read_with(cx, |model, _| model.trouble()), None);
+    }
+
+    #[gpui::test]
+    fn an_order_that_cannot_be_written_goes_back_and_says_why(cx: &mut TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        let vault = TempDir::vault(&[("boards/a/board.yml", BOARD), ("boards/b/board.yml", BOARD)]);
+        let model = model(cx, &vault);
+        let state = vault.0.join(".oyez");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o555)).unwrap();
+        model.update(cx, |model, cx| model.move_board("b", 0, cx));
+        settle(cx);
+        let back = order(&model, cx);
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(back, ["a", "b"], "back as it was");
+        let trouble = model.read_with(cx, |model, _| model.trouble()).expect("said");
+        assert!(trouble.starts_with("The boards are back in their order: it could not be saved ("), "{trouble}");
     }
 
     /// Tasks said gone, as the workspace hears them.

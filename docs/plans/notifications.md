@@ -50,7 +50,7 @@ are the current vault's only (decisions.md §4 Several vaults).
    one category per action (Open task, Answer, Review); the task id as both the thread identifier
    (grouping) and the notification identifier (merging); no sound unless turned on. The action and
    a click on the banner open the task's space. The badge through `NSDockTile`.
-3. **The icon stays as it is** (decisions.md §2): the lit Grille set at launch (M1.9), never
+3. **The icon stays as it is** (decisions.md §2): the app icon set at launch (M1.9), never
    changed with state.
 4. **Settings › Notifications**: the soft sound, the badge on or off. Not drawn yet beyond the
    rule; designed before built.

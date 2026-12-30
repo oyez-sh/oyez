@@ -50,8 +50,8 @@ pub struct Settings {
 /// Settings › General (`oyez-settings-general`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct General {
-    /// A release asks oyez.sh for the latest version once a day; off, only Check for updates asks
-    /// (`docs/plans/app-updates.md`).
+    /// A release asks oyez.sh for the latest version once a day, saying the version it runs, which
+    /// the site counts; off, only Check for updates asks, uncounted (`docs/plans/app-updates.md`).
     pub check_updates: bool,
 }
 
@@ -325,8 +325,8 @@ pub fn rename(path: &Path, vault: &Path, name: &str) -> Result<(), StateFileErro
     })
 }
 
-/// Where the vault at `from` of `len` goes, let go at `slot` (the gap before the vault there, `len`
-/// the end): its new place, or `None` where it was, nothing moving.
+/// Where the row at `from` of `len` goes, let go at `slot` (the gap before the row there, `len`
+/// the end): its new place, or `None` where it was, nothing moving. The vaults' and the boards'.
 pub fn moved_to(from: usize, slot: usize, len: usize) -> Option<usize> {
     let slot = slot.min(len);
     // Its own gap and the one after it are where it already is.

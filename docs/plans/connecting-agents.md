@@ -68,8 +68,7 @@ The rules CLAUDE.md sets for your real config: plan first, merge, back up, undo 
   - **Idempotent.** Connecting twice changes nothing the second time. A reconnect after the app has
     moved replaces our entries' path rather than adding entries. It keeps the first backup only
     while the file is exactly what the first connect wrote; changed since, the undo goes back to
-    the file as it is then, without ours, so the change is never undone with them (found in the
-    rename, `rename-to-oyez.md`).
+    the file as it is then, without ours, so the change is never undone with them.
   - **Disconnect, exactly:**
     - **If the file is still exactly what oyez wrote,** the backup's bytes go back, byte for
       byte. A file oyez created is deleted.

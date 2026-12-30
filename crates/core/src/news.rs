@@ -169,20 +169,22 @@ impl Move {
         line
     }
 
-    /// A hook as it stands: `check ok (41 passed)`, `check failed (3 failed; its output: <path>)`.
+    /// A hook as it stands: `check ok (41 passed)`, `check failed (3 failed; its output: <path>)`,
+    /// `push failed at line 2: git push`.
     fn hook_words(&self, hook: &Check) -> String {
         let said = hook.said.as_deref();
         let (state, said) = match hook.state {
-            State::Waiting => ("waiting", None),
-            State::Running => ("running", None),
-            State::NotRun => ("not run", None),
-            State::Passed => ("ok", said.map(String::from)),
-            // What failed (`3 failed`), then where its output is.
+            State::Waiting => ("waiting".to_string(), None),
+            State::Running => ("running".to_string(), None),
+            State::NotRun => ("not run".to_string(), None),
+            State::Passed => ("ok".to_string(), said.map(String::from)),
+            // The line that failed, what failed (`3 failed`), then where its output is.
             State::Failed => {
                 let failed = hook.failed_said();
                 let output = self.output.as_deref().map(|place| format!("its output: {place}"));
                 let both: Vec<&str> = failed.into_iter().chain(output.as_deref()).collect();
-                ("failed", (!both.is_empty()).then(|| both.join("; ")))
+                let line = hook.line.as_ref().map(crate::hooks::FailedLine::after_failed).unwrap_or_default();
+                (format!("failed{line}"), (!both.is_empty()).then(|| both.join("; ")))
             }
         };
         match said {
@@ -216,6 +218,7 @@ pub fn for_harness(harness: Option<&str>, said: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hooks::FailedLine;
     use std::time::SystemTime;
 
     fn task() -> TaskId {
@@ -306,6 +309,22 @@ mod tests {
         news.checks(&task(), &checks("done", &[("check", State::Running, None), ("push", State::Waiting, None)]));
         let retried = news.turn(&task(), PaneId(1)).unwrap();
         assert!(retried.ends_with("its hooks: check running, push waiting."), "{retried}");
+    }
+
+    #[test]
+    fn a_failure_says_the_line_that_failed() {
+        let mut news = News::default();
+        news.moved(&task(), Some("review"), "done", false);
+        let mut failed =
+            checks("done", &[("check", State::Failed, Some("40 passed, 3 failed")), ("push", State::Failed, None)]);
+        failed.checks[0].line = Some(FailedLine { number: Some(2), text: "cargo test".into() });
+        failed.checks[1].line = Some(FailedLine { number: None, text: "git push".into() });
+        news.checks(&task(), &failed);
+        let said = news.turn(&task(), PaneId(1)).unwrap();
+        assert!(
+            said.ends_with("its hooks: check failed at line 2: cargo test (3 failed), push failed: git push."),
+            "{said}"
+        );
     }
 
     #[test]

@@ -1,31 +1,40 @@
-# Atelier brand files: Cell (retired)
+# brand: what oyez looks like outside the app
 
-> **Retired on 11 December 2026** with the name (David): the product is now oyez, and its identity
-> is "the box", direction B (`oyez/`, and `positioning.md` §8). These files stay as they are
-> until the studio's replace them (`studio-brief.md`); the app ships the box's icon since the same day.
-> Use nothing here for anything new.
+Start here to find any mark, file or rule of oyez's identity. What oyez says, and the brand's
+decisions, are [`positioning.md`](../positioning.md) §8 and [`decisions.md`](../decisions.md) §2:
+they win over anything in this folder. The app's own look (its screens, theme and tokens) is not
+here: it is `mockups/` and `crates/app/src/theme.rs` (decisions.md §16).
 
-Production files for the Cell identity. The rules live in the Atelier design system (decisions.md §2 and §16); what Atelier says and how it sounds, in `positioning.md` at the repo's root; this folder is what you ship.
+## Where things are
 
-## logo/
-- `svg/` the cell, the redrawn wordmark, horizontal and stacked lockups and the name in braille, in four colourways: `bone` (on night, default), `night` (on bone or paper), `white` and `black` (one colour).
-- `png/` 2400 px exports of the bone and night versions.
-- Never retype the wordmark: the i's dot is round and sits on the raised dot's line, and the spacing is adjusted by hand.
+| Looking for                                  | Where                                     | Notes |
+| -------------------------------------------- | ----------------------------------------- | ----- |
+| the brand's rules: colours, type, the marks  | `oyez/README.md`, `oyez/volume.md`, `oyez/voice.md` | where they differ from the docs: `oyez/boards/README.md` |
+| the brand's colour and type tokens           | `oyez/tokens.css`, `oyez/tokens.json`     | |
+| the box, the wordmark, `O.`                  | `oyez/assets/Logos/` (`oyez-box-*`, `oyez-wordmark-*`, `oyez-monogram-*`) | SVG masters, 2400 px PNGs |
+| **the app icon**, the flag                   | `oyez/assets/Logos/oyez-app-icon-*`       | the masters: light unsuffixed, dark `-dark-`; 1024, and 64, 32, 16 each drawn on its own grid |
+| the app icon as the app ships it             | `../crates/app/icon/`                     | iconsets and `.icns`, built from the masters (its README) |
+| **the waving flag**, for the website         | `oyez/assets/Flag/`                       | animated SVG, stills, video and GIF (its README) |
+| the terminal banner (`oyez --help`)          | `oyez/assets/Terminal/`                   | read by `crates/core/src/banner.rs`: never move it |
+| the display face, Oyez Display               | `oyez/font/`                              | built by its own script (its README) |
+| boards: the identity on one page each        | `oyez/boards/`                            | made before the flag: they show the box as the app icon |
+| the HTML the boards were drawn in            | `oyez/creative-work/`                     | design references, not code |
+| **art**: posters, stickers, tape             | `art/`                                    | not used anywhere yet; what each piece is and says (its README) |
+| the brief to a design studio                 | `studio-brief.md`                         | |
 
-## icon/
-- `svg/cell-1024.svg` the vector master (macOS grid: body 824, radius 185). `cell-128`, `-64`, `-32`, `-16` are drawn on their own pixel grids.
-- `png/` every size, each from its own master up to 128.
-- The app's own copy, `AppIcon.iconset/` and `AppIcon.icns` in [`crates/app/icon/`](../crates/app/icon/README.md), is the box's now, not Cell's.
-- `layers/` three flat 1024 layers for Icon Composer (macOS Tahoe's layered icons): background, pits, dot.
-- `appearances/` previews of the default, dark and monochrome renderings.
-- The dot is bone, never lime: the icon cannot change with agents' state.
+## Where they came from
 
-## launch/
-- `web/hero.html` the landing hero, self-contained, live breathing dots, one blue button.
-- `social/` 1200 x 630 cards: default, status, and the weekly template on bone.
-- `github/` README headers (dark and light, use in a `<picture>`), the organisation avatar.
-- `favicon/` `favicon.ico` (16, 32, 48), `favicon.svg`, apple-touch and manifest icons, `site.webmanifest`, `head-snippet.html`.
-- `terminal/` the `atl --help` banner, plain and true-colour, with the rules for spinners and states.
+- `oyez/`: the design system, direction B, "the box" (David, 11 December 2026), saved from two
+  exports of the design tool (`oyez/boards/README.md`). Its generated files (`manifest.json`,
+  `api/`) still list only the box's era: they are not the index, this file is.
+- The app icon, the flag and the art: David, 30 December 2026. The icon's final drawing came as
+  `~/oyez/oyez-icon-final`, where `bone-alternate` is the light icon and `default` the dark one;
+  an earlier, miscentred drawing (`~/oyez-icon-windy-closer`) is superseded, never used.
 
-## Fonts
-Archivo and JetBrains Mono, both under the SIL Open Font License, from Google Fonts.
+## Adding to it
+
+- A new mark goes under `oyez/assets/<Group>/`, a new piece of art under `art/`: masters as
+  outlined SVG, renders beside them, and a line in that folder's README and in the table above.
+- Bone `#ECE8DF` and night `#0E0F13` only. Lime, blue and coral are the product's meanings,
+  never the brand's.
+- Copy a master wherever it is used (the site, the app); never redraw it.

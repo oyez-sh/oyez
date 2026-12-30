@@ -717,7 +717,7 @@ fn machine_for(root: &Path) -> Machine {
     #[cfg(test)]
     let machine = Machine {
         clones: root.join("clones.json"),
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: root.join("hooks.yml"),
         found_in: None,
         ..machine
@@ -736,7 +736,7 @@ mod tests {
         let machine = machine_for(root);
         assert!(machine.clones.starts_with(root) && machine.hook_defaults.starts_with(root), "{machine:?}");
         assert_eq!(machine.found_in, None);
-        assert_eq!(machine.hooks_shell, ["/bin/sh", "-c"], "not your login shell");
+        assert_eq!(machine.login_shell, None, "not your login shell's environment");
     }
 
     #[gpui::test]

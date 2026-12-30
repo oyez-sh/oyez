@@ -196,7 +196,7 @@ fn a_task_folder_made_while_its_copy_is_taken_away_waits_and_gets_it_whole() {
     let machine = oyez_core::machine::Machine {
         work: dir.0.join("work"),
         clones,
-        hooks_shell: vec!["/bin/sh".into(), "-c".into()],
+        login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
         found_in: None,
     };

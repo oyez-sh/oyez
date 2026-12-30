@@ -3,6 +3,7 @@ name = "oyez-core"
 description = "Boards, tasks, frontmatter, git, logs and the socket protocol. No UI dependencies."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]

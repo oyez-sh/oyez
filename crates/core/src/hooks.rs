@@ -1,6 +1,7 @@
 //! Lifecycle hooks (decisions.md §11, `docs/plans/lifecycle-hooks.md`): the commands a board runs
 //! when a task lands in a column, once per repo of the task, hook by hook, stopping at the first
-//! failure. Each runs to its end or its timeout; only the tail of its output is kept.
+//! failure. Each runs to its end, its first failed line (`shell`) or its timeout; only the tail of
+//! its output is kept.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -47,21 +48,81 @@ pub enum Outcome {
     NotRun,
 }
 
-/// A hook run: how it went, how long it took, the tail of its output.
+/// A hook run: how it went, how long it took, the tail of its output, and the line of its
+/// command a failed command stopped it at (1 its first).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ran {
     pub step: Step,
     pub outcome: Outcome,
     pub duration: Duration,
     pub tail: String,
+    pub stopped_at: Option<usize>,
 }
 
-/// How hooks run: a shell and what it is given before the command (`-l -c`), the task's
-/// environment, and the timeout.
+impl Ran {
+    /// A step an earlier failure left: not run.
+    fn not_run(step: Step) -> Ran {
+        Ran { step, outcome: Outcome::NotRun, duration: Duration::ZERO, tail: String::new(), stopped_at: None }
+    }
+
+    /// The line of its command that failed, when it failed (`failed_line`).
+    pub fn failed_line(&self) -> Option<FailedLine> {
+        match self.outcome {
+            Outcome::Failed(_) => failed_line(&self.step.command, self.stopped_at),
+            _ => None,
+        }
+    }
+
+    /// As `failed_line`, beside the hook said as `title`: none when its one line is what names
+    /// it (`git push failed`, never `git push failed: git push`).
+    pub fn failed_line_beside(&self, title: &str) -> Option<FailedLine> {
+        self.failed_line().filter(|line| line.number.is_some() || line.text != title)
+    }
+}
+
+/// The line of a failed `command` that failed: in a block, the line a failed command stopped it
+/// at (`stopped_at`, 1 its first); a command of one line, itself, whatever stopped it.
+pub fn failed_line(command: &str, stopped_at: Option<usize>) -> Option<FailedLine> {
+    let command = command.trim_end_matches('\n');
+    if !command.contains('\n') {
+        return Some(FailedLine { number: None, text: command.trim().to_string() });
+    }
+    let number = stopped_at?;
+    let text = command.lines().nth(number.checked_sub(1)?)?.trim().to_string();
+    Some(FailedLine { number: Some(number), text })
+}
+
+/// A failed hook's line, as written: its number in its block (`None` for a hook of one line).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedLine {
+    pub number: Option<usize>,
+    pub text: String,
+}
+
+impl FailedLine {
+    /// After `failed`: ` at line 3: cargo test`, `: git push`.
+    pub fn after_failed(&self) -> String {
+        match self.number {
+            Some(number) => format!(" at line {number}: {}", self.text),
+            None => format!(": {}", self.text),
+        }
+    }
+
+    /// On its own: `line 3: cargo test`, `git push`.
+    pub fn said(&self) -> String {
+        match self.number {
+            Some(number) => format!("line {number}: {}", self.text),
+            None => self.text.clone(),
+        }
+    }
+}
+
+/// How hooks run: their shell (`shell::ZSH`), your login shell, whose environment each is given
+/// (`None`: oyez's own), the task's environment, and the timeout.
 #[derive(Clone, Debug)]
 pub struct Runner {
     pub shell: PathBuf,
-    pub shell_args: Vec<String>,
+    pub login: Option<PathBuf>,
     pub env: Vec<(String, String)>,
     pub timeout: Duration,
 }
@@ -116,7 +177,7 @@ pub fn run_all(steps: Vec<Step>, runner: &Runner, mut told: impl FnMut(&Ran)) ->
     let mut ran: Vec<Ran> = Vec::with_capacity(steps.len());
     for step in steps {
         if ran.iter().any(|done| done.outcome != Outcome::Ok) {
-            ran.push(Ran { step, outcome: Outcome::NotRun, duration: Duration::ZERO, tail: String::new() });
+            ran.push(Ran::not_run(step));
             continue;
         }
         let done = run_one(step, runner);
@@ -158,10 +219,10 @@ pub fn run_one(step: Step, runner: &Runner) -> Ran {
 pub fn run_watched(step: Step, runner: &Runner, watch: Option<&Watch>) -> Ran {
     use std::io::Read;
     use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::sync::{Arc, Mutex, mpsc};
     let started = std::time::Instant::now();
-    let done = |step, outcome, tail| Ran { step, outcome, duration: started.elapsed(), tail };
+    let done = |step, outcome, tail| Ran { step, outcome, duration: started.elapsed(), tail, stopped_at: None };
     let dir = &step.place.dir;
     if !dir.is_dir() {
         let why = say!("the {} folder it runs in is not there", crate::words::named(dir));
@@ -179,28 +240,39 @@ pub fn run_watched(step: Step, runner: &Runner, watch: Option<&Watch>) -> Ran {
         }
     };
     drop(writing);
-    let mut command = Command::new(&runner.shell);
+    let given = |command: &mut std::process::Command| {
+        command
+            // A pane's identity, inherited by what runs the hook (`oyez task move` from a pane), is
+            // never the hook's: it gets the secret its run is handed, or none (decisions.md §10).
+            .env_remove(crate::callers::SECRET_ENV)
+            .env_remove(crate::socket::PANE_ENV)
+            // A terminal that draws colours, and nothing paged: no one is there to page.
+            .env("TERM", "xterm-256color")
+            .env("PAGER", "cat")
+            .env("GIT_PAGER", "cat")
+            .envs(runner.env.iter().map(|(name, value)| (name, value)));
+        if let Some(repo) = &step.place.repo {
+            command.env("REPO", repo);
+        }
+    };
+    let told = crate::shell::Told::new();
+    let made = crate::shell::command_with(&runner.shell, runner.login.as_deref(), &step.command, &told, given);
+    // What your login shell printed as it started shows first, as when the hook ran in it.
+    let said = crate::shell::as_a_terminal_shows(&made.said);
+    if let Some(watch) = watch.filter(|_| !said.is_empty()) {
+        (watch.out)(&said);
+    }
+    let mut command = match made.command {
+        Ok(command) => command,
+        Err(why) => return done(step, Outcome::NotStarted(why), tail(&said)),
+    };
     command
-        .args(&runner.shell_args)
-        .arg(&step.command)
         .current_dir(dir)
-        // A pane's identity, inherited by what runs the hook (`oyez task move` from a pane), is
-        // never the hook's: it gets the secret its run is handed, or none (decisions.md §10).
-        .env_remove(crate::callers::SECRET_ENV)
-        .env_remove(crate::socket::PANE_ENV)
-        // A terminal that draws colours, and nothing paged: no one is there to page.
-        .env("TERM", "xterm-256color")
-        .env("PAGER", "cat")
-        .env("GIT_PAGER", "cat")
-        .envs(runner.env.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err))
         // A group of its own: stopping it stops all it started.
         .process_group(0);
-    if let Some(repo) = &step.place.repo {
-        command.env("REPO", repo);
-    }
     let spawned = crate::process::spawn(&mut command);
     // The terminal's other end is the hook's alone: once it and all it started are gone, its
     // output ends.
@@ -212,8 +284,8 @@ pub fn run_watched(step: Step, runner: &Runner, watch: Option<&Watch>) -> Ran {
             return done(step, Outcome::NotStarted(why), String::new());
         }
     };
-    // Its output, as it comes, watched; the last of it held.
-    let held = Arc::new(Mutex::new(std::collections::VecDeque::<u8>::new()));
+    // Its output, as it comes, watched; the last of it held, after what your login shell said.
+    let held = Arc::new(Mutex::new(std::collections::VecDeque::<u8>::from(said)));
     let (read_all, reader_done) = mpsc::channel();
     {
         let (held, watch) = (held.clone(), watch.cloned());
@@ -252,7 +324,11 @@ pub fn run_watched(step: Step, runner: &Runner, watch: Option<&Watch>) -> Ran {
     stop_group(group);
     let _ = reader_done.recv_timeout(OUTPUT_WAIT);
     let output: Vec<u8> = held.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().copied().collect();
-    done(step, outcome, tail(&output))
+    let stopped_at = match outcome {
+        Outcome::Failed(_) => told.line(),
+        _ => None,
+    };
+    Ran { stopped_at, ..done(step, outcome, tail(&output)) }
 }
 
 /// Stops a process group at once; one already gone is nothing to stop.
@@ -305,8 +381,8 @@ pub struct Run {
 pub struct Prepared {
     pub hooks: Vec<Hook>,
     pub places: Vec<Place>,
-    /// How they run: `None` when this Mac has no shell to run them in.
-    pub runner: Option<Runner>,
+    /// How they run.
+    pub runner: Runner,
     /// What to say before any runs: unreadable defaults.
     pub trouble: Option<Trouble>,
 }
@@ -330,13 +406,7 @@ impl Prepared {
         };
         let title = hook.title();
         say(&crate::hook_run::heading(at + 1, self.hooks.len(), &title));
-        let Some(runner) = &self.runner else {
-            // No shell: it could not start, and never passes for having run nowhere.
-            let ran = not_started(hook, &say!("this Mac has no shell to run hooks in"));
-            say(&crate::hook_run::ended(&title, &ran));
-            return vec![ran];
-        };
-        let mut runner = runner.clone();
+        let mut runner = self.runner.clone();
         runner.env.extend_from_slice(handed);
         let several = self.places.len() > 1;
         let columns = watch.map_or(COLUMNS, |watch| watch.columns).into();
@@ -344,7 +414,7 @@ impl Prepared {
         for step in steps(std::slice::from_ref(hook), &self.places) {
             // The first failure stops the rest.
             if ran.iter().any(|done| done.outcome != Outcome::Ok) {
-                ran.push(Ran { step, outcome: Outcome::NotRun, duration: Duration::ZERO, tail: String::new() });
+                ran.push(Ran::not_run(step));
                 continue;
             }
             let repo = step.place.repo.as_deref().filter(|_| several);
@@ -364,24 +434,27 @@ impl Prepared {
 pub fn not_started(hook: &Hook, why: &str) -> Ran {
     let place = Place { dir: PathBuf::new(), repo: None };
     let step = Step { command: hook.cmd.clone(), name: hook.name.clone(), place };
-    Ran { step, outcome: Outcome::NotStarted(why.to_string()), duration: Duration::ZERO, tail: String::new() }
+    Ran {
+        step,
+        outcome: Outcome::NotStarted(why.to_string()),
+        duration: Duration::ZERO,
+        tail: String::new(),
+        stopped_at: None,
+    }
 }
 
-/// `run`'s hooks, prepared where the task works, with its environment, in this Mac's login shell
-/// (decisions.md §11): disk and git, off the UI thread.
+/// `run`'s hooks, prepared where the task works, with its environment, to run with your login
+/// shell's (decisions.md §11): disk and git, off the UI thread.
 pub fn prepare(root: &Path, machine: &Machine, run: &Run) -> Prepared {
     let (hooks, trouble) = column_hooks(&machine.hook_defaults, &run.config, &run.status);
+    let login = machine.login_shell.clone();
+    let runner = |env| Runner { shell: crate::shell::ZSH.into(), login, env, timeout: TIMEOUT };
     if hooks.is_empty() {
-        return Prepared { hooks, places: Vec::new(), runner: None, trouble };
+        return Prepared { hooks, places: Vec::new(), runner: runner(Vec::new()), trouble };
     }
     let (plan, _, _) = task_folder::make(root, machine, &run.board, &run.task, &run.repos);
-    let runner = machine.hooks_shell.split_first().map(|(shell, shell_args)| Runner {
-        shell: PathBuf::from(shell),
-        shell_args: shell_args.to_vec(),
-        env: task_folder::env(root, &run.board, &run.task, &plan).into_iter().collect(),
-        timeout: TIMEOUT,
-    });
-    Prepared { hooks, places: places(&plan), runner, trouble }
+    let env = task_folder::env(root, &run.board, &run.task, &plan).into_iter().collect();
+    Prepared { hooks, places: places(&plan), runner: runner(env), trouble }
 }
 
 #[cfg(test)]

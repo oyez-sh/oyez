@@ -37,9 +37,10 @@ fn path(path: &Path) -> &str {
 #[test]
 fn one_binary_per_mac_is_joined_into_one_for_both() {
     let dir = TempDir::new("universal");
-    // `true` is universal already: taken apart, then joined again.
+    // `true` is universal already: taken apart, then joined again. A slice this `lipo` cannot name
+    // (macOS 27's `arm64e.x1`, said `unknown(16777228,12)`) it cannot take out either: left aside.
     let archs = said("lipo", &["-archs", "/usr/bin/true"]);
-    let archs: Vec<&str> = archs.split_whitespace().collect();
+    let archs: Vec<&str> = archs.split_whitespace().filter(|arch| !arch.starts_with("unknown(")).collect();
     assert!(archs.len() >= 2, "{archs:?}");
     let parts: Vec<PathBuf> = archs
         .iter()
@@ -67,7 +68,7 @@ fn the_dmg_holds_the_app_and_a_way_to_applications_signed() {
     let icon = dir.0.join("AppIcon.icns");
     std::fs::write(&icon, b"icns").unwrap();
     let app = dir.0.join("oyez.app");
-    bundle::make(&app, &[&main, &oyez], &icon, &bundle::info_plist(IDENTIFIER, "0.1.0"), Signing::AdHoc).unwrap();
+    bundle::make(&app, &[&main, &oyez], &[&icon], &bundle::info_plist(IDENTIFIER, "0.1.0"), Signing::AdHoc).unwrap();
     let dmg = dir.0.join(release::DMG);
     release::disk_image(&app, &dmg, Signing::AdHoc).unwrap();
     said("codesign", &["--verify", path(&dmg)]);

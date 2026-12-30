@@ -1,5 +1,6 @@
 //! `cargo xtask bundle [--release]`: builds the app and `oyez`, then makes
-//! `target/<profile>/oyez.app` (`docs/plans/dev-bundle.md`).
+//! `target/<profile>/oyez.app` (`docs/plans/dev-bundle.md`), the notices of what it ships in it
+//! (`xtask::licences`).
 //! `cargo xtask install`: the release bundle, copied into /Applications.
 //! `cargo xtask release [--publish]`: oyez for every Mac, a universal bundle signed with the
 //! Developer ID, notarized and stapled, in a DMG signed, notarized and stapled too
@@ -20,7 +21,7 @@ use std::process::{Command, ExitCode};
 
 use std::time::Instant;
 
-use xtask::{bundle, check, mockups, next, release, shot, upgrades};
+use xtask::{bundle, check, licences, mockups, next, release, shot, upgrades};
 
 const USAGE: &str = "usage: cargo xtask bundle [--release] | cargo xtask install | cargo xtask release [--publish [--yes] | --feed | --samples | --new [minor | patch] | --upgrades | --published] | cargo xtask check [--all | --since <ref>] | cargo xtask mockups | cargo xtask shot <mockup> | cargo xtask messages";
 
@@ -70,7 +71,10 @@ fn make(release: bool) -> Result<PathBuf, String> {
     let root = root()?;
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let mut build = Command::new(cargo);
-    build.current_dir(&root).args(["build", "--locked", "-p", "oyez-app", "-p", "oyez-cli"]);
+    build.current_dir(&root).args(["build", "--locked"]);
+    for package in bundle::PACKAGES {
+        build.args(["-p", package]);
+    }
     if release {
         build.arg("--release");
     }
@@ -81,9 +85,11 @@ fn make(release: bool) -> Result<PathBuf, String> {
     let out = target(&root).join(if release { "release" } else { "debug" });
     let (app, oyez) = (out.join(bundle::EXECUTABLE), out.join("oyez"));
     let icon = root.join("crates/app/icon/AppIcon.icns");
+    let licences = out.join(licences::FILE);
+    licences::write(&root, &licences)?;
     let bundled = out.join(format!("{}.app", bundle::NAME));
     let plist = bundle::info_plist(bundle::IDENTIFIER, env!("CARGO_PKG_VERSION"));
-    bundle::make(&bundled, &[&app, &oyez], &icon, &plist, bundle::Signing::AdHoc)?;
+    bundle::make(&bundled, &[&app, &oyez], &[&icon, &licences], &plist, bundle::Signing::AdHoc)?;
     Ok(bundled)
 }
 
@@ -121,7 +127,7 @@ fn make_release(publish: Publish) -> Result<(), String> {
         main_as_pushed(&root, &commit)?;
         release::identity(&root)?;
         let tag = format!("v{version}");
-        if Command::new("gh")
+        if release::gh_as(releaser()?)
             .args(["release", "view", &tag, "--repo", release::REPO])
             .output()
             .is_ok_and(|out| out.status.success())
@@ -225,13 +231,22 @@ fn make_release(publish: Publish) -> Result<(), String> {
     let cask = step("the cask, in the tap", &mut || {
         let tap = out.join("tap");
         let _ = std::fs::remove_dir_all(&tap);
-        gh(&["repo", "clone", release::TAP, &tap.to_string_lossy(), "--", "--quiet", "--depth", "1"])?;
+        gh(&[
+            "repo",
+            "clone",
+            &release::clone_url(release::TAP),
+            &tap.to_string_lossy(),
+            "--",
+            "--quiet",
+            "--depth",
+            "1",
+        ])?;
         let casks = tap.join("Casks");
         std::fs::create_dir_all(&casks).map_err(|e| format!("{}: {e}", casks.display()))?;
         std::fs::write(casks.join("oyez.rb"), release::cask(version, &sha256)).map_err(|e| format!("oyez.rb: {e}"))?;
         git(&tap, &["add", "Casks/oyez.rb"])?;
         release::commit_as(&tap, &release::identity(&root)?, &format!("oyez {version}"))?;
-        release::push(&tap)
+        release::push(&tap, releaser()?)
     });
     // The release is out by now: a cask that failed is said with what is left to do by hand.
     cask.map_err(|why| {
@@ -263,11 +278,12 @@ fn build_release(root: &Path, version: &str, entry: &release::Entry) -> Result<S
     let target = target(root);
     for triple in release::TARGETS {
         step(&format!("build for {triple}"), &mut || {
-            let built = Command::new(&cargo)
-                .current_dir(root)
-                .args(["build", "--locked", "--release", "-p", "oyez-app", "-p", "oyez-cli", "--target", triple])
-                .status()
-                .map_err(|e| format!("cargo build: {e}"))?;
+            let mut build = Command::new(&cargo);
+            build.current_dir(root).args(["build", "--locked", "--release", "--target", triple]);
+            for package in bundle::PACKAGES {
+                build.args(["-p", package]);
+            }
+            let built = build.status().map_err(|e| format!("cargo build: {e}"))?;
             built.success().then_some(()).ok_or_else(|| "cargo build failed".to_string())
         })?;
     }
@@ -286,8 +302,10 @@ fn build_release(root: &Path, version: &str, entry: &release::Entry) -> Result<S
     let signing = bundle::Signing::DeveloperId(&identity.sha1);
     step("bundle, signed with the Developer ID", &mut || {
         let icon = root.join("crates/app/icon/AppIcon.icns");
+        let licences = out.join(licences::FILE);
+        licences::write(root, &licences)?;
         let plist = bundle::info_plist(release::IDENTIFIER, version);
-        bundle::make(&app, &[&app_bin, &oyez], &icon, &plist, signing)
+        bundle::make(&app, &[&app_bin, &oyez], &[&icon, &licences], &plist, signing)
     })?;
     step("notarize the app (Apple, a few minutes)", &mut || release::notarize(&app))?;
     step("staple the app", &mut || release::staple(&app))?;
@@ -395,7 +413,8 @@ fn past_updater_installs(
 
 /// `cargo xtask release --published`: once it is out, what users get is this release. The cask's
 /// download and the latest serve the DMG made (its SHA-256, as Homebrew checks it), and the live
-/// feed verifies with the app's keys and names it, waited for while the site deploys. Nothing
+/// feed verifies with the app's keys and names it, the check copies ask serving it byte for byte,
+/// waited for while the site deploys. Nothing
 /// here can take a release back: what fails is said, and is fixed by a patch.
 fn check_published() -> Result<(), String> {
     let version = env!("CARGO_PKG_VERSION");
@@ -427,16 +446,22 @@ fn check_published() -> Result<(), String> {
             (served == made).then_some(()).ok_or_else(|| format!("it serves {served}, not {made}"))
         })?;
     }
-    step(&format!("the live feed names {version}"), &mut || {
+    step(&format!("the live feed names {version}, and the check serves it"), &mut || {
         const TRIES: u32 = 20;
-        let file = scratch.join("latest.txt");
+        // The check asked without a version, so this one is never counted.
+        let live = |url: &str, name: &str| -> Result<String, String> {
+            let file = scratch.join(name);
+            fetched(url, &file)?;
+            std::fs::read_to_string(&file).map_err(|e| e.to_string())
+        };
         let mut last = String::new();
         for tried in 1..=TRIES {
-            let named = fetched(oyez_core::updates::FEED, &file)
-                .and_then(|()| std::fs::read_to_string(&file).map_err(|e| e.to_string()))
+            let named = live(oyez_core::updates::FEED, "latest.txt")
                 .and_then(|feed| {
-                    release::feed_verifies(&feed, &scratch).and_then(|()| release::feed_names(&feed, version))
-                });
+                    release::feed_verifies(&feed, &scratch).and_then(|()| release::feed_names(&feed, version))?;
+                    Ok(feed)
+                })
+                .and_then(|feed| release::same_feed(&live(oyez_core::updates::CHECK, "check.txt")?, &feed));
             match named {
                 Ok(()) => return Ok(()),
                 Err(why) if tried < TRIES => {
@@ -657,7 +682,16 @@ fn publish_feed(version: &str, entry: &release::Entry, out: &Path) -> Result<(),
     release::feed_verifies(&feed, &scratch)?;
     let site = out.join("site");
     let _ = std::fs::remove_dir_all(&site);
-    gh(&["repo", "clone", release::SITE_REPO, &site.to_string_lossy(), "--", "--quiet", "--depth", "1"])?;
+    gh(&[
+        "repo",
+        "clone",
+        &release::clone_url(release::SITE_REPO),
+        &site.to_string_lossy(),
+        "--",
+        "--quiet",
+        "--depth",
+        "1",
+    ])?;
     let written = [("public/releases/latest.txt", feed), (&*format!("src/content/docs/releases/{version}.md"), page)];
     for (file, text) in &written {
         let path = site.join(file);
@@ -676,7 +710,7 @@ fn publish_feed(version: &str, entry: &release::Entry, out: &Path) -> Result<(),
         &release::identity(&root()?)?,
         &format!("release: oyez {version}, its notes and the update feed"),
     )?;
-    release::push(&site)
+    release::push(&site, releaser()?)
 }
 
 /// The workspace, the version it ships and that version's `CHANGELOG.md` entry, or why it cannot.
@@ -697,9 +731,31 @@ fn main_as_pushed(root: &Path, commit: &str) -> Result<(), String> {
     release::publishable(&git(root, &["status", "--porcelain"])?, commit, pushed.trim())
 }
 
-/// What `gh <args>` printed, or why it failed.
+/// The token of `release::RELEASER`, as `gh` keeps it: asked once.
+fn releaser() -> Result<&'static str, String> {
+    static TOKEN: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
+    let token = TOKEN.get_or_init(|| {
+        let out = Command::new("gh")
+            .args(["auth", "token", "--hostname", "github.com", "--user", release::RELEASER])
+            .env_remove("GH_TOKEN")
+            .output()
+            .map_err(|e| format!("gh: {e}"))?;
+        let token = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        match out.status.success() && !token.is_empty() {
+            true => Ok(token),
+            false => Err(format!(
+                "gh has no {} account to release as: gh auth login, then try again ({})",
+                release::RELEASER,
+                String::from_utf8_lossy(&out.stderr).trim()
+            )),
+        }
+    });
+    token.as_deref().map_err(Clone::clone)
+}
+
+/// What `gh <args>` printed, as `release::RELEASER`, or why it failed.
 fn gh(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("gh").args(args).output().map_err(|e| format!("gh: {e}"))?;
+    let out = release::gh_as(releaser()?).args(args).output().map_err(|e| format!("gh: {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "gh {} failed: {}",

@@ -90,54 +90,31 @@ pub fn know_connected(connected: bool, cx: &mut App) {
     }
 }
 
-/// At launch, off the UI thread: moves the agents Atelier connected over to the `oyez` beside this
-/// app (decisions.md §2), brings those connected before up to date with it (`connect::update`:
-/// you connected them, keeping them working asks nothing), then finds out whether any agent is
-/// connected. What fails is said in the status bar: an agent left behind reports to nothing.
+/// At launch, off the UI thread: brings the agents connected before up to date with the `oyez`
+/// beside this app (`connect::update`: you connected them, keeping them working asks nothing),
+/// then finds out whether any agent is connected. What fails is said in the status bar: an agent
+/// left behind reports to nothing.
 pub fn keep_agents_connected(cx: &mut App) {
     let Some(home) = std::env::home_dir() else { return };
     let oyez = crate::shell::oyez();
     let backups = oyez_core::settings::support_dir(&home).join("backups");
     let shell = std::env::var_os("SHELL").map_or_else(|| PathBuf::from("/bin/zsh"), PathBuf::from);
     let keeping = cx.background_executor().spawn(async move {
-        let left = connect::profiles(&home).iter().any(Profile::atelier_left);
         // Hooks never point at nothing.
         if !oyez.is_file() {
-            let why = left.then(|| {
-                Trouble::new(oyez_core::say!(
-                    "Your agents still report to Atelier: this oyez has no command line beside it to move them to. \
-                     Install oyez again."
-                ))
-            });
-            return (why, connect::any_connected(&home, &oyez));
+            return (None, connect::any_connected(&home, &oyez));
         }
         let outdated = connect::outdated(&home, &oyez);
         // Claude Code's server goes through its own `claude`, found where your shell finds it:
         // a login shell, started only when one of its profiles needs it.
-        let claude = (left || outdated.iter().any(|profile| profile.harness == Harness::Claude)).then(|| {
+        let claude = outdated.iter().any(|profile| profile.harness == Harness::Claude).then(|| {
             let path = connect::login_path(&shell);
             connect::find_in_path(&path, Harness::Claude.name(), |program| program.is_file())
         });
-        let claude = claude.flatten();
-        let moved = match left {
-            true => connect::migrate(&home, &oyez, &backups, claude.as_deref()).err(),
-            false => None,
-        };
-        // One the move just connected is connected again as once: nothing written twice.
-        let updated = connect::update(&outdated, &oyez, &backups, claude.as_deref()).err();
-        let why = match (moved, updated) {
-            (Some(why), _) => Some(
-                Trouble::new(oyez_core::say!("Your agents still report to Atelier: they could not be moved over."))
-                    .printed(why),
-            ),
-            (None, Some(why)) => Some(
-                Trouble::new(oyez_core::say!(
-                    "Your agents may not report to oyez: they could not be brought up to date."
-                ))
-                .printed(why),
-            ),
-            (None, None) => None,
-        };
+        let why = connect::update(&outdated, &oyez, &backups, claude.flatten().as_deref()).err().map(|why| {
+            Trouble::new(oyez_core::say!("Your agents may not report to oyez: they could not be brought up to date."))
+                .printed(why)
+        });
         (why, connect::any_connected(&home, &oyez))
     });
     cx.spawn(async move |cx| {
