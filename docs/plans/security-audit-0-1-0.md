@@ -34,7 +34,7 @@
 | 5 | The file reader reads a pipe or a device without end | low | fixed, `4caba1e` |
 | 6 | Words from a hook, an agent or output are shown with control and direction characters | low | fixed, `4232330` |
 | 7 | `serde_json` 1.0.154: three RustSec advisories | low | fixed, `8cc977f` |
-| 8 | The repo: no `SECURITY.md`; private reporting and Dependabot alerts off | low | `SECURITY.md` written; settings wait on David |
+| 8 | The repo: no `SECURITY.md`; private reporting and Dependabot alerts off | low | fixed: `SECURITY.md` written, both settings on |
 
 Not blocking 0.1.0, each its own task: an `https` link that says one thing and goes to another is
 said before the click (`link-says-where-it-goes`, needs a drawing); `main`
@@ -142,8 +142,9 @@ with its own `core::json`, bounded in depth (`MAX_DEPTH` 64), so none of it reac
 ### 8. The repo (low)
 
 Secret scanning and push protection are on. `SECURITY.md` now says how to report privately.
-Waiting on David, as they change the public repo: turn on private vulnerability reporting (which
-`SECURITY.md` points to) and Dependabot alerts.
+Private vulnerability reporting (which `SECURITY.md` points to) and Dependabot alerts are on. A
+ruleset on `main` refuses its deletion and force pushes, and CI's actions are pinned by commit
+(`repo-hardening`).
 
 ## Area by area
 

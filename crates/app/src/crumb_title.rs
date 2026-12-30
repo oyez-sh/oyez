@@ -153,6 +153,9 @@ impl Render for CrumbTitle {
                 )
             })
             .debug_selector(move || selector)
+            // Cut with … before what follows it (a task's column) is.
+            .min_w_0()
+            .truncate()
             // Kept from the title bar, which would drag the window at once.
             .on_mouse_down(
                 MouseButton::Left,

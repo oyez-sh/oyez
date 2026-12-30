@@ -181,7 +181,8 @@ pub mod layout {
     /// `gap: 8px`); and the lock's size.
     pub const STATUS_LINK_GAP: f32 = S8;
     pub const LINK_LOCK: f32 = 12.0;
-    /// Between dots side by side (a board's agents in the sidebar, `gap: 4px`).
+    /// Between dots side by side (a board's agents in the sidebar, `gap: 4px`), and stacked (a
+    /// card's agents, `oyez-board`): the same gap, turned.
     pub const DOT_GAP: f32 = S4;
     /// Between a sidebar entry's name and its dots.
     pub const SIDEBAR_ITEM_GAP: f32 = S8;
@@ -296,6 +297,8 @@ pub mod layout {
     /// How far its ring reaches past its column: the grey and the hairline around it. What clips
     /// the columns (the board's sideways scroll, a column's list) reaches this far past them.
     pub const ROW_RING_REACH: f32 = ROW_SELECTED_OUTSET + HAIRLINE;
+    /// A tooltip (a card's failed hook, `oyez-task-states`): its padding (vertical, horizontal).
+    pub const TOOLTIP_PAD: (f32, f32) = (S4, S8);
     // The diff pane (`oyez-review`, `oyez-review-comment`).
     /// A file's header: its padding (vertical, horizontal) and the gap between its parts.
     pub const DIFF_FILE_PAD: (f32, f32) = (10.0, S16);
@@ -748,6 +751,7 @@ pub mod terminal {
         foreground: TEXT_HEX,
         background: GROUND_HEX,
         dim_foreground: TEXT_SECONDARY_HEX,
+        link: oyez_core::ink::YOU,
     };
 }
 

@@ -4849,7 +4849,7 @@ mod tests {
         let failed_in_done = |cx: &mut VisualTestContext| {
             workspace.read_with(cx, |w, cx| {
                 let card = w.model.read(cx).checks(&task("fix-auth")).and_then(|checks| checks.card("done"));
-                matches!(card, Some(oyez_core::checks::Card::Failed(_)))
+                matches!(card, Some(oyez_core::checks::Card::Failed { .. }))
             })
         };
         assert!(until(cx, &|cx| failed_in_done(cx)), "read as the vault opens");
@@ -5202,7 +5202,11 @@ mod tests {
             let board = w.board().read(cx);
             let row = board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == "fix-auth");
             let row = row.unwrap();
-            (row.state, row.doing.as_ref().map(|doing| doing.word.clone()))
+            let word = match &row.last {
+                Some(oyez_core::board_view::Last::Doing(doing)) => doing.word.clone(),
+                _ => None,
+            };
+            (row.state, word)
         })
     }
 
@@ -5621,7 +5625,7 @@ mod tests {
         let card_in = |column: &'static str, cx: &mut VisualTestContext| {
             workspace.read_with(cx, |w, cx| w.model.read(cx).checks(&task("fix-auth")).unwrap().card(column))
         };
-        assert!(matches!(card_in("done", cx), Some(oyez_core::checks::Card::Failed(_))));
+        assert!(matches!(card_in("done", cx), Some(oyez_core::checks::Card::Failed { .. })));
         assert_eq!(card_in("doing", cx), None);
     }
 
@@ -5928,7 +5932,7 @@ mod tests {
     fn meta(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> String {
         workspace.read_with(cx, |w, cx| {
             let board = w.board().read(cx);
-            board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == id).unwrap().meta.clone()
+            board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == id).unwrap().meta()
         })
     }
 

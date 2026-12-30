@@ -1,8 +1,12 @@
 //! `cargo xtask check`: before a commit, formatting, clippy over the workspace (so the commit
-//! builds) and the tests of what changed; `--all`, before a push, every test and a build. Which
-//! tests a change asks for is decided here, from the paths alone.
+//! builds) and the tests of what changed; `--all`, in a release's review, every test. Which tests
+//! a change asks for is decided here, from the paths alone; how many checks run at once on a Mac
+//! (one, `take_turn`) and on how many of its cores (`jobs`), here too.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{File, TryLockError};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 /// A crate of the workspace: its folder under `crates/`, its package, and whether it has a library
 /// (its unit tests run with `--lib`) or only binaries (`--bins`).
@@ -157,6 +161,64 @@ pub fn changed(status: &str) -> Vec<String> {
     paths
 }
 
+/// The cores a check leaves the rest of the Mac: the agents, the app and you. Measured on an M1
+/// Max (`lighter-checks`, 30 December 2026): a cold check at 6 jobs of 10 is 17% slower, and work
+/// beside it runs as fast as on an idle Mac, not twice as slow.
+const LEFT_FREE: usize = 4;
+
+/// How many jobs a check's cargo runs on a Mac of `cores`: `LEFT_FREE` fewer, never under half.
+pub fn jobs(cores: usize) -> usize {
+    cores.saturating_sub(LEFT_FREE).max(cores.div_ceil(2))
+}
+
+/// Whose check holds the turn, as one waiting says it: its task's (`TASK_ID`, set in a task's
+/// panes and hooks), else its folder's.
+pub fn holder(task: Option<&str>, root: &Path) -> String {
+    match task.filter(|task| !task.is_empty()) {
+        Some(task) => format!("{task}'s check"),
+        None => format!("the check in {}", root.display()),
+    }
+}
+
+/// What a check says while another's runs (`holder`'s words, empty when read before it wrote
+/// them).
+pub fn waiting(holder: &str) -> String {
+    let holder = if holder.is_empty() { "another check" } else { holder };
+    format!("check: waiting for {holder}, one check at a time on this Mac")
+}
+
+/// A check's turn on this Mac, held until it is dropped. Three cold checks at once took each
+/// twice as long as one alone and made everything else on the Mac 5 to 9 times slower; one at a
+/// time, each ends sooner but the last, and nothing else slows. The system lets it go when its
+/// process ends, however it ends: never a turn left held.
+pub struct Turn {
+    _held: File,
+}
+
+/// Takes the turn `lock` (a file, made with its folder) stands for, written `holder`'s; when
+/// another check holds it, first `waiting` with whose it is (empty if read before they wrote it),
+/// then waits for it to end.
+pub fn take_turn(lock: &Path, holder: &str, waiting: impl FnOnce(&str)) -> std::io::Result<Turn> {
+    if let Some(folder) = lock.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut file = File::options().read(true).write(true).create(true).truncate(false).open(lock)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            let mut theirs = String::new();
+            file.read_to_string(&mut theirs)?;
+            waiting(theirs.trim());
+            file.lock()?;
+        }
+        Err(TryLockError::Error(e)) => return Err(e),
+    }
+    file.set_len(0)?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(holder.as_bytes())?;
+    Ok(Turn { _held: file })
+}
+
 /// What a branch changed since it left a ref (`git diff --name-only -z <ref>...HEAD`), then what
 /// is not committed (`changed`), each path once: a branch signed off is all committed, so its
 /// status alone says nothing changed.
@@ -280,6 +342,28 @@ mod tests {
             runs(&["crates/app/assets/icons/edit.svg"]),
             ["-p oyez-app --all-features"],
             "what the crate compiles in"
+        );
+    }
+
+    #[test]
+    fn a_check_builds_on_four_cores_fewer_than_the_mac_has_never_under_half() {
+        assert_eq!(jobs(10), 6, "an M1 Max: the agents, the app and you keep four");
+        assert_eq!(jobs(16), 12);
+        assert_eq!(jobs(8), 4);
+        assert_eq!(jobs(6), 3, "half, not two");
+        assert_eq!(jobs(1), 1);
+    }
+
+    #[test]
+    fn a_check_waiting_says_whose_it_waits_for() {
+        assert_eq!(holder(Some("fix-auth"), Path::new("/w/fix-auth/oyez")), "fix-auth's check");
+        assert_eq!(holder(Some(""), Path::new("/Users/me/oyez")), "the check in /Users/me/oyez", "no task");
+        assert_eq!(holder(None, Path::new("/Users/me/oyez")), "the check in /Users/me/oyez");
+        assert_eq!(waiting("fix-auth's check"), "check: waiting for fix-auth's check, one check at a time on this Mac");
+        assert_eq!(
+            waiting(""),
+            "check: waiting for another check, one check at a time on this Mac",
+            "read before its holder wrote its name"
         );
     }
 

@@ -235,11 +235,16 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
   as above, the task left where it went (moved on since, or nowhere to go back to).
   > In done:
 - `{title} failed`
-  card, after the heading; also what an agent's next turn hears.
+  card, after the heading; also what an agent's next turn hears, and a card's
+  `hook failed` under the pointer.
   > cargo test failed
 - `{how} in {repo}`
   as above, among several repos.
   > cargo test failed in api
+- `in {repo} · {ago}`
+  a card, under the pointer on its coral `hook failed`, grey after `{title} failed`: where the
+  hook failed among several repos, and when it ran (one repo: when only, `4m ago`).
+  > in oyez · 4m ago
 - `{title} was stopped after {} minutes`
   as above: the hook ran past its time.
   > cargo test was stopped after 10 minutes
