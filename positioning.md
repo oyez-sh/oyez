@@ -451,10 +451,11 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
 - **The box:** the wordmark knocked out of a solid slab. Bone on night is the default, night on
   bone the light version. Its padding is fixed: half the letter height at the sides, a third above
   and below. The wordmark without the box only on images and in motion.
-- **`O.`** for small spaces, open or boxed: the favicon, the avatar.
+- **`O.`** for small spaces, open or boxed: the avatar.
 - **App icon:** a crier's flag on its pole, folded once, `OYEZ.` on it: night on a bone body, bone
-  on night in the dark appearance; at the smallest sizes, the flag alone. It never changes with
-  what the agents do, and is never lime; the Dock badge counts what waits on you.
+  on night in the dark appearance; at the smallest sizes, the flag alone, which is the site's
+  favicon too. On the site's hero it sits in a Dock, so you see it as you will have it. It never
+  changes with what the agents do, and is never lime; the Dock badge counts what waits on you.
 - **Terminal:** `oyez --help` opens with the box in block characters across 80 columns, drawn
   from the master's own outlines for the cell it is printed in, so it keeps the box's proportions
   whatever the terminal's rows (David, 12 December 2026: "this banner is so important"; it

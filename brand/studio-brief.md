@@ -112,10 +112,11 @@ from (`creative-work/`). It is a strong start, not finished work.
   the app the same dot turns lime when an agent works, blue when it waits on you.
 - **The box:** the wordmark knocked out of a solid slab. Bone on night by default, night on bone
   for light grounds. Padding today: half the letter height at the sides, a third above and below.
-- **`O.`** for small spaces, open or boxed: favicon, avatar.
+- **`O.`** for small spaces, open or boxed: avatar.
 - **The app icon:** a crier's flag on its pole, folded once, `OYEZ.` on it (30 December 2026,
   `assets/Logos/oyez-app-icon-*.svg`): night on bone, bone on night in the dark appearance, the
-  flag alone at 16 and 32 px. Never lime, never changes with what the agents do.
+  flag alone at 16 and 32 px, which is the favicon too. Never lime, never changes with what the
+  agents do.
 - **Two colours:** night `#0E0F13` and bone `#ECE8DF`. Nothing else is the brand's (section 8).
 - **Two typefaces, one shouts, one types:** Archivo at its blackest, in capitals, tight (about
   -4.5% tracking, leading 0.88) for anything said out loud; JetBrains Mono for every other word,
