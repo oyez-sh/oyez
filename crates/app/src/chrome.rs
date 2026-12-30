@@ -15,9 +15,9 @@ pub struct Chrome {
     pub main: Option<Slot>,
     /// What the status bar says.
     pub status: Option<Slot>,
-    /// What needs you, as cards at the main area's bottom right, over what is there
-    /// (`oyez-trouble-card`).
-    pub cards: Option<Slot>,
+    /// What needs you, as notices at the main area's bottom right, over what is there
+    /// (`oyez-notice`).
+    pub notices: Option<Slot>,
     /// The sidebar's list: the boards.
     pub sidebar: Option<Slot>,
     /// The title bar's breadcrumb: where you are.
@@ -68,7 +68,7 @@ impl Default for Chrome {
         Chrome {
             main: None,
             status: None,
-            cards: None,
+            notices: None,
             sidebar: None,
             breadcrumb: None,
             actions: None,
@@ -89,7 +89,7 @@ impl Render for Chrome {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = self.main.as_ref().map(|main| main(window, cx));
         let status = self.status.as_ref().map(|status| status(window, cx));
-        let cards = self.cards.as_ref().filter(|_| !self.bare).map(|cards| cards(window, cx));
+        let notices = self.notices.as_ref().filter(|_| !self.bare).map(|notices| notices(window, cx));
         let boards = self.sidebar.as_ref().map(|sidebar| sidebar(window, cx));
         let breadcrumb = self.breadcrumb.as_ref().map(|breadcrumb| breadcrumb(window, cx));
         let actions = self.actions.as_ref().map(|actions| actions(window, cx));
@@ -166,7 +166,7 @@ impl Render for Chrome {
                                     .children(main),
                             )
                             .when(!self.bare, |column| column.child(status_bar(status)))
-                            .children(cards.map(cards_corner)),
+                            .children(notices.map(notices_corner)),
                     ),
             )
     }
@@ -407,18 +407,18 @@ fn sidebar(boards: Option<AnyElement>, help: AnyElement) -> impl IntoElement {
         )
 }
 
-/// The cards, at the main area's bottom right above the status bar, `CARD_EDGE` from each; drawn
+/// The notices, at the main area's bottom right above the status bar, `NOTICE_EDGE` from each; drawn
 /// after what is under them, so they are over it.
-fn cards_corner(cards: AnyElement) -> impl IntoElement {
+fn notices_corner(notices: AnyElement) -> impl IntoElement {
     div()
         .absolute()
-        .left(px(CARD_EDGE))
-        .right(px(CARD_EDGE))
-        .bottom(px(STATUS_BAR_HEIGHT + CARD_EDGE))
+        .left(px(NOTICE_EDGE))
+        .right(px(NOTICE_EDGE))
+        .bottom(px(STATUS_BAR_HEIGHT + NOTICE_EDGE))
         .flex()
         .flex_col()
         .items_end()
-        .child(gpui::deferred(cards).with_priority(1))
+        .child(gpui::deferred(notices).with_priority(1))
 }
 
 /// One line of meta text tall even when it has nothing to say, so it meets the sidebar's bottom row.

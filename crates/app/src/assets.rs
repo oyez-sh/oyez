@@ -39,7 +39,7 @@ const ICONS: [(&str, &[u8]); 14] = [
     ("icons/preview.svg", include_bytes!("../assets/icons/preview.svg")),
     // Before an address sent without https, in the status bar (`oyez-link-address`).
     ("icons/lock-open.svg", include_bytes!("../assets/icons/lock-open.svg")),
-    // The mark of a card of what needs you, in coral (`oyez-trouble-card`).
+    // The mark of a notice of what needs you, in coral (`oyez-notice`).
     ("icons/needs-you.svg", include_bytes!("../assets/icons/needs-you.svg")),
     // The box's letters, `OYEZ.`, from its master (`brand/oyez/assets/Logos/oyez-box-bone.svg`),
     // drawn over a bone slab in About (`oyez-about`).

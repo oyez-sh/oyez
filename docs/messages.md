@@ -13,8 +13,8 @@ missing.
 
 Where a message shows:
 
-- **card**: what needs you, at the window's bottom right over what is there
-  (`oyez-trouble-card`): a coral mark, its words in the text's tone, what you can do in blue
+- **notice**: what needs you, at the window's bottom right over what is there
+  (`oyez-notice`): a coral mark, its words in the text's tone, what you can do in blue
   under them (`Try again`, `Copy output`), `×` to close it. It goes once fixed, or closed; closed,
   it stays closed while it says the same. At most three; older ones fold into `2 more`.
 - **status bar**: the window's last line, in grey: the agents, what runs, what was just done. One
@@ -24,10 +24,10 @@ Where a message shows:
 - **`oyez`**: the command line, on stderr; the sentence, then what a tool printed.
 - **agent**: an MCP tool's answer or a refused request, read by an agent and often relayed to you.
 
-## Cards
+## Notices
 
 - `{more} more`
-  above the cards, in blue, when more than three need you: a click shows them all.
+  above the notices, in blue, when more than three need you: a click shows them all.
   > 2 more
 
 ## Task folders and copies
@@ -40,52 +40,52 @@ this Mac's list of clones unreadable (those in your home are found again), a don
 would not go (tried again the next day).
 
 - `The {name} folder in this task is not a copy of {repo}, so oyez left it alone. Move it away, then try again.`
-  card, in the task's space, with `try again`; the folder ⌘-click away. Something
+  notice, in the task's space, with `try again`; the folder ⌘-click away. Something
   other than a copy of the repo is where its copy goes.
   > The skills folder in this task is not a copy of acme/skills, so oyez left it alone. Move it away, then try again.
 - `This task has no copy of {repo}: its branch, {branch}, is checked out in the {name} folder. Switch that folder to another branch, then try again.`
-  card, in the task's space, with `try again`; the folder ⌘-click away. Git takes a
+  notice, in the task's space, with `try again`; the folder ⌘-click away. Git takes a
   branch in one place only, and the task's is checked out in your clone or another copy.
   > This task has no copy of acme/api: its branch, task/fix-auth, is checked out in the api folder. Switch that folder to another branch, then try again.
 - `This task's copy of {repo} could not be made.`
-  card, in the task's space, with `try again` and `copy output` (what git printed).
+  notice, in the task's space, with `try again` and `copy output` (what git printed).
   Git would not make the copy, for a reason oyez does not know.
   > This task's copy of acme/api could not be made.
 - `This task's folder could not be made: {}.`
-  card, in the task's space, with `try again`. The disk refused it.
+  notice, in the task's space, with `try again`. The disk refused it.
   > This task's folder could not be made: the disk is full.
 - `` `{repo}` in this task's repos is not a repo's address: write it like github.com/acme/api. ``
-  card, in the task's space, with `try again`. The task file's `repos:` holds
+  notice, in the task's space, with `try again`. The task file's `repos:` holds
   something that names no repo.
   > `api` in this task's repos is not a repo's address: write it like github.com/acme/api.
 - `Task folders would go inside the {} repository, where its git would see them. Set OYEZ_WORK to a folder outside it, then open oyez again.`
-  card, in a task's space; the repository ⌘-click away. `OYEZ_WORK` (or the vault)
+  notice, in a task's space; the repository ⌘-click away. `OYEZ_WORK` (or the vault)
   sits inside a code repository.
   > Task folders would go inside the oyez repository, where its git would see them. Set OYEZ_WORK to a folder outside it, then open oyez again.
 - `{} is not on this Mac`
-  card, in the task's space, with `Link a folder` and `Clone`. A repo the task names has no
+  notice, in the task's space, with `Link a folder` and `Clone`. A repo the task names has no
   clone here, and none was found in your home.
   > acme/api is not on this Mac
 - `{} could not be cloned.`
-  card, in the task's space, with `copy output` (what git printed); `clone` stays
+  notice, in the task's space, with `copy output` (what git printed); `clone` stays
   beside the repo to try again. The clone you asked for did not finish.
   > acme/api could not be cloned.
 - `` `{repo}` is not a repo's address, so there is nothing to clone. ``
-  card, in the task's space. Only from a hand-written `repos:` that slipped through.
+  notice, in the task's space. Only from a hand-written `repos:` that slipped through.
   > `api` is not a repo's address, so there is nothing to clone.
 - `There is already a folder named {name} there, and it is not this repo. Choose another place.`
-  card, in the task's space, after `clone`. The folder you chose to clone into holds
+  notice, in the task's space, after `clone`. The folder you chose to clone into holds
   one of that name.
   > There is already a folder named api there, and it is not this repo. Choose another place.
 - `The {name} folder is a clone of {is}, not {short}. Choose a clone of {short}.`
-  card, in the task's space, after `link a folder`.
+  notice, in the task's space, after `link a folder`.
   > The api-old folder is a clone of acme/web, not acme/api. Choose a clone of acme/api.
 - `The {name} folder is not a clone of {short}. Choose a clone of {short}.`
-  card, in the task's space, after `link a folder`: the folder has no git, or no
+  notice, in the task's space, after `link a folder`: the folder has no git, or no
   remote.
   > The Downloads folder is not a clone of acme/api. Choose a clone of acme/api.
 - `{short} could not be linked: this Mac's list of clones could not be saved.`
-  card, in the task's space, with `copy output`.
+  notice, in the task's space, with `copy output`.
   > acme/api could not be linked: this Mac's list of clones could not be saved.
 - `The {name} folder has no remote, so it has no address a task can name. Choose a clone of a repo online.`
   sheet (new task), after choosing a folder for its repo.
@@ -103,7 +103,7 @@ A task's folder follows it to another board, and a board's tasks' folders follow
 A folder of the new board's name already there takes them one by one.
 
 - `This task's folder stayed on {from}: board {to} has a folder of its name already. Move one of them away, then open the task.`
-  card, with what was done first (`fix-auth moved to web`); or in the task's space.
+  notice, with what was done first (`fix-auth moved to web`); or in the task's space.
   > This task's folder stayed on core: board web has a folder of its name already. Move one of them away, then open the task.
 - `This task's folder could not follow it to {to}: {}.`
   as above. The disk refused the move.
@@ -115,7 +115,7 @@ A folder of the new board's name already there takes them one by one.
   as above, with `copy output`. Git did not take the copy's new place.
   > This task's api copy moved, and git could not follow it there.
 - `The tasks' folders could not follow board {to}: {}.`
-  card, with what was done first (`board core renamed engine`).
+  notice, with what was done first (`board core renamed engine`).
   > The tasks' folders could not follow board engine: the disk is full.
 - `The folder of {task} stayed under {from}: board {to} has one of its name already. Move one of them away, then open the task.`
   as above.
@@ -144,7 +144,7 @@ git holds (tried again with the next change), a lock a crashed git left more tha
 pulled and a clash kept yours are states, in grey (`oyez-sync-states`), not messages.
 
 - `The vault is not synced: its remote did not let this Mac in. Check that git reaches it (git pull in the vault).`
-  card, with `copy output` (what git printed). git's words name a
+  notice, with `copy output` (what git printed). git's words name a
   refusal: permission denied, authentication failed, a 403.
 - `The vault is not synced: its remote is not there. Check its address (git remote -v in the vault).`
   as above. git's words say the repository is not found.
@@ -153,15 +153,15 @@ pulled and a clash kept yours are states, in grey (`oyez-sync-states`), not mess
 - `The vault's changes are not pushed: git would not push them. oyez tries again in a few minutes.`
   as above, for a push refused (a hook, a protected branch).
 - `The vault is not synced: it is on no branch. Switch it back to its branch, and oyez syncs it.`
-  card. Someone checked out a commit in the vault by hand.
+  notice. Someone checked out a commit in the vault by hand.
 - `{file} changed here and on the remote in a way git cannot merge, so the vault is not synced. Merge it by hand (git pull in the vault).`
-  card. A clash oyez cannot settle by keeping yours (a file git
+  notice. A clash oyez cannot settle by keeping yours (a file git
   cannot merge at all); the vault is left as it was.
   > board.yml changed here and on the remote in a way git cannot merge, so the vault is not synced. Merge it by hand (git pull in the vault).
 - `The vault was left in the middle of a merge oyez could not undo. Undo it by hand (git merge --abort, in the vault).`
-  card, with `copy output`.
+  notice, with `copy output`.
 - `The vault is not synced: its remote has {folder}/ in git, which holds each Mac's own settings, so nothing of it is taken. Remove it there (git rm -rf {folder}, then commit and push).`
-  card. A teammate's push carried oyez's state; pulling it would
+  notice. A teammate's push carried oyez's state; pulling it would
   write over the hooks you trusted.
   > The vault is not synced: its remote has .oyez/ in git, which holds each Mac's own settings, so nothing of it is taken. Remove it there (git rm -rf .oyez, then commit and push).
 - `The vault is not synced: it has {folder}/ in git, which holds each Mac's own settings. Remove it (git rm -rf {folder}, then commit, in the vault).`
@@ -171,9 +171,9 @@ pulled and a clash kept yours are states, in grey (`oyez-sync-states`), not mess
   sheet (add vault), after cloning a team's vault.
   > github.com/acme/vault has .oyez/ in git, which holds each Mac's own settings, so it is not cloned. Remove it there (git rm -rf .oyez, then commit and push).
 - `The vault's changes are not committed: git does not know your name. Set it (git config --global user.name, then user.email), and oyez commits them.`
-  card, with `copy output`.
+  notice, with `copy output`.
 - `The vault's changes are not committed. oyez tries again with the next change.`
-  card, with `copy output`: anything else git said (a hook of the vault's, the disk).
+  notice, with `copy output`: anything else git said (a hook of the vault's, the disk).
 
 ### A task's code
 
@@ -222,20 +222,20 @@ What a git oyez ran says when it says nothing itself, or never answers: behind `
 
 ## Hooks and setup
 
-A column's hooks run as a task lands in it; a failure stops the move and says so in a card, with
+A column's hooks run as a task lands in it; a failure stops the move and says so in a notice, with
 `Try again ⌘↵` and `Move anyway`, the agents staying in the status bar, its output in a tab
 beside the agent. A task's copies are set up by `oyez setup` in its first pane. What oyez handles
 says nothing: hooks you trusted that cannot be read are nothing trusted (each asked about, and
 the next trust starts the list fresh), and what a copy lacks that cannot be listed is none.
 
 - `Not moved to {to}:`
-  card, in the task's space: the move a hook stopped, its task taken back.
+  notice, in the task's space: the move a hook stopped, its task taken back.
   > Not moved to done:
 - `In {to}:`
   as above, the task left where it went (moved on since, or nowhere to go back to).
   > In done:
 - `{title} failed`
-  card, after the heading; also what an agent's next turn hears, and a card's
+  notice, after the heading; also what an agent's next turn hears, and a card's
   `hook failed` under the pointer.
   > cargo test failed
 - `{how} in {repo}`
@@ -252,7 +252,7 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
   as above.
   > cargo test could not start: the api folder it runs in is not there
 - `back in {back} · {after}`
-  card, in grey under the failure.
+  notice, in grey under the failure.
   > back in review · nothing else ran
 - `nothing else ran`
   as above.
@@ -275,7 +275,7 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
   as above: it ended without saying it.
   > fish did not say its environment
 - `The hooks {name} ran before oyez quit could not be shown again: move it again to run them.`
-  card, at launch: a run of hooks that failed or was cut short as oyez quit comes back in
+  notice, at launch: a run of hooks that failed or was cut short as oyez quit comes back in
   its pane, its retry with it; this, when it cannot be read.
   > The hooks fix-auth ran before oyez quit could not be shown again: move it again to run them.
 - `it ran nowhere`
@@ -283,7 +283,7 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
 - `its run stopped short: oyez has a bug`
   after `could not start:`: the thread running it ended without a word.
 - `Your default hooks did not run: oyez's hooks.yml cannot be read. Fix it, and they run on the next move.`
-  card, with `copy output` (where in the file); `oyez task move`, then where. The
+  notice, with `copy output` (where in the file); `oyez task move`, then where. The
   board's own hooks ran.
 - `{} cannot be read: {}`
   behind `copy output`, after the message above.
@@ -292,7 +292,7 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
   behind `copy output`, after the message above: where in the file, and what.
   > hooks.yml line 3: `hooks` holds keys like `on_status`
 - `This hook is trusted for this move only: it could not be kept ({why}).`
-  card, after you chose to trust a hook.
+  notice, after you chose to trust a hook.
   > This hook is trusted for this move only: it could not be kept (oyez is not allowed to write there).
 
 ### What an agent hears of a move it made
@@ -378,7 +378,7 @@ moved are brought up to date at launch.
 ### Settings › Agents, and at launch
 
 - `Your agents may not report to oyez: they could not be brought up to date.`
-  card, with `open Settings` and `copy output`, at launch: oyez moved, and the
+  notice, with `open Settings` and `copy output`, at launch: oyez moved, and the
   agents' hooks still name the old one.
 - `This oyez has no command line beside it ({oyez}), so connected agents would report to nothing. Install oyez again, then connect.`
   Settings › Agents, coral, above the agents.
@@ -635,23 +635,23 @@ say `(see oyez help)`.
 ## Vaults
 
 - `The {} folder holds other files, and a vault needs a folder of its own: choose an empty one.`
-  sheet (first run, add vault), or card, after Open folder.
+  sheet (first run, add vault), or a notice, after Open folder.
   > The Documents folder holds other files, and a vault needs a folder of its own: choose an empty one.
 - `The vault is made, but git could not start its history.`
   sheet (first run, add vault), coral, with what git printed.
 - `The vault is there, but oyez's settings could not be saved ({e}): add it again at the next launch.`
-  card, after Open folder.
+  notice, after Open folder.
 - `The {name} vault could not be read: {}. It shows nothing until it can be.`
-  card, at launch.
+  notice, at launch.
   > The work vault could not be read: oyez is not allowed to write there. It shows nothing until it can be.
 - `This vault comes back at the next launch: oyez's settings could not be saved ({e}).`
-  card, after Remove from oyez.
+  notice, after Remove from oyez.
 - `The vault's new name is not kept for the next launch: oyez's settings could not be saved ({e}).`
-  card, after a rename in the switcher.
+  notice, after a rename in the switcher.
 - `The vaults are back in their order: oyez's settings could not be saved ({e}).`
-  card, after a vault was dragged in the switcher.
+  notice, after a vault was dragged in the switcher.
 - `Finder could not show the {name} folder: it is not where it was.`
-  card, after Show in Finder.
+  notice, after Show in Finder.
   > Finder could not show the team-vault folder: it is not where it was.
 - `Finder could not show the {name} folder ({e}).`
 
@@ -666,7 +666,7 @@ for a column) is kept quietly or not at all.
 ### Cards about the vault's files
 
 - `{}: {}`
-  card, with `open`: the first of the vault's files oyez cannot use as written.
+  notice, with `open`: the first of the vault's files oyez cannot use as written.
   > boards/core/board.yml: line 3: `hooks` holds keys like `on_status`; the board uses the default columns
 - `{note} · {}`
   as above, with how many more.
@@ -687,37 +687,37 @@ for a column) is kept quietly or not at all.
   > line 2: `columns` is a list, like `[todo, done]`; the board uses the default columns
 - `` a task's file name is its id: lowercase letters, digits and single hyphens, like `fix-auth.md` ``
 - `{id} was not moved: {why}.`
-  card: a move written back to the task's file, refused; the card goes back.
+  notice: a move written back to the task's file, refused; the card goes back.
   > fix-auth was not moved: oyez is not allowed to write there.
 - `{id} was not renamed: {why}.`
   as above, for a title typed in the title bar.
 - `The boards are back in their order: it could not be saved ({e}).`
-  card, after a board was dragged in the sidebar; the rows go back.
+  notice, after a board was dragged in the sidebar; the rows go back.
   > The boards are back in their order: it could not be saved (oyez is not allowed to write there).
 - `The vault could not be read again ({why}): its boards are as last read.`
-  card.
+  notice.
 - `Changes made to this vault outside oyez show only once oyez opens again: it could not follow them ({e}).`
-  card: macOS would not follow the vault's folder.
+  notice: macOS would not follow the vault's folder.
 - `The {name} vault could not be read: {}. It shows nothing until it can be.`
-  card, at launch.
+  notice, at launch.
 - `oyez's settings could not be read, so they are back to their defaults: the old ones are kept beside them, in {}.`
-  card, at launch.
+  notice, at launch.
   > oyez's settings could not be read, so they are back to their defaults: the old ones are kept beside them, in settings.unreadable.json.
 - `oyez's settings could not be read ({e}), so it runs on its defaults.`
   as above, for settings a newer oyez wrote: never written over.
 - `Settings could not be saved: {why}.`
   Settings, coral.
 - `Panes start without oyez's shell integration: USER, HOME or SHELL is not set.`
-  card, at launch.
+  notice, at launch.
 - `Panes start without oyez's shell integration: its scripts could not be written ({why}).`
-  card, at launch.
+  notice, at launch.
 - `Agents cannot report to oyez this time ({e}): quit oyez and open it again.`
-  card, at launch.
+  notice, at launch.
 
 ### Notes after something you did
 
 At the status bar's right, in grey, a fact, gone after 5 s. One with why it did not all happen is
-a card, the fact then why (`board core not renamed: board web already exists`), until you go
+a notice, the fact then why (`board core not renamed: board web already exists`), until you go
 elsewhere.
 
 - `{task} moved to {to}`
@@ -740,7 +740,7 @@ elsewhere.
 - `not opened`
 - `{task} is gone`
 - `couldn’t move {file} to the Trash · `
-  a card, the reason after it, with `Try again`.
+  a notice, the reason after it, with `Try again`.
 - `permission denied`
 - `its path is not UTF-8`
 - `there is no Trash here`
@@ -769,23 +769,23 @@ What a board's edit refused says after it:
 ### A task's file and other files
 
 - `This task is gone from the vault.`
-  card, in a task's space.
+  notice, in a task's space.
 - `{} could not be read ({why}): it shows as last read.`
-  card, in a task's space.
+  notice, in a task's space.
   > fix-auth.md could not be read (oyez is not allowed to read it): it shows as last read.
 - `{} was not saved: {why}. Your text stays here: save again once that is fixed.`
-  card, in a task's space.
+  notice, in a task's space.
   > fix-auth.md was not saved: the disk is full. Your text stays here: save again once that is fixed.
 - `Your side of {} could not be kept aside ({why}): copy it out before you go on.`
-  card, as the file changed elsewhere while you edited it.
+  notice, as the file changed elsewhere while you edited it.
 - `This space opens fresh: its saved layout could not be read ({e}).`
-  card, in a task's space: a layout a newer oyez saved, or one the vault's git holds,
+  notice, in a task's space: a layout a newer oyez saved, or one the vault's git holds,
   never written over.
   > This space opens fresh: its saved layout could not be read (a newer oyez wrote it: update this one).
 - `This space's layout is not kept for next time: {e}.`
-  card, in a task's space.
+  notice, in a task's space.
 - `macOS did not show its file picker ({e}).`
-  card, after ⌘O.
+  notice, after ⌘O.
 - `Your shell would not start in this pane ({why}). Close it and open another.`
   pane, coral.
 - `{name} could not be read: {why}.`
@@ -873,7 +873,7 @@ On stderr, after `oyez:`; an MCP tool says the same.
 
 ### What is wrong with a `board.yml`, `repos.yml` or a task's front matter
 
-After `line N:` in a card and `oyez check`.
+After `line N:` in a notice and `oyez check`.
 
 - `a board needs at least one column`
 - `a column name is one non-empty line`
@@ -970,13 +970,13 @@ About and its licences open from the oyez menu. Run outside its app (`cargo run`
 licences to show: only a developer sees that.
 
 - `About could not open. Try again from the oyez menu.`
-  card, with `copy output` (what macOS said).
+  notice, with `copy output` (what macOS said).
 - `The licences could not open. Try again from About.`
   as above, from About's `licences`.
 - `This oyez runs outside its app, which holds the licences. Run cargo xtask bundle, then open the app.`
-  card, from About's `licences`, run outside a bundle.
+  notice, from About's `licences`, run outside a bundle.
 - `oyez hit a bug last time.`
-  card, once after a panic, with `Show report` (the report in Finder) and `Report it` (a new
+  notice, once after a panic, with `Show report` (the report in Finder) and `Report it` (a new
   issue on GitHub); either, or `×`, and it is not said again.
 
 ## Updates
@@ -998,21 +998,21 @@ oyez looks for its next release in the background and updates itself, as Homebre
 - `the feed is not text`
   behind the above, never shown.
 - `oyez could not update itself: Homebrew said no.`
-  card, with `download` and `copy output` (what Homebrew printed).
+  notice, with `download` and `copy output` (what Homebrew printed).
 - `oyez could not update itself: Homebrew took more than 10 minutes.`
   as above.
 - `oyez could not update itself: this Mac has no shell to run Homebrew in.`
 - `oyez could not update itself: {name} would not start ({}).`
   > oyez could not update itself: zsh would not start (oyez is not allowed to write there).
 - `oyez updates itself only from Applications: move it there, or download the update by hand.`
-  card, with `download`: run from Downloads or its DMG.
+  notice, with `download`: run from Downloads or its DMG.
 - `oyez could not update itself: macOS does not let you change the {name} folder. Download the update by hand.`
   > oyez could not update itself: macOS does not let you change the Applications folder. Download the update by hand.
 - `oyez could not update itself: it does not run from an app. Download the update by hand.`
 - `oyez could not update itself: it could not tell where it is ({e}).`
 - `oyez could not update itself: this Mac gives no home folder to download it to.`
 - `oyez could not update itself: {}.`
-  card, with `download`, and `copy output` when a tool printed anything: oyez put
+  notice, with `download`, and `copy output` when a tool printed anything: oyez put
   the release in place itself, and one step refused.
   > oyez could not update itself: the new oyez is not signed by its developer.
 
@@ -1043,6 +1043,6 @@ What follows `could not update itself:` there:
 After an update:
 
 - `oyez could not open again ({why}): quit it, then open it yourself.`
-  card, after *restart*.
+  notice, after *restart*.
 - `it does not run from an app`
   after the line above.

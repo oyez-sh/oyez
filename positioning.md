@@ -333,9 +333,9 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
   `quiet 1m`, `testing 16s`. A fact, then its action, after a middle dot:
   `no agents connected · connect`.
 - **Silence when all is well.** "The sync you don't see is the good sync": the status bar says
-  the agents and what runs; what needs you comes up as a card at the window's bottom right, and
+  the agents and what runs; what needs you comes up as a notice at the window's bottom right, and
   goes once fixed; a run of hooks shows in its task's pane, and nowhere else.
-- **A failure says what, then why**, never only in a log, in a card with a coral mark, its words
+- **A failure says what, then why**, never only in a log, in a notice with a coral mark, its words
   in the text's tone and what to do in blue: `Not moved to done: cargo test failed`,
   `back in review · nothing else ran`, `Try again ⌘↵`.
 - **An error only when you have something to do** (§16 "Messages"): what oyez can fix, it
@@ -598,7 +598,7 @@ surface, it is a bug.
 | "status light", "light", for the agent dot                                               | 28 December 2026 (David): "agent dot" is more concise          | the agent dot, then the dot                                                |
 | "no telemetry"                                                                           | 28 December 2026 (David): the update check is counted          | the update check sends the version you run, and nothing else               |
 | the box made into an object as the app icon, a bone slab with a black `O.`               | 30 December 2026 (David): it does not hold up as an icon       | the flag, `OYEZ.` on it; the box stays the brand                           |
-| what needs you as a coral line of the status bar (`● Not moved to done: cargo test failed`, `retry ⌘↵  move anyway`) | 30 December 2026 (David): the bar was a message, and red | a card at the window's bottom right, a coral mark, the words in the text's tone, `Try again ⌘↵ · Move anyway` in blue |
+| what needs you as a coral line of the status bar (`● Not moved to done: cargo test failed`, `retry ⌘↵  move anyway`) | 30 December 2026 (David): the bar was a message, and red | a notice at the window's bottom right, a coral mark, the words in the text's tone, `Try again ⌘↵ · Move anyway` in blue |
 
 ---
 

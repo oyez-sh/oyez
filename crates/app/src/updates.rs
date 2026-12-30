@@ -516,17 +516,17 @@ fn on_disk() -> Option<Version> {
     core::bundle_version(&std::fs::read_to_string(Path::new(&plist)).ok()?)
 }
 
-/// An update that failed, as a card: why, then Download (the release's page, to do it by hand),
+/// An update that failed, as a notice: why, then Download (the release's page, to do it by hand),
 /// and what a tool printed behind Copy output.
-pub fn failed_card(cx: &App) -> Option<crate::cards::Card> {
+pub fn failed_notice(cx: &App) -> Option<crate::notices::Notice> {
     let (said, download) = match cx.try_global::<State>()?.line.clone()? {
         Line::Failed(said) => (said, false),
         Line::NotUpdated(said) => (said, true),
         _ => return None,
     };
-    let card = crate::cards::Card::new("update-failed", oyez_core::words::Trouble::read(&said));
+    let notice = crate::notices::Notice::new("update-failed", oyez_core::words::Trouble::read(&said));
     let act: crate::trouble::Act = std::rc::Rc::new(|_, cx| cx.open_url(core::LATEST));
-    Some(if download { card.action(crate::trouble::Action::new("Download", act)) } else { card })
+    Some(if download { notice.action(crate::trouble::Action::new("Download", act)) } else { notice })
 }
 
 /// The status bar's line of updates in the quiet tone, at its right, when there is one; a release

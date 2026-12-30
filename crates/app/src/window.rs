@@ -12,10 +12,10 @@ use oyez_core::windows::{self, Location};
 
 use crate::agents_model::AgentsModel;
 use crate::board::DraggedTask;
-use crate::cards::Card;
 use crate::chrome::{Chrome, Slot};
 use crate::dot::{DotState, dot};
 use crate::first_run::{FirstRun, VaultReady};
+use crate::notices::Notice;
 use crate::theme::{colour, layout, text};
 use crate::trouble::{Act, Action};
 use crate::workspace::{Note, Workspace};
@@ -229,12 +229,13 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
     };
     // Where a link under ⌘ goes, said in place of the branch.
     crate::pointed::redraws(cx);
-    // What needs you, as cards at the window's bottom right (`oyez-trouble-card`).
-    let cards: Slot = {
+    // What needs you, as notices at the window's bottom right (`oyez-notice`).
+    let notices: Slot = {
         let (workspace, model, committer, notes) = (workspace.clone(), model.clone(), committer.clone(), notes.clone());
         Box::new(move |window, cx| {
-            let cards = needs_you(&workspace, &model, &committer, &notes, cx);
-            crate::cards::stack(cards, workspace.entity_id(), window, cx).unwrap_or_else(|| div().into_any_element())
+            let notices = needs_you(&workspace, &model, &committer, &notes, cx);
+            crate::notices::stack(notices, workspace.entity_id(), window, cx)
+                .unwrap_or_else(|| div().into_any_element())
         })
     };
     let status: Slot = Box::new(move |window, cx| {
@@ -287,7 +288,7 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
         breadcrumb: Some(breadcrumb),
         actions: Some(actions),
         status: Some(status),
-        cards: Some(cards),
+        notices: Some(notices),
         padded: false,
         ..Chrome::default()
     }
@@ -320,7 +321,7 @@ pub fn first_run_window(
     Chrome { main: Some(main), padded: false, bare: true, ..Chrome::default() }
 }
 
-/// What needs you in this window, oldest first, each a card (`oyez-trouble-card`): what the
+/// What needs you in this window, oldest first, each a notice (`oyez-notice`): what the
 /// vault, its git, its files, the space and the task's folder could not do; what the app as a
 /// whole could not (its vaults, its agents, an update, a crash); a move a hook stopped, here or in
 /// another vault; what a note says did not happen.
@@ -330,90 +331,92 @@ fn needs_you(
     committer: &Entity<crate::vault_git::Committer>,
     notes: &[SharedString],
     cx: &App,
-) -> Vec<Card> {
+) -> Vec<Notice> {
     use oyez_core::words::Trouble;
-    let mut cards = Vec::new();
+    let mut notices = Vec::new();
     let said = |words: &SharedString| Trouble::new(words.to_string());
-    cards.extend(notes.iter().enumerate().map(|(at, note)| Card::new(format!("launch-note-{at}"), said(note))));
+    notices.extend(notes.iter().enumerate().map(|(at, note)| Notice::new(format!("launch-note-{at}"), said(note))));
     let vault = model.read(cx);
-    cards.extend(vault.trouble().map(|words| Card::new("vault-trouble", said(&words))));
+    notices.extend(vault.trouble().map(|words| Notice::new("vault-trouble", said(&words))));
     // The vault's files it cannot use as written: the first, and Open, where it is fixed.
     if let Some((words, file)) = vault.problems().zip(vault.problem_file().map(Path::to_path_buf)) {
         let to = workspace.clone();
         let open: Act = Rc::new(move |window, cx| to.update(cx, |w, cx| w.open_vault_path(&file, window, cx)));
-        cards.push(Card::new("vault-problems", said(&words)).action(Action::new("Open", open)));
+        notices.push(Notice::new("vault-problems", said(&words)).action(Action::new("Open", open)));
     }
-    cards.extend(committer.read(cx).trouble().map(|trouble| Card::new("commit-trouble", trouble)));
+    notices.extend(committer.read(cx).trouble().map(|trouble| Notice::new("commit-trouble", trouble)));
     match committer.read(cx).said() {
-        Some(Said::Failed(trouble)) => cards.push(Card::new("sync-trouble", trouble)),
-        Some(conflict @ Said::Conflict { .. }) => cards.push(Card::new("sync-trouble", Trouble::new(conflict.words()))),
+        Some(Said::Failed(trouble)) => notices.push(Notice::new("sync-trouble", trouble)),
+        Some(conflict @ Said::Conflict { .. }) => {
+            notices.push(Notice::new("sync-trouble", Trouble::new(conflict.words())))
+        }
         _ => {}
     }
-    cards.extend(workspace.read(cx).trouble().map(|trouble| Card::new("workspace-trouble", trouble)));
+    notices.extend(workspace.read(cx).trouble().map(|trouble| Notice::new("workspace-trouble", trouble)));
     if let Some((trouble, then)) = crate::vaults::trouble(cx) {
-        let mut card = Card::new("app-trouble", trouble.clone());
+        let mut notice = Notice::new("app-trouble", trouble.clone());
         if let Some(then) = then {
             let action = then.action.boxed_clone();
             let act: Act = Rc::new(move |window, cx| window.dispatch_action(action.boxed_clone(), cx));
-            card = card.action(Action::new(then.label, act));
+            notice = notice.action(Action::new(then.label, act));
         }
-        cards.push(card);
+        notices.push(notice);
     }
-    cards.extend(crate::updates::failed_card(cx));
-    cards.extend(crash_card(cx));
-    cards.extend(stopped_elsewhere_cards(cx));
+    notices.extend(crate::updates::failed_notice(cx));
+    notices.extend(crash_notice(cx));
+    notices.extend(stopped_elsewhere_notices(cx));
     // The space shown: what it could not do, its task's folder, the repos it has no clone of.
     let here = workspace.read(cx).current().clone();
     let space = match &here {
         Location::Space(task) => workspace.read(cx).space(task).cloned(),
         _ => None,
     };
-    cards.extend(
-        space.and_then(|space| space.read(cx).trouble(cx)).map(|words| Card::new("space-trouble", said(&words))),
+    notices.extend(
+        space.and_then(|space| space.read(cx).trouble(cx)).map(|words| Notice::new("space-trouble", said(&words))),
     );
     if let Some((task, folder)) =
         here.task().and_then(|task| Some((task.clone(), workspace.read(cx).folder(task)?.clone())))
     {
-        cards.extend(folder.troubles.iter().enumerate().map(|(at, trouble)| {
+        notices.extend(folder.troubles.iter().enumerate().map(|(at, trouble)| {
             let (workspace, task) = (workspace.clone(), task.clone());
             let again: Act = Rc::new(move |_, cx| workspace.update(cx, |w, cx| w.remake_folder(&task, cx)));
-            Card::new(format!("folder-trouble-{at}"), trouble.clone()).action(Action::new("Try again", again))
+            Notice::new(format!("folder-trouble-{at}"), trouble.clone()).action(Action::new("Try again", again))
         }));
-        cards.extend(missing_cards(workspace, &task, &folder));
+        notices.extend(missing_notices(workspace, &task, &folder));
     }
-    cards.extend(vault.unassigned().map(|words| Card::new("unassigned", said(&words))));
-    cards.extend(workspace.read(cx).note().cloned().and_then(|note| note_card(note, workspace)));
+    notices.extend(vault.unassigned().map(|words| Notice::new("unassigned", said(&words))));
+    notices.extend(workspace.read(cx).note().cloned().and_then(|note| note_notice(note, workspace)));
     if let Location::Space(task) = &here {
-        cards.extend(stopped_card(workspace, task, cx));
+        notices.extend(stopped_notice(workspace, task, cx));
     }
-    cards
+    notices
 }
 
-/// A hook that failed after a move, as its card says it (`oyez-check-failed`): `Not moved to
+/// A hook that failed after a move, as its notice says it (`oyez-check-failed`): `Not moved to
 /// done: cargo test failed`, then `back in review · nothing else ran` in grey; Try again ⌘↵, and
 /// for a task it took back, Move anyway.
-fn stopped_card(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Option<Card> {
+fn stopped_notice(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Option<Notice> {
     let stopped = workspace.read(cx).stopped(task)?;
     let words = format!("{} {}", stopped.heading(), stopped.failed());
     let (retry, to_retry) = (task.clone(), workspace.clone());
     let again: Act = Rc::new(move |window, cx| to_retry.update(cx, |w, cx| w.retry_move(&retry, window, cx)));
     let key = crate::keymap::shown(crate::keymap::Command::RetryMove);
-    let card = Card::new("move-stopped", oyez_core::words::Trouble::new(words))
+    let notice = Notice::new("move-stopped", oyez_core::words::Trouble::new(words))
         .sub(stopped.left())
         .action(Action::new("Try again", again).key(key));
     Some(match stopped.back.is_some() {
         true => {
             let (anyway, to_move) = (task.clone(), workspace.clone());
             let act: Act = Rc::new(move |window, cx| to_move.update(cx, |w, cx| w.move_anyway(&anyway, window, cx)));
-            card.action(Action::new("Move anyway", act))
+            notice.action(Action::new("Move anyway", act))
         }
-        false => card,
+        false => notice,
     })
 }
 
 /// What was just done, at the status bar's right, in grey: done (`export-md deleted`), or
 /// copied (`copied`, then what, in the text's tone, `oyez-pane-names`). One with what did not
-/// happen is a card (`note_card`).
+/// happen is a notice (`note_notice`).
 fn note_element(note: Note) -> Option<gpui::AnyElement> {
     let right = div().ml_auto().flex().items_center().gap(px(layout::STATUS_NOTE_GAP));
     match note {
@@ -444,27 +447,27 @@ fn note_element(note: Note) -> Option<gpui::AnyElement> {
     }
 }
 
-/// A note with what did not happen, as its card: what was done, then why the rest was not
+/// A note with what did not happen, as its notice: what was done, then why the rest was not
 /// (`board core not renamed: board web already exists`); a delete that failed, with Try again
 /// (`oyez-task-delete-failed`).
-fn note_card(note: Note, workspace: &Entity<Workspace>) -> Option<Card> {
+fn note_notice(note: Note, workspace: &Entity<Workspace>) -> Option<Notice> {
     use oyez_core::words::Trouble;
     match note {
         Note::Done { said, failed: Some(why) } => {
-            Some(Card::new("note-failed", Trouble::new(crate::cards::fact_then_why(&said, &why))))
+            Some(Notice::new("note-failed", Trouble::new(crate::notices::fact_then_why(&said, &why))))
         }
         Note::DeleteFailed { file, why, .. } => {
             let workspace = workspace.clone();
             let again: Act = Rc::new(move |window, cx| workspace.update(cx, |w, cx| w.retry_delete(window, cx)));
             let words = format!("{}{why}", oyez_core::say!("couldn\u{2019}t move {file} to the Trash \u{b7} "));
-            Some(Card::new("delete-failed", Trouble::new(words)).action(Action::new("Try again", again)))
+            Some(Notice::new("delete-failed", Trouble::new(words)).action(Action::new("Try again", again)))
         }
         Note::Done { failed: None, .. } | Note::Copied { .. } => None,
     }
 }
 
 /// What the status bar says of the vault's sync, at its right (`oyez-sync-states`), in grey; the
-/// tasks a pull assigned to you, a link to the first. A conflict or a failure is a card.
+/// tasks a pull assigned to you, a link to the first. A conflict or a failure is a notice.
 fn sync_element(said: Said, workspace: &Entity<Workspace>) -> Option<gpui::AnyElement> {
     if matches!(said, Said::Conflict { .. } | Said::Failed(_)) {
         return None;
@@ -586,13 +589,13 @@ pub fn agents_said(agents: &Entity<AgentsModel>, cx: &App) -> (Option<String>, O
 
 /// `oyez hit a bug last time`, with Show report and Report it, once after a panic
 /// (`crate::crashes`); closed, it is not said again either.
-fn crash_card(cx: &App) -> Option<Card> {
+fn crash_notice(cx: &App) -> Option<Notice> {
     crate::crashes::notice(cx)?;
     let show: Act = Rc::new(|_, cx| crate::crashes::dismiss(cx));
     let report: Act = Rc::new(|_, cx| crate::crashes::report_it(cx));
     let words = oyez_core::words::Trouble::new(oyez_core::say!("oyez hit a bug last time."));
-    let card = Card::new("crash-notice", words).action(Action::new("Show report", show));
-    Some(card.action(Action::new("Report it", report)).closing(Rc::new(|_, cx| crate::crashes::forget(cx))))
+    let notice = Notice::new("crash-notice", words).action(Action::new("Show report", show));
+    Some(notice.action(Action::new("Report it", report)).closing(Rc::new(|_, cx| crate::crashes::forget(cx))))
 }
 
 /// Moves a hook stopped in the vaults not shown: each vault's name, the task, and what failed.
@@ -617,9 +620,9 @@ fn stopped_elsewhere(cx: &App) -> Vec<(String, std::path::PathBuf, oyez_core::ta
     said
 }
 
-/// In the vault shown, each move a hook stopped in another vault, as a card: its vault and task,
+/// In the vault shown, each move a hook stopped in another vault, as a notice: its vault and task,
 /// what failed; Open goes there (no failure is said only where you are not looking).
-fn stopped_elsewhere_cards(cx: &App) -> Vec<Card> {
+fn stopped_elsewhere_notices(cx: &App) -> Vec<Notice> {
     stopped_elsewhere(cx)
         .into_iter()
         .map(|(name, root, task, failed)| {
@@ -635,7 +638,7 @@ fn stopped_elsewhere_cards(cx: &App) -> Vec<Card> {
                     workspace.update(cx, |workspace, cx| workspace.open_task(&task, window, cx));
                 }
             });
-            Card::new(selector, words).action(Action::new("Open", open))
+            Notice::new(selector, words).action(Action::new("Open", open))
         })
         .collect()
 }
@@ -708,11 +711,11 @@ fn no_agents(first: bool) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// A task's repos not on this Mac but being cloned, each as a card with what to do: Link a
+/// A task's repos not on this Mac and not being cloned, each as a notice with what to do: Link a
 /// folder, Clone (decisions.md §5).
-fn missing_cards(workspace: &Entity<Workspace>, task: &TaskId, folder: &Folder) -> Vec<Card> {
-    let cards = folder.missing.iter().filter(|repo| !folder.cloning.contains(*repo));
-    cards
+fn missing_notices(workspace: &Entity<Workspace>, task: &TaskId, folder: &Folder) -> Vec<Notice> {
+    let notices = folder.missing.iter().filter(|repo| !folder.cloning.contains(*repo));
+    notices
         .map(|repo| {
             let action = |label: &'static str, cloning: bool| {
                 let (workspace, task, repo) = (workspace.clone(), task.clone(), repo.clone());
@@ -725,7 +728,7 @@ fn missing_cards(workspace: &Entity<Workspace>, task: &TaskId, folder: &Folder) 
                 Action::new(label, act)
             };
             let words = oyez_core::say!("{} is not on this Mac", oyez_core::words::repo(repo));
-            Card::new(format!("missing-{repo}"), oyez_core::words::Trouble::new(words))
+            Notice::new(format!("missing-{repo}"), oyez_core::words::Trouble::new(words))
                 .action(action("Link a folder", false))
                 .action(action("Clone", true))
         })
@@ -962,13 +965,13 @@ mod tests {
         cx.debug_bounds(selector)
     }
 
-    /// Whether `selector` is a card at the window's bottom right, over what is there and above the
-    /// status bar (`oyez-trouble-card`), not in the bar.
-    fn in_a_card(cx: &mut VisualTestContext, selector: &'static str) -> bool {
-        let (Some(card), Some(bar)) = (bounds(cx, selector), bounds(cx, "status-bar")) else { return false };
+    /// Whether `selector` is a notice at the window's bottom right, over what is there and above the
+    /// status bar (`oyez-notice`), not in the bar.
+    fn in_a_notice(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+        let (Some(notice), Some(bar)) = (bounds(cx, selector), bounds(cx, "status-bar")) else { return false };
         let width = cx.update(|window, _| window.bounds().size.width);
-        let edge = px(crate::theme::layout::CARD_EDGE);
-        card.bottom() <= bar.top() - edge + px(0.5) && (card.right() - (width - edge)).abs() < px(0.5)
+        let edge = px(crate::theme::layout::NOTICE_EDGE);
+        notice.bottom() <= bar.top() - edge + px(0.5) && (notice.right() - (width - edge)).abs() < px(0.5)
     }
 
     /// The agents of the vault the window opened.
@@ -1022,7 +1025,7 @@ mod tests {
             bounds(cx, "delete-failed-try-again").is_some()
         });
         assert!(failed, "a refusal is said, with try again");
-        assert!(in_a_card(cx, "delete-failed") && bounds(cx, "row-one").is_some(), "in a card; the row stays");
+        assert!(in_a_notice(cx, "delete-failed") && bounds(cx, "row-one").is_some(), "in a notice; the row stays");
         refuse.store(false, Ordering::SeqCst);
         let retry = bounds(cx, "delete-failed-try-again").unwrap().center();
         cx.simulate_click(retry, gpui::Modifiers::default());
@@ -1195,7 +1198,7 @@ mod tests {
             (stopped.heading(), stopped.left())
         });
         assert_eq!(said, ("Not moved to done:".to_string(), "back in doing \u{b7} nothing else ran".to_string()));
-        assert!(in_a_card(cx, "move-stopped"), "in a card");
+        assert!(in_a_notice(cx, "move-stopped"), "in a notice");
         let (again, anyway) = (bounds(cx, "move-stopped-try-again"), bounds(cx, "move-stopped-move-anyway"));
         assert!(again.is_some() && anyway.is_some(), "try again, move anyway");
     }
@@ -2439,7 +2442,7 @@ mod tests {
         assert!(until(cx, &|cx| bounds(cx, "stopped-elsewhere-x").is_some()), "said in the vault shown");
         let said = cx.update(|_, cx| crate::window::stopped_elsewhere_words(cx));
         assert_eq!(said, [("work".to_string(), x.clone(), "tests failed: exit 3".to_string())]);
-        assert!(in_a_card(cx, "stopped-elsewhere-x"));
+        assert!(in_a_notice(cx, "stopped-elsewhere-x"));
         let at = bounds(cx, "stopped-elsewhere-x-open").expect("Open, to go there").center();
         cx.simulate_click(at, Modifiers::default());
         let behind = |cx: &mut VisualTestContext| {
@@ -2466,7 +2469,7 @@ mod tests {
                 done(cx)
             })
         };
-        assert!(until(cx, &|cx| in_a_card(cx, "crash-notice")), "said in a card");
+        assert!(until(cx, &|cx| in_a_notice(cx, "crash-notice")), "said in a notice");
         let at = bounds(cx, "crash-notice-show-report").unwrap().center();
         cx.simulate_click(at, Modifiers::default());
         redraw(cx);
@@ -2541,7 +2544,7 @@ mod tests {
         assert!(said.left() > window / 2., "at the status bar's right, with the sync");
         cx.update(|_, cx| say(Line::Failed("oyez\u{2019}s update feed did not verify, ignored".into()), cx));
         redraw(cx);
-        assert!(in_a_card(cx, "update-failed"), "a refused feed is said, in a card");
+        assert!(in_a_notice(cx, "update-failed"), "a refused feed is said, in a notice");
         assert!(bounds(cx, "update-oyez").is_none(), "nothing to update to");
     }
 
@@ -2573,7 +2576,7 @@ mod tests {
         redraw(cx);
         let failed = bounds(cx, "update-failed-words").expect("why");
         let download = bounds(cx, "update-failed-download").expect("the release's page, to do it by hand");
-        assert!(in_a_card(cx, "update-failed"), "in a card");
+        assert!(in_a_notice(cx, "update-failed"), "in a notice");
         assert!(failed.bottom() <= download.top(), "why, then download under it");
     }
 
@@ -2585,7 +2588,7 @@ mod tests {
         let cx = open(cx, &vault);
         let release = Release {
             version: Version::parse("9.0.0").unwrap(),
-            headline: "Agents keep working when the app quits, a clearer Agents settings page, and every board opens where you left it, its card selected".into(),
+            headline: "Agents keep working when the app quits, a clearer Agents settings page, and every board opens where you left it, its notice selected".into(),
             notes: "https://oyez.sh/docs/releases/9.0.0".into(),
             earlier: vec![Earlier {
                 version: Version::parse("8.0.0").unwrap(),
@@ -2602,12 +2605,12 @@ mod tests {
             redraw(cx);
         };
         to(cx, said.center());
-        let card = bounds(cx, "update-card").expect("shown under the pointer");
-        assert!(card.bottom() <= said.top(), "above the status bar");
+        let notice = bounds(cx, "update-card").expect("shown under the pointer");
+        assert!(notice.bottom() <= said.top(), "above the status bar");
         let (latest, before) = (bounds(cx, "update-brings-9.0.0").unwrap(), bounds(cx, "update-brings-8.0.0").unwrap());
         assert!(latest.bottom() <= before.top(), "newest first");
         assert!(latest.size.height > before.size.height, "a long title wraps");
-        assert!(latest.right() <= card.right(), "within the card");
+        assert!(latest.right() <= notice.right(), "within the notice");
         to(cx, gpui::point(said.center().x, said.top() - px(3.)));
         assert!(bounds(cx, "update-card").is_some(), "crossing to it");
         to(cx, before.center());
@@ -3242,7 +3245,7 @@ mod tests {
             redraw(cx);
             bounds(cx, "missing-github.com/org/nowhere-at-all").is_some()
         });
-        assert!(in_a_card(cx, "missing-github.com/org/nowhere-at-all"), "said in a card");
+        assert!(in_a_notice(cx, "missing-github.com/org/nowhere-at-all"), "said in a notice");
         assert!(bounds(cx, "missing-github.com/org/nowhere-at-all-link-a-folder").is_some(), "link a folder");
         assert!(bounds(cx, "missing-github.com/org/nowhere-at-all-clone").is_some(), "clone");
     }
@@ -3254,7 +3257,7 @@ mod tests {
             ("boards/alpha/one.md", "---\nstatus: todo\n---\n# One\n"),
         ]);
         let cx = open(cx, &vault);
-        assert!(in_a_card(cx, "vault-problems"), "said in a card");
+        assert!(in_a_notice(cx, "vault-problems"), "said in a notice");
         let open_it = bounds(cx, "vault-problems-open").expect("open, beside it");
         cx.simulate_click(open_it.center(), Modifiers::default());
         redraw(cx);
@@ -3272,7 +3275,7 @@ mod tests {
             redraw(cx);
             bounds(cx, "folder-trouble-0").is_some()
         });
-        assert!(in_a_card(cx, "folder-trouble-0"), "said in a card");
+        assert!(in_a_notice(cx, "folder-trouble-0"), "said in a notice");
         let again = bounds(cx, "folder-trouble-0-try-again").expect("what to do, under it");
         assert!(bounds(cx, "folder-trouble-0-copy-output").is_none(), "no tool printed anything");
         cx.simulate_click(again.center(), Modifiers::default());

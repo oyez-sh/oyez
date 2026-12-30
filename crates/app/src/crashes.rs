@@ -69,7 +69,7 @@ pub fn forget(cx: &mut App) {
     said(cx);
 }
 
-/// The report said, gone from its card and not said at the next launch.
+/// The report said, gone from its notice and not said at the next launch.
 fn said(cx: &mut App) -> Option<PathBuf> {
     let report = notice(cx)?;
     cx.set_global(Notice(None));
