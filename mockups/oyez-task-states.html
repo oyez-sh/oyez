@@ -28,6 +28,10 @@ a{color:var(--you)}a:hover{color:var(--you-hover)}
 .f{color:var(--failed)}.cf .q{color:var(--text-secondary)}
 .case{font-size:12px;color:var(--text-secondary);padding-top:12px}
 .case span{color:var(--text)}
+.card{position:relative}
+.hov{background:var(--selected);margin:0 -12px;padding-left:12px;padding-right:12px;border-radius:4px;border-bottom-color:transparent}
+.tip{position:absolute;z-index:1;top:100%;margin-top:-6px;white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-size:12px;color:var(--text)}
+.tip .q{color:var(--text-secondary)}
 @media (prefers-reduced-motion:reduce){.thinking,.automating{animation:none}}
 </style>
 </head>
@@ -90,10 +94,10 @@ a{color:var(--you)}a:hover{color:var(--you-hover)}
 <span class="cm" style="grid-column: 2">pane-layout · <span class="w">push</span> 3s</span>
 </article>
 </div>
-<div class="draft" data-draft="the compact card, a failure on its own line" style="display: flex; flex-direction: column; gap: 24px; padding-top: 16px; border-top: 1px solid var(--hairline)">
+<div class="draft" data-draft="the compact card: the meta line says only what the dot can’t" style="display: flex; flex-direction: column; gap: 24px; padding-top: 16px; border-top: 1px solid var(--hairline)">
 <div style="display: flex; align-items: baseline; gap: 24px">
 <div style="font-weight: 500">A card at its narrowest</div>
-<div style="font-size: 12px; color: var(--text-secondary)">a failure on its own line, its × under the dot; the meta line cut from its id, never a stray ·</div>
+<div style="font-size: 12px; color: var(--text-secondary)">one meta line: its id, then the one thing the dot can’t say</div>
 </div>
 <div style="display: grid; grid-template-columns: 200px 220px 220px 300px; column-gap: 48px; row-gap: 16px; align-items: start">
 <div></div>
@@ -104,34 +108,38 @@ a{color:var(--you)}a:hover{color:var(--you-hover)}
 <div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm now"><span class="q">app-follows-repo · 2h ago</span></span></article></div>
 <div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 2h ago</span></article></div>
 <div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 2h ago</span></article></div>
-<div class="case"><span>calm, a long id</span><br>the id is cut first, what is newest kept</div>
+<div class="case"><span>a long id</span><br>cut first; what is newest kept whole</div>
 <div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="cm now"><span class="q">card-fits-hook-failures · +184 −22 · 13m ago</span></span></article></div>
 <div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="cm">card-f… · +184 −22 · 13m ago</span></article></div>
 <div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="cm">card-fits-hook-fa… · +184 −22 · 13m ago</span></article></div>
-<div class="case"><span>a failure alone</span><br>its own line, the meta line as it was</div>
+<div class="case"><span>an agent thinking</span><br>the dot says thinking; the line, for how long</div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm now"><span class="q">app-follows-repo</span><span class="k"> · <span class="w">thinking</span> 42s</span></span></article></div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 42s</span></article></div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 42s</span></article></div>
+<div class="case"><span>waiting on you</span><br>the dot says it; the line, since when</div>
+<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm now"><span class="q">release-notes</span><span class="k"> · <span class="w">needs you</span> 3m</span></span></article></div>
+<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · 3m</span></article></div>
+<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · 3m</span></article></div>
+<div class="case"><span>what the dot can’t say</span><br>a test run, a hook running: kept</div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="cm now"><span class="q">pane-layout</span><span class="k"> · <span class="w">testing</span> 16s</span></span></article></div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="cm">pane-layout · <span class="w">testing</span> 16s</span></article></div>
+<div><article class="card"><span class="dot automating"></span><span class="ct" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="cm">pane-layout · <span class="w">push</span> 3s</span></article></div>
+<div class="case"><span>a hook failed</span><br>its name where it ran, in coral</div>
 <div><article class="card"><span class="dot failed"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm now"><span class="q">app-follows-repo</span><span class="k"> · <span class="f">× bring main in failed</span></span></span></article></div>
-<div><article class="card"><span class="dot failed"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 2h ago</span><span class="fx">×</span><span class="cf">bring main in failed</span></article></div>
-<div><article class="card"><span class="dot failed"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 2h ago</span><span class="fx">×</span><span class="cf">bring main in failed</span></article></div>
-<div class="case"><span>a failure, an agent at it</span><br>the screenshot: the dot is the agent's</div>
+<div><article class="card"><span class="dot failed"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follo… · <span class="f">× bring main in</span></span></article></div>
+<div><article class="card"><span class="dot failed"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · <span class="f">× bring main in</span></span></article></div>
+<div class="case"><span>an agent fixing it</span><br>the screenshot: the dot is the agent’s, the line the failure’s</div>
 <div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm now"><span class="q">app-follows-repo</span><span class="k"> · <span class="w">running</span> 42s</span><span class="k"> · <span class="f">× bring main in failed</span></span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-r… · <span class="w">running</span> 42s</span><span class="fx">×</span><span class="cf">bring main in failed</span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · <span class="w">running</span> 42s</span><span class="fx">×</span><span class="cf">bring main in failed</span></article></div>
-<div class="case"><span>a long hook name</span><br>an agent waiting on you</div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm now"><span class="q">release-notes</span><span class="k"> · <span class="w">needs you</span> 3m</span><span class="k"> · <span class="f">× what users get failed</span></span></span></article></div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · <span class="w">needs you</span> 3m</span><span class="fx">×</span><span class="cf">what users get failed</span></article></div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · <span class="w">needs you</span> 3m</span><span class="fx">×</span><span class="cf">what users get failed</span></article></div>
-<div class="case"><span>in one of several repos</span><br>the repo after it, in the quiet tone</div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follo… · <span class="f">× bring main in</span></span></article></div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · <span class="f">× bring main in</span></span></article></div>
+<div class="case"><span>under the pointer</span><br>the whole of it: which repo, when</div>
 <div><article class="card"><span class="dot failed"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm now"><span class="q">site-follows-app</span><span class="k"> · <span class="f">× bring main in failed</span></span></span></article></div>
-<div><article class="card"><span class="dot failed"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm">site-follows-app · 1h ago</span><span class="fx">×</span><span class="cf">bring main in failed<span class="q"> · oyez</span></span></article></div>
-<div><article class="card"><span class="dot failed"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm">site-follows-app · 1h ago</span><span class="fx">×</span><span class="cf">bring main in failed<span class="q"> · oyez</span></span></article></div>
-<div class="case"><span>all at once, narrowest</span><br><code>failed</code> goes first: the × says it</div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm now"><span class="q">card-fits-hook-failures</span><span class="k"> · <span class="w">testing</span> 4m</span><span class="k"> · <span class="f">× what users get failed</span></span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm">card-fits-hoo… · <span class="w">testing</span> 4m</span><span class="fx">×</span><span class="cf">what users get<span class="q"> · oyez-site</span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm">card-fits-hook-failures · <span class="w">testing</span> 4m</span><span class="fx">×</span><span class="cf">what users get failed<span class="q"> · oyez-site</span></span></article></div>
-<div class="case"><span>the other way</span><br>the failure in the meta line’s place: what the agent is doing, and the id, are gone</div>
-<div></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm"><span class="f">× bring main in failed</span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm"><span class="f">× bring main in failed</span></span></article></div>
+<div><article class="card hov"><span class="dot failed"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm">site-foll… · <span class="f">× bring main in</span></span><span class="tip" style="left: 28px">bring main in failed <span class="q">in oyez · 4m ago</span></span></article></div>
+<div><article class="card hov"><span class="dot failed"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm">site-follows-app · <span class="f">× bring main in</span></span><span class="tip" style="left: 28px">bring main in failed <span class="q">in oyez · 4m ago</span></span></article></div>
+<div class="case"><span>all at once, narrowest</span><br>a long id, a long hook, an agent waiting</div>
+<div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm now"><span class="q">card-fits-hook-failures</span><span class="k"> · <span class="w">needs you</span> 4m</span><span class="k"> · <span class="f">× what users get failed</span></span></span></article></div>
+<div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm">card-fit… · <span class="f">× what users get</span></span></article></div>
+<div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm">card-fits-hook-fail… · <span class="f">× what users get</span></span></article></div>
 </div>
 </div>
 </div>
