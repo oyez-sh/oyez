@@ -1,6 +1,6 @@
 # oyez app icon: the flag
 
-A crier's flag on its pole, folded once, `OYEZ.` on it (decisions.md §2): a night flag on a bone
+A flag on its pole, folded once, `OYEZ.` on it (decisions.md §2): a night flag on a bone
 body in the light appearance, a bone flag on night in the dark. The box stays the brand; its
 master and rules are in [`brand/oyez/`](../../../brand/oyez/README.md). This folder is what the
 app ships.

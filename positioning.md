@@ -452,7 +452,7 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
   bone the light version. Its padding is fixed: half the letter height at the sides, a third above
   and below. The wordmark without the box only on images and in motion.
 - **`O.`** for small spaces, open or boxed: the avatar.
-- **App icon:** a crier's flag on its pole, folded once, `OYEZ.` on it: night on a bone body, bone
+- **App icon:** a flag on its pole, folded once, `OYEZ.` on it: night on a bone body, bone
   on night in the dark appearance; at the smallest sizes, the flag alone, which is the site's
   favicon too. On the site's hero it sits in a Dock, so you see it as you will have it. It never
   changes with what the agents do, and is never lime; the Dock badge counts what waits on you.
