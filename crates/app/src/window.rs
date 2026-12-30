@@ -2889,6 +2889,13 @@ mod tests {
         click(cx, "help");
         let menu = bounds(cx, "help-menu").expect("a click opens it");
         assert!(menu.bottom() <= help.top(), "above it");
+        let sidebar = bounds(cx, "sidebar").unwrap();
+        let inset = gpui::px(layout::HELP_MENU_INSET);
+        assert_eq!((menu.left() - sidebar.left(), sidebar.right() - menu.right()), (inset, inset), "inset in it");
+        cx.simulate_keystrokes("escape");
+        redraw(cx);
+        assert!(bounds(cx, "help-menu").is_none(), "escape closes it");
+        click(cx, "help");
         click(cx, "help");
         assert!(bounds(cx, "help-menu").is_none(), "a click on it again closes it");
         click(cx, "help");
@@ -2897,7 +2904,7 @@ mod tests {
         assert!(bounds(cx, "help-menu").is_none(), "a click anywhere else closes it");
         click(cx, "help");
         click(cx, "help-menu-docs");
-        assert_eq!(cx.opened_url().as_deref(), Some(crate::feedback::DOCS), "the docs, in the browser");
+        assert_eq!(cx.opened_url().as_deref(), Some(crate::chrome::DOCS), "the docs, in the browser");
         assert!(bounds(cx, "help-menu").is_none(), "a choice closes it");
         click(cx, "help");
         click(cx, "help-menu-feedback");

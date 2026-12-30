@@ -56,6 +56,9 @@ pub struct NewMenu {
 
 actions!(chrome, [ToggleSidebar]);
 
+/// The docs, on the site: the ? menu's Read the docs.
+pub const DOCS: &str = "https://oyez.sh/docs";
+
 impl Default for Chrome {
     /// Empty slots around a padded main area, the sidebar shown.
     fn default() -> Chrome {
@@ -93,6 +96,14 @@ impl Render for Chrome {
             // what it reaches.
             .capture_any_mouse_down(|_, _, cx| crate::hints::dismiss(cx))
             .capture_key_down(|_, _, cx| crate::hints::dismiss(cx))
+            // Escape closes the ? menu, and is not also what the focus hears (a terminal behind it).
+            .capture_key_down(cx.listener(|chrome, event: &gpui::KeyDownEvent, _, cx| {
+                if chrome.help_menu.open && event.keystroke.key == "escape" {
+                    chrome.help_menu = HelpMenu::default();
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             // The window's text selection (a preview's text, selected and copied): first, as it
             // asks to be.
             .child(gpui_base::TextSelectionLayer)
@@ -252,7 +263,7 @@ impl Chrome {
                 .child(item("help-menu-feedback", "Send feedback", |window, cx| {
                     window.dispatch_action(Box::new(crate::feedback::SendFeedback), cx)
                 }))
-                .child(item("help-menu-docs", "Read the docs", |_, cx| cx.open_url(crate::feedback::DOCS)));
+                .child(item("help-menu-docs", "Read the docs", |_, cx| cx.open_url(DOCS)));
             gpui::deferred(panel).with_priority(2)
         });
         div().relative().child(button).children(menu).into_any_element()

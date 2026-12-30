@@ -235,7 +235,7 @@ pub mod layout {
     pub const NEW_MENU_WIDTH: f32 = 200.0;
     pub const NEW_MENU_BELOW: f32 = 6.0;
     pub const NEW_MENU_LEFT: f32 = -S4;
-    /// The sidebar's ? menu (`oyez-send-feedback`): inset in the sidebar as its boards are, and
+    /// The sidebar's ? menu (`oyez-send-feedback`): 12 px in from either edge of the sidebar, and
     /// the space up to it from the footer.
     pub const HELP_MENU_INSET: f32 = 12.0;
     pub const HELP_MENU_WIDTH: f32 = SIDEBAR_WIDTH - 2.0 * HELP_MENU_INSET;
