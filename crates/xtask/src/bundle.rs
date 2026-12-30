@@ -76,12 +76,12 @@ pub fn identities(found: &str) -> Vec<Identity> {
 pub const LOCAL_IDENTITY: &str = "oyez Dev";
 
 /// What a development bundle is signed with, from what `security find-identity -v -p codesigning`
-/// says: `oyez Dev`, else an Apple Development identity, else the Developer ID; the first of a kind.
+/// says: `oyez Dev`, else an Apple Development identity, the first of a kind. Never the Developer
+/// ID: its key signs as you for every Mac, so only `xtask release` asks the keychain for it.
 pub fn local_identity(found: &str) -> Option<Identity> {
     let rank = |name: &str| match name {
         LOCAL_IDENTITY => Some(0),
         _ if name.starts_with("Apple Development: ") => Some(1),
-        _ if name.starts_with("Developer ID Application: ") => Some(2),
         _ => None,
     };
     // `min_by_key` keeps the first of equals: the first of a kind.
@@ -278,13 +278,14 @@ mod tests {
 "#;
 
     #[test]
-    fn a_bundle_is_signed_with_oyez_dev_then_apple_development_then_the_developer_id() {
+    fn a_bundle_is_signed_with_oyez_dev_then_apple_development_never_the_developer_id() {
         assert_eq!(local_identity(FOUND).unwrap().name, "oyez Dev");
         let without_dev: String =
             FOUND.lines().filter(|line| !line.contains("oyez Dev")).map(|l| format!("{l}\n")).collect();
         assert_eq!(local_identity(&without_dev).unwrap().sha1, "2222222222222222222222222222222222222222");
+        // The release's key, which signs as you for every Mac: only `xtask release` asks for it.
         let developer_id_only: String = FOUND.lines().take(1).map(|l| format!("{l}\n")).collect();
-        assert_eq!(local_identity(&developer_id_only).unwrap().sha1, "1111111111111111111111111111111111111111");
+        assert_eq!(local_identity(&developer_id_only), None);
     }
 
     #[test]

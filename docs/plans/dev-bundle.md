@@ -64,20 +64,23 @@ answer.
 
 `xtask bundle` and `xtask install` sign with the first of these the login keychain holds
 (`security find-identity -v -p codesigning`), each the first of its kind: **`oyez Dev`**, else an
-**Apple Development** identity, else the **Developer ID Application** identity the release signs
-with (`bundle::local_identity`). No timestamp and no hardened runtime: the bundle is this Mac's
-(the release's signing is `signing-and-release.md`'s). With none, the bundle is signed ad hoc and
-says that macOS will ask again after each build; so does one whose key would not sign, with
-`codesign`'s reason (`bundle::signed_for_this_mac`), so `xtask install` never fails for it.
+**Apple Development** identity (`bundle::local_identity`). No timestamp and no hardened runtime:
+the bundle is this Mac's. With none, the bundle is signed ad hoc and says that macOS will ask
+again after each build; so does one whose key would not sign, with `codesign`'s reason
+(`bundle::signed_for_this_mac`), so `xtask install` never fails for it.
 
-The first bundle signed with an identity asks whether `codesign` may use its key, once for
-`oyez` and once for the app: **Always Allow**. Allow alone asks again at every build
-(checked 30 December 2026: each `codesign` waited on the dialog, 14 to 33 s).
+**Never the Developer ID** (David, 30 December 2026). It was third in this list for a day: its
+key signs as you for every Mac, so the keychain asks before `codesign` uses it, and the board's
+done hook runs `xtask install` each time a task lands, so it asked at every task. "Always Allow"
+would stop that by letting anything on this Mac, an agent's command included, sign as you
+without a word. Only `xtask release` asks for it (`signing-and-release.md`).
 
-Once the signature changes, macOS asks once more (its old answers were for the old one); after
-that, answers stick.
+The first bundle signed with `oyez Dev` asks whether `codesign` may use its key, once for `oyez`
+and once for the app: **Always Allow** is low-stakes there, as it is not for the Developer ID:
+no other Mac trusts that certificate, so what it signs passes for no one's work but this Mac's.
 
-To make `oyez Dev`, once, when you have neither Apple identity:
+To make `oyez Dev`, once, if you want answers to stick across builds (optional; without it,
+bundles are ad hoc):
 
 1. Keychain Access › Certificate Assistant › Create a Certificate…
 2. Name `oyez Dev`, Identity Type **Self Signed Root**, Certificate Type **Code Signing**. Create.
