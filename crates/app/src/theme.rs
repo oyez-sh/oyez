@@ -532,6 +532,22 @@ pub mod layout {
     /// `is out · update`, its right edge this far past the line's, and drawn without a shadow; the
     /// line's padding under the hover grey; between a release's version, title and arrow; the
     /// padding of `new since your` (top, sides, bottom).
+    /// What needs you, as a card (`oyez-trouble-card`): drawn as a menu is, this wide (or the
+    /// window less its edges); its padding (top, right, bottom, left); its coral mark, how far it
+    /// sits down to meet the first line, and the gap after it; between its words, its grey line
+    /// and its actions; between actions; its close and the cross in it; from the window's right
+    /// edge and the status bar; between cards.
+    pub const CARD_WIDTH: f32 = 360.0;
+    pub const CARD_PAD: (f32, f32, f32, f32) = (12.0, 12.0, 12.0, S16);
+    pub const CARD_MARK: f32 = 14.0;
+    pub const CARD_MARK_DOWN: f32 = 2.0;
+    pub const CARD_MARK_GAP: f32 = 12.0;
+    pub const CARD_LINE_GAP: f32 = S4;
+    pub const CARD_ACTION_GAP: f32 = S16;
+    pub const CARD_CLOSE: f32 = S16;
+    pub const CARD_CLOSE_ICON: f32 = 10.0;
+    pub const CARD_EDGE: f32 = S16;
+    pub const CARD_STACK_GAP: f32 = S8;
     pub const UPDATE_CARD_WIDTH: f32 = 640.0;
     pub const UPDATE_CARD_RIGHT: f32 = S4;
     pub const UPDATE_LINE_PAD: f32 = S4;

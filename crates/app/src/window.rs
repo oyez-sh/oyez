@@ -12,15 +12,18 @@ use oyez_core::windows::{self, Location};
 
 use crate::agents_model::AgentsModel;
 use crate::board::DraggedTask;
+use crate::cards::Card;
 use crate::chrome::{Chrome, Slot};
 use crate::dot::{DotState, dot};
 use crate::first_run::{FirstRun, VaultReady};
 use crate::theme::{colour, layout, text};
+use crate::trouble::{Act, Action};
 use crate::workspace::{Note, Workspace};
 use oyez_core::agents::Lit;
 use oyez_core::sync::{self, Said};
 use oyez_core::task_folder::Folder;
 use oyez_core::{code_state, first_task};
+use std::rc::Rc;
 
 /// A window on the vault at `root`, where it last was (a board or a space) or on the first board;
 /// `note` (why something is off at launch, like the shell integration) joins the status bar. The
@@ -226,70 +229,24 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
     };
     // Where a link under ⌘ goes, said in place of the branch.
     crate::pointed::redraws(cx);
+    // What needs you, as cards at the window's bottom right (`oyez-trouble-card`).
+    let cards: Slot = {
+        let (workspace, model, committer, notes) = (workspace.clone(), model.clone(), committer.clone(), notes.clone());
+        Box::new(move |window, cx| {
+            let cards = needs_you(&workspace, &model, &committer, &notes, cx);
+            crate::cards::stack(cards, workspace.entity_id(), window, cx).unwrap_or_else(|| div().into_any_element())
+        })
+    };
     let status: Slot = Box::new(move |window, cx| {
-        let workspace_id = workspace.entity_id();
-        let space = match workspace.read(cx).current() {
-            Location::Space(task) => workspace.read(cx).space(task).cloned(),
-            Location::Board(_) | Location::BoardFile(_) | Location::Done(_) | Location::ReposFile(_) => None,
-        };
-        let vault = model.read(cx);
         let here = workspace.read(cx).current().task().cloned();
-        let folder = here.and_then(|task| workspace.read(cx).folder(&task).cloned().map(|folder| (task, folder)));
-        // What stands in the way of the task's folder: each with `try again`, which makes it again.
-        let committed = committer.read(cx).trouble().map(|trouble| {
-            crate::trouble::element(&trouble, "commit-trouble".into(), workspace_id, Vec::new(), window, cx)
+        let folder = here.and_then(|task| workspace.read(cx).folder(&task).cloned());
+        // A clone under way, at the left after the agents.
+        let cloning = folder.iter().flat_map(|folder| folder.cloning.iter()).map(|repo| {
+            let name = repo.rsplit('/').next().unwrap_or(repo);
+            div().text_color(colour::TEXT_SECONDARY).child(SharedString::from(format!("cloning {name}\u{2026}")))
         });
-        // The vault's files it cannot use as written: the first, and `open`, where it is fixed.
-        let problems = vault.problems().zip(vault.problem_file().map(Path::to_path_buf)).map(|(said, file)| {
-            let to = workspace.clone();
-            let act: crate::trouble::Act = std::rc::Rc::new(move |window, cx| {
-                to.update(cx, |workspace, cx| workspace.open_vault_path(&file, window, cx))
-            });
-            let open = crate::trouble::Action { label: "open", act };
-            crate::trouble::element(
-                &oyez_core::words::Trouble::new(said.to_string()),
-                "vault-problems".into(),
-                workspace_id,
-                vec![open],
-                window,
-                cx,
-            )
-        });
-        let worked = workspace.read(cx).trouble().map(|trouble| {
-            crate::trouble::element(&trouble, "workspace-trouble".into(), workspace_id, Vec::new(), window, cx)
-        });
-        // What needs you of the app as a whole (its vaults, its agents), and where to go about it.
-        let app_wide = crate::vaults::trouble(cx).map(|(trouble, then)| {
-            let then = then.map(|then| {
-                let action = then.action.boxed_clone();
-                let act: crate::trouble::Act =
-                    std::rc::Rc::new(move |window, cx| window.dispatch_action(action.boxed_clone(), cx));
-                crate::trouble::Action { label: then.label, act }
-            });
-            crate::trouble::element(trouble, "app-trouble".into(), workspace_id, then.into_iter().collect(), window, cx)
-        });
-        let folder_troubles: Vec<gpui::AnyElement> = folder
-            .iter()
-            .flat_map(|(task, folder)| {
-                folder.troubles.iter().enumerate().map(|(at, trouble)| {
-                    let (workspace, task) = (workspace.clone(), task.clone());
-                    let again = crate::trouble::Action {
-                        label: "try again",
-                        act: std::rc::Rc::new(move |_, cx| {
-                            workspace.update(cx, |workspace, cx| workspace.remake_folder(&task, cx))
-                        }),
-                    };
-                    let selector = format!("folder-trouble-{at}");
-                    crate::trouble::element(trouble, selector, workspace_id, vec![again], window, cx)
-                })
-            })
-            .collect();
-        let said = [vault.trouble()].into_iter().chain([space.and_then(|space| space.read(cx).trouble(cx))]).flatten();
-        let repos = folder.map(|(task, folder)| repo_lines(&workspace, &task, &folder)).unwrap_or_default();
-        // Not a failure: quiet, beside what was just done.
-        let unassigned = vault.unassigned().map(|why| div().text_color(colour::TEXT_SECONDARY).child(why));
-        let noted = workspace.read(cx).note().cloned().map(|note| note_element(note, &workspace));
-        let synced = committer.read(cx).said().map(|said| sync_element(said, &workspace, window, cx));
+        let noted = workspace.read(cx).note().cloned().and_then(note_element);
+        let synced = committer.read(cx).said().and_then(|said| sync_element(said, &workspace));
         // In a space: its worktrees' branches, and how they stand (`task/x · 2 ahead · 1 behind main`).
         let here = workspace.read(cx).current().task().cloned();
         let link = crate::pointed::said(window, cx);
@@ -300,37 +257,13 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
             .unwrap_or_default()
             .into_iter()
             .map(|words| div().debug_selector(|| "code-state".into()).text_color(colour::TEXT_SECONDARY).child(words));
-        // In a space whose move a hook stopped: what happened, at the left, and what to do about
-        // it, at the right (`oyez-check-failed`); what was noted of it, not said twice.
-        let in_space = matches!(workspace.read(cx).current(), Location::Space(_));
-        let stopped = here.clone().filter(|_| in_space).and_then(|task| stopped_elements(&workspace, &task, cx));
-        let noted = noted.filter(|_| stopped.is_none());
-        let (stopped_said, stopped_actions) = stopped.unzip();
         div()
             .flex_1()
             .flex()
             .flex_wrap()
             .gap(px(layout::STATUS_BAR_GAP))
-            .children(stopped_said.is_none().then(|| agents_line(&workspace, cx)).flatten())
-            .children(stopped_said)
-            .children(repos)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(layout::STATUS_BAR_GAP))
-                    .text_color(colour::FAILED)
-                    .children(said)
-                    .children(problems)
-                    .children(committed)
-                    .children(worked)
-                    .children(app_wide)
-                    .children(folder_troubles)
-                    .children(notes.clone())
-                    .children(stopped_elsewhere_elements(cx))
-                    .children(crash_notice(cx))
-                    .children(crate::updates::failed_element(workspace_id, window, cx)),
-            )
+            .children(agents_line(&workspace, cx))
+            .children(cloning)
             // At its right, together: the space's code, the sync, what was just done. A link's
             // place takes what room the line has left and no more, so the bar stays one line.
             .child(
@@ -343,10 +276,8 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
                     .children(link)
                     .children(code_lines)
                     .children(synced)
-                    .children(unassigned)
                     .children(noted)
-                    .children(crate::updates::quiet_element(window, cx))
-                    .children(stopped_actions),
+                    .children(crate::updates::quiet_element(window, cx)),
             )
             .into_any_element()
     });
@@ -356,6 +287,7 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
         breadcrumb: Some(breadcrumb),
         actions: Some(actions),
         status: Some(status),
+        cards: Some(cards),
         padded: false,
         ..Chrome::default()
     }
@@ -388,124 +320,158 @@ pub fn first_run_window(
     Chrome { main: Some(main), padded: false, bare: true, ..Chrome::default() }
 }
 
-/// A hook that failed after a move, as the status bar says it: at its left, `● Not moved to done:
-/// cargo test failed  back in review · nothing else ran`; at its right, `retry ⌘↵` and, for a task
-/// it took back, `move anyway`.
-fn stopped_elements(
+/// What needs you in this window, oldest first, each a card (`oyez-trouble-card`): what the
+/// vault, its git, its files, the space and the task's folder could not do; what the app as a
+/// whole could not (its vaults, its agents, an update, a crash); a move a hook stopped, here or in
+/// another vault; what a note says did not happen.
+fn needs_you(
     workspace: &Entity<Workspace>,
-    task: &oyez_core::task::TaskId,
+    model: &Entity<crate::vault_model::VaultModel>,
+    committer: &Entity<crate::vault_git::Committer>,
+    notes: &[SharedString],
     cx: &App,
-) -> Option<(gpui::AnyElement, gpui::AnyElement)> {
-    let stopped = workspace.read(cx).stopped(task)?;
-    let (heading, failed, left) = (stopped.heading(), stopped.failed(), stopped.left());
-    let said = div()
-        .debug_selector(|| "move-stopped".into())
-        .flex()
-        .items_center()
-        .gap(px(layout::STATUS_DOT_GAP))
-        .child(dot(DotState::Failed, "status-dot-stopped", true))
-        .child(heading)
-        .child(div().text_color(colour::FAILED).child(failed))
-        .child(div().pl(px(layout::STATUS_NOTE_GAP)).text_color(colour::TEXT_SECONDARY).child(left))
-        .into_any_element();
-    let (retry, to_retry) = (task.clone(), workspace.clone());
-    let (anyway, to_move) = (task.clone(), workspace.clone());
-    let actions = div()
-        .flex()
-        .items_center()
-        .gap(px(layout::STATUS_BAR_GAP))
-        .child(
-            div()
-                .id("move-retry")
-                .debug_selector(|| "move-retry".into())
-                .flex()
-                .items_center()
-                .gap(px(layout::STATUS_NOTE_GAP))
-                .cursor_pointer()
-                .text_color(colour::YOU)
-                .hover(|link| link.text_color(colour::YOU_HOVER))
-                .on_click(move |_, window, cx| to_retry.update(cx, |w, cx| w.retry_move(&retry, window, cx)))
-                .child("retry")
-                .child(crate::chrome::key_hint(crate::keymap::shown(crate::keymap::Command::RetryMove))),
-        )
-        .children(stopped.back.is_some().then(|| {
-            div()
-                .id("move-anyway")
-                .debug_selector(|| "move-anyway".into())
-                .cursor_pointer()
-                .text_color(colour::TEXT_SECONDARY)
-                .hover(|link| link.text_color(colour::TEXT))
-                .on_click(move |_, window, cx| to_move.update(cx, |w, cx| w.move_anyway(&anyway, window, cx)))
-                .child("move anyway")
-        }))
-        .into_any_element();
-    Some((said, actions))
+) -> Vec<Card> {
+    use oyez_core::words::Trouble;
+    let mut cards = Vec::new();
+    let said = |words: &SharedString| Trouble::new(words.to_string());
+    cards.extend(notes.iter().enumerate().map(|(at, note)| Card::new(format!("launch-note-{at}"), said(note))));
+    let vault = model.read(cx);
+    cards.extend(vault.trouble().map(|words| Card::new("vault-trouble", said(&words))));
+    // The vault's files it cannot use as written: the first, and Open, where it is fixed.
+    if let Some((words, file)) = vault.problems().zip(vault.problem_file().map(Path::to_path_buf)) {
+        let to = workspace.clone();
+        let open: Act = Rc::new(move |window, cx| to.update(cx, |w, cx| w.open_vault_path(&file, window, cx)));
+        cards.push(Card::new("vault-problems", said(&words)).action(Action::new("Open", open)));
+    }
+    cards.extend(committer.read(cx).trouble().map(|trouble| Card::new("commit-trouble", trouble)));
+    match committer.read(cx).said() {
+        Some(Said::Failed(trouble)) => cards.push(Card::new("sync-trouble", trouble)),
+        Some(conflict @ Said::Conflict { .. }) => cards.push(Card::new("sync-trouble", Trouble::new(conflict.words()))),
+        _ => {}
+    }
+    cards.extend(workspace.read(cx).trouble().map(|trouble| Card::new("workspace-trouble", trouble)));
+    if let Some((trouble, then)) = crate::vaults::trouble(cx) {
+        let mut card = Card::new("app-trouble", trouble.clone());
+        if let Some(then) = then {
+            let action = then.action.boxed_clone();
+            let act: Act = Rc::new(move |window, cx| window.dispatch_action(action.boxed_clone(), cx));
+            card = card.action(Action::new(then.label, act));
+        }
+        cards.push(card);
+    }
+    cards.extend(crate::updates::failed_card(cx));
+    cards.extend(crash_card(cx));
+    cards.extend(stopped_elsewhere_cards(cx));
+    // The space shown: what it could not do, its task's folder, the repos it has no clone of.
+    let here = workspace.read(cx).current().clone();
+    let space = match &here {
+        Location::Space(task) => workspace.read(cx).space(task).cloned(),
+        _ => None,
+    };
+    cards.extend(
+        space.and_then(|space| space.read(cx).trouble(cx)).map(|words| Card::new("space-trouble", said(&words))),
+    );
+    if let Some((task, folder)) =
+        here.task().and_then(|task| Some((task.clone(), workspace.read(cx).folder(task)?.clone())))
+    {
+        cards.extend(folder.troubles.iter().enumerate().map(|(at, trouble)| {
+            let (workspace, task) = (workspace.clone(), task.clone());
+            let again: Act = Rc::new(move |_, cx| workspace.update(cx, |w, cx| w.remake_folder(&task, cx)));
+            Card::new(format!("folder-trouble-{at}"), trouble.clone()).action(Action::new("Try again", again))
+        }));
+        cards.extend(missing_cards(workspace, &task, &folder));
+    }
+    cards.extend(vault.unassigned().map(|words| Card::new("unassigned", said(&words))));
+    cards.extend(workspace.read(cx).note().cloned().and_then(|note| note_card(note, workspace)));
+    if let Location::Space(task) = &here {
+        cards.extend(stopped_card(workspace, task, cx));
+    }
+    cards
 }
 
-/// What the last delete came to, at the status bar's right (`oyez-task-delete-failed`): done, in
-/// grey; failed, after a coral dot, its reason in coral, with retry.
-fn note_element(note: Note, workspace: &Entity<Workspace>) -> gpui::AnyElement {
+/// A hook that failed after a move, as its card says it (`oyez-check-failed`): `Not moved to
+/// done: cargo test failed`, then `back in review · nothing else ran` in grey; Try again ⌘↵, and
+/// for a task it took back, Move anyway.
+fn stopped_card(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Option<Card> {
+    let stopped = workspace.read(cx).stopped(task)?;
+    let words = format!("{} {}", stopped.heading(), stopped.failed());
+    let (retry, to_retry) = (task.clone(), workspace.clone());
+    let again: Act = Rc::new(move |window, cx| to_retry.update(cx, |w, cx| w.retry_move(&retry, window, cx)));
+    let key = crate::keymap::shown(crate::keymap::Command::RetryMove);
+    let card = Card::new("move-stopped", oyez_core::words::Trouble::new(words))
+        .sub(stopped.left())
+        .action(Action::new("Try again", again).key(key));
+    Some(match stopped.back.is_some() {
+        true => {
+            let (anyway, to_move) = (task.clone(), workspace.clone());
+            let act: Act = Rc::new(move |window, cx| to_move.update(cx, |w, cx| w.move_anyway(&anyway, window, cx)));
+            card.action(Action::new("Move anyway", act))
+        }
+        false => card,
+    })
+}
+
+/// What was just done, at the status bar's right, in grey: done (`export-md deleted`), or
+/// copied (`copied`, then what, in the text's tone, `oyez-pane-names`). One with what did not
+/// happen is a card (`note_card`).
+fn note_element(note: Note) -> Option<gpui::AnyElement> {
     let right = div().ml_auto().flex().items_center().gap(px(layout::STATUS_NOTE_GAP));
     match note {
-        Note::Done { said, failed } => right
-            .debug_selector(|| "delete-done".into())
-            .text_color(colour::TEXT_SECONDARY)
-            .child(said)
-            .children(failed.map(|failed| div().text_color(colour::FAILED).child(failed)))
-            .into_any_element(),
-        // `copied`, then what was, in the text's tone, a link's gap apart (`oyez-pane-names`).
-        Note::Copied { what } => right
-            .debug_selector(|| "copied".into())
-            .gap(px(layout::STATUS_LINK_GAP))
-            .text_color(colour::TEXT_SECONDARY)
-            .child(div().flex_none().child("copied"))
-            .child(
-                div().debug_selector(|| "copied-what".into()).min_w_0().truncate().text_color(colour::TEXT).child(what),
-            )
-            .into_any_element(),
-        Note::DeleteFailed { file, why, .. } => {
-            let workspace = workspace.clone();
+        Note::Done { said, failed: None } => Some(
             right
-                .debug_selector(|| "delete-failed".into())
-                .child(div().flex_none().size(px(layout::DOT)).rounded_full().bg(colour::FAILED))
+                .debug_selector(|| "delete-done".into())
+                .text_color(colour::TEXT_SECONDARY)
+                .child(said)
+                .into_any_element(),
+        ),
+        Note::Copied { what } => Some(
+            right
+                .debug_selector(|| "copied".into())
+                .gap(px(layout::STATUS_LINK_GAP))
+                .text_color(colour::TEXT_SECONDARY)
+                .child(div().flex_none().child("copied"))
                 .child(
                     div()
-                        .child(oyez_core::say!("couldn\u{2019}t move {file} to the Trash \u{b7} "))
-                        .child(div().text_color(colour::FAILED).child(why))
-                        .flex(),
+                        .debug_selector(|| "copied-what".into())
+                        .min_w_0()
+                        .truncate()
+                        .text_color(colour::TEXT)
+                        .child(what),
                 )
-                .child(
-                    div()
-                        .id("delete-retry")
-                        .debug_selector(|| "delete-retry".into())
-                        .cursor_pointer()
-                        .text_color(colour::YOU)
-                        .on_click(move |_, window, cx| workspace.update(cx, |w, cx| w.retry_delete(window, cx)))
-                        .child("retry"),
-                )
-                .into_any_element()
-        }
+                .into_any_element(),
+        ),
+        Note::Done { failed: Some(_), .. } | Note::DeleteFailed { .. } => None,
     }
 }
 
-/// What the status bar says of the vault's sync, at its right (`oyez-sync-states`): in grey, what
-/// needs you in coral (a conflict, a failure, with what git printed behind copy output); the tasks
-/// a pull assigned to you, a link to the first.
-fn sync_element(said: Said, workspace: &Entity<Workspace>, window: &Window, cx: &App) -> gpui::AnyElement {
-    let tone = match &said {
-        Said::Conflict { .. } | Said::Failed(_) => colour::FAILED,
-        Said::Syncing(_) | Said::Offline { .. } | Said::Pulled { .. } | Said::Clashed(_) => colour::TEXT_SECONDARY,
-    };
-    // What needs you: its words, and what git printed behind copy output.
-    if let Said::Failed(trouble) = &said {
-        let element =
-            crate::trouble::element(trouble, "sync-trouble".into(), workspace.entity_id(), vec![], window, cx);
-        return div()
-            .debug_selector(|| "sync-said".into())
-            .ml_auto()
-            .text_color(tone)
-            .child(element)
-            .into_any_element();
+/// A note with what did not happen, as its card: what was done, then why the rest was not
+/// (`board core not renamed: board web already exists`); a delete that failed, with Try again
+/// (`oyez-task-delete-failed`).
+fn note_card(note: Note, workspace: &Entity<Workspace>) -> Option<Card> {
+    use oyez_core::words::Trouble;
+    match note {
+        Note::Done { said, failed: Some(why) } => {
+            let words = match why.chars().next().is_some_and(char::is_uppercase) {
+                true => format!("{said}. {why}"),
+                false => format!("{said}: {why}"),
+            };
+            Some(Card::new("note-failed", Trouble::new(words)))
+        }
+        Note::DeleteFailed { file, why, .. } => {
+            let workspace = workspace.clone();
+            let again: Act = Rc::new(move |window, cx| workspace.update(cx, |w, cx| w.retry_delete(window, cx)));
+            let words = format!("{}{why}", oyez_core::say!("couldn\u{2019}t move {file} to the Trash \u{b7} "));
+            Some(Card::new("delete-failed", Trouble::new(words)).action(Action::new("Try again", again)))
+        }
+        Note::Done { failed: None, .. } | Note::Copied { .. } => None,
+    }
+}
+
+/// What the status bar says of the vault's sync, at its right (`oyez-sync-states`), in grey; the
+/// tasks a pull assigned to you, a link to the first. A conflict or a failure is a card.
+fn sync_element(said: Said, workspace: &Entity<Workspace>) -> Option<gpui::AnyElement> {
+    if matches!(said, Said::Conflict { .. } | Said::Failed(_)) {
+        return None;
     }
     let right = div()
         .debug_selector(|| "sync-said".into())
@@ -513,25 +479,27 @@ fn sync_element(said: Said, workspace: &Entity<Workspace>, window: &Window, cx: 
         .flex()
         .items_center()
         .gap(px(layout::STATUS_BAR_GAP))
-        .child(div().text_color(tone).child(said.words()));
-    let Said::Pulled { assigned, .. } = said else { return right.into_any_element() };
+        .child(div().text_color(colour::TEXT_SECONDARY).child(said.words()));
+    let Said::Pulled { assigned, .. } = said else { return Some(right.into_any_element()) };
     let Some(first) = assigned.first().and_then(|id| TaskId::parse(id).ok()) else {
-        return right.into_any_element();
+        return Some(right.into_any_element());
     };
     let workspace = workspace.clone();
-    right
-        .child(div().text_color(colour::QUIET).child("\u{b7}"))
-        .child(
-            div()
-                .id("sync-assigned")
-                .debug_selector(|| "sync-assigned".into())
-                .cursor_pointer()
-                .text_color(colour::YOU)
-                .hover(|link| link.text_color(colour::YOU_HOVER))
-                .on_click(move |_, window, cx| workspace.update(cx, |w, cx| w.open_task(&first, window, cx)))
-                .child(sync::assigned_words(assigned.len())),
-        )
-        .into_any_element()
+    Some(
+        right
+            .child(div().text_color(colour::QUIET).child("\u{b7}"))
+            .child(
+                div()
+                    .id("sync-assigned")
+                    .debug_selector(|| "sync-assigned".into())
+                    .cursor_pointer()
+                    .text_color(colour::YOU)
+                    .hover(|link| link.text_color(colour::YOU_HOVER))
+                    .on_click(move |_, window, cx| workspace.update(cx, |w, cx| w.open_task(&first, window, cx)))
+                    .child(sync::assigned_words(assigned.len())),
+            )
+            .into_any_element(),
+    )
 }
 
 /// A board row being dragged in the sidebar: its board, by name, so a board that appears during
@@ -620,30 +588,15 @@ pub fn agents_said(agents: &Entity<AgentsModel>, cx: &App) -> (Option<String>, O
     (working, (waiting > 0).then(|| format!("{waiting} waiting on you")))
 }
 
-/// `oyez hit a bug last time · show report · report it`, in coral, once after a panic
-/// (`crate::crashes`).
-fn crash_notice(cx: &App) -> Option<gpui::AnyElement> {
+/// `oyez hit a bug last time`, with Show report and Report it, once after a panic
+/// (`crate::crashes`); closed, it is not said again either.
+fn crash_card(cx: &App) -> Option<Card> {
     crate::crashes::notice(cx)?;
-    let link = |id: &'static str, words: &'static str| {
-        div()
-            .id(id)
-            .debug_selector(move || id.into())
-            .cursor_pointer()
-            .text_color(colour::YOU)
-            .hover(|link| link.text_color(colour::YOU_HOVER))
-            .child(words)
-    };
-    let dot = || div().text_color(colour::QUIET).child("\u{b7}");
-    let notice = div()
-        .debug_selector(|| "crash-notice".into())
-        .flex()
-        .gap(px(layout::STATUS_DOT_GAP))
-        .child("oyez hit a bug last time")
-        .child(dot())
-        .child(link("crash-show-report", "show report").on_click(|_, _, cx| crate::crashes::dismiss(cx)))
-        .child(dot())
-        .child(link("crash-report-it", "report it").on_click(|_, _, cx| crate::crashes::report_it(cx)));
-    Some(notice.into_any_element())
+    let show: Act = Rc::new(|_, cx| crate::crashes::dismiss(cx));
+    let report: Act = Rc::new(|_, cx| crate::crashes::report_it(cx));
+    let words = oyez_core::words::Trouble::new(oyez_core::say!("oyez hit a bug last time."));
+    let card = Card::new("crash-notice", words).action(Action::new("Show report", show));
+    Some(card.action(Action::new("Report it", report)).closing(Rc::new(|_, cx| crate::crashes::forget(cx))))
 }
 
 /// Moves a hook stopped in the vaults not shown: each vault's name, the task, and what failed.
@@ -668,30 +621,25 @@ fn stopped_elsewhere(cx: &App) -> Vec<(String, std::path::PathBuf, oyez_core::ta
     said
 }
 
-/// In the vault shown, in coral, each move a hook stopped in another vault: its vault and task,
-/// what failed; a click goes there (no failure is said only where you are not looking).
-fn stopped_elsewhere_elements(cx: &App) -> Vec<gpui::AnyElement> {
+/// In the vault shown, each move a hook stopped in another vault, as a card: its vault and task,
+/// what failed; Open goes there (no failure is said only where you are not looking).
+fn stopped_elsewhere_cards(cx: &App) -> Vec<Card> {
     stopped_elsewhere(cx)
         .into_iter()
         .map(|(name, root, task, failed)| {
+            let words = oyez_core::words::Trouble::new(format!("{name} \u{b7} {task}: {failed}"));
             let selector = format!("stopped-elsewhere-{task}");
-            let words = format!("{name} \u{b7} {task}: {failed}");
-            div()
-                .id(SharedString::from(selector.clone()))
-                .debug_selector(move || selector)
-                .cursor_pointer()
-                .on_click(move |_, window, cx| {
-                    crate::vaults::switch(&root, window, cx);
-                    let open = cx.try_global::<crate::vaults::Vaults>().and_then(|vaults| {
-                        let at = vaults.find(&root)?;
-                        vaults.get(at)?.workspace.clone()
-                    });
-                    if let Some((_, workspace)) = open {
-                        workspace.update(cx, |workspace, cx| workspace.open_task(&task, window, cx));
-                    }
-                })
-                .child(words)
-                .into_any_element()
+            let open: Act = Rc::new(move |window, cx| {
+                crate::vaults::switch(&root, window, cx);
+                let open = cx.try_global::<crate::vaults::Vaults>().and_then(|vaults| {
+                    let at = vaults.find(&root)?;
+                    vaults.get(at)?.workspace.clone()
+                });
+                if let Some((_, workspace)) = open {
+                    workspace.update(cx, |workspace, cx| workspace.open_task(&task, window, cx));
+                }
+            });
+            Card::new(selector, words).action(Action::new("Open", open))
         })
         .collect()
 }
@@ -764,50 +712,28 @@ fn no_agents(first: bool) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// A task's repos not on this Mac, each with what to do (link a folder, clone), and those being
-/// cloned (decisions.md §5).
-fn repo_lines(workspace: &Entity<Workspace>, task: &TaskId, folder: &Folder) -> Vec<gpui::AnyElement> {
-    let mut lines = Vec::new();
-    for repo in &folder.missing {
-        let name = repo.rsplit('/').next().unwrap_or(repo);
-        if folder.cloning.contains(repo) {
-            lines.push(
-                div()
-                    .text_color(colour::TEXT_SECONDARY)
-                    .child(SharedString::from(format!("cloning {name}\u{2026}")))
-                    .into_any_element(),
-            );
-            continue;
-        }
-        let action = |kind: &'static str, label: &'static str| {
-            let (workspace, task, repo) = (workspace.clone(), task.clone(), repo.clone());
-            let id = format!("{kind}-{repo}");
-            div()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id)
-                .cursor_pointer()
-                .text_color(colour::YOU)
-                .on_click(move |_, window, cx| {
-                    workspace.update(cx, |workspace, cx| match kind {
-                        "clone" => workspace.ask_to_clone(&task, &repo, window, cx),
-                        _ => workspace.ask_to_link(&task, &repo, window, cx),
+/// A task's repos not on this Mac but being cloned, each as a card with what to do: Link a
+/// folder, Clone (decisions.md §5).
+fn missing_cards(workspace: &Entity<Workspace>, task: &TaskId, folder: &Folder) -> Vec<Card> {
+    let cards = folder.missing.iter().filter(|repo| !folder.cloning.contains(*repo));
+    cards
+        .map(|repo| {
+            let action = |label: &'static str, cloning: bool| {
+                let (workspace, task, repo) = (workspace.clone(), task.clone(), repo.clone());
+                let act: Act = Rc::new(move |window, cx| {
+                    workspace.update(cx, |workspace, cx| match cloning {
+                        true => workspace.ask_to_clone(&task, &repo, window, cx),
+                        false => workspace.ask_to_link(&task, &repo, window, cx),
                     })
-                })
-                .child(label)
-        };
-        let selector = format!("missing-{repo}");
-        lines.push(
-            div()
-                .debug_selector(move || selector)
-                .flex()
-                .gap(px(layout::BREADCRUMB_GAP))
-                .child(SharedString::from(oyez_core::say!("{} is not on this Mac", oyez_core::words::repo(repo))))
-                .child(action("link", "link a folder"))
-                .child(action("clone", "clone"))
-                .into_any_element(),
-        );
-    }
-    lines
+                });
+                Action::new(label, act)
+            };
+            let words = oyez_core::say!("{} is not on this Mac", oyez_core::words::repo(repo));
+            Card::new(format!("missing-{repo}"), oyez_core::words::Trouble::new(words))
+                .action(action("Link a folder", false))
+                .action(action("Clone", true))
+        })
+        .collect()
 }
 
 /// Where you are: on a board, its name and how many tasks; in a space, `board / task title` (the
@@ -1022,6 +948,15 @@ mod tests {
         cx.debug_bounds(selector)
     }
 
+    /// Whether `selector` is a card at the window's bottom right, over what is there and above the
+    /// status bar (`oyez-trouble-card`), not in the bar.
+    fn in_a_card(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+        let (Some(card), Some(bar)) = (bounds(cx, selector), bounds(cx, "status-bar")) else { return false };
+        let width = cx.update(|window, _| window.bounds().size.width);
+        let edge = px(crate::theme::layout::CARD_EDGE);
+        card.bottom() <= bar.top() - edge + px(0.5) && (card.right() - (width - edge)).abs() < px(0.5)
+    }
+
     /// The agents of the vault the window opened.
     fn vault_agents(cx: &mut VisualTestContext) -> Entity<crate::agents_model::AgentsModel> {
         cx.update(|_, cx| cx.global::<crate::vaults::Vaults>().all()[0].model.read(cx).agents().clone())
@@ -1070,12 +1005,12 @@ mod tests {
         cx.simulate_keystrokes("down cmd-backspace");
         let failed = crate::test_support::until(|| {
             redraw(cx);
-            bounds(cx, "delete-retry").is_some()
+            bounds(cx, "delete-failed-try-again").is_some()
         });
-        assert!(failed, "a refusal is said, with retry");
-        assert!(bounds(cx, "delete-failed").is_some() && bounds(cx, "row-one").is_some(), "the row stays");
+        assert!(failed, "a refusal is said, with try again");
+        assert!(in_a_card(cx, "delete-failed") && bounds(cx, "row-one").is_some(), "in a card; the row stays");
         refuse.store(false, Ordering::SeqCst);
-        let retry = bounds(cx, "delete-retry").unwrap().center();
+        let retry = bounds(cx, "delete-failed-try-again").unwrap().center();
         cx.simulate_click(retry, gpui::Modifiers::default());
         let done = crate::test_support::until(|| {
             redraw(cx);
@@ -1246,7 +1181,9 @@ mod tests {
             (stopped.heading(), stopped.left())
         });
         assert_eq!(said, ("Not moved to done:".to_string(), "back in doing \u{b7} nothing else ran".to_string()));
-        assert!(bounds(cx, "move-retry").is_some() && bounds(cx, "move-anyway").is_some(), "retry, move anyway");
+        assert!(in_a_card(cx, "move-stopped"), "in a card");
+        let (again, anyway) = (bounds(cx, "move-stopped-try-again"), bounds(cx, "move-stopped-move-anyway"));
+        assert!(again.is_some() && anyway.is_some(), "try again, move anyway");
     }
 
     #[gpui::test]
@@ -2433,7 +2370,8 @@ mod tests {
         assert!(until(cx, &|cx| bounds(cx, "stopped-elsewhere-x").is_some()), "said in the vault shown");
         let said = cx.update(|_, cx| crate::window::stopped_elsewhere_words(cx));
         assert_eq!(said, [("work".to_string(), x.clone(), "tests failed: exit 3".to_string())]);
-        let at = bounds(cx, "stopped-elsewhere-x").unwrap().center();
+        assert!(in_a_card(cx, "stopped-elsewhere-x"));
+        let at = bounds(cx, "stopped-elsewhere-x-open").expect("Open, to go there").center();
         cx.simulate_click(at, Modifiers::default());
         let behind = |cx: &mut VisualTestContext| {
             cx.update(|_, cx| cx.global::<crate::vaults::Vaults>().all()[1].workspace.clone().map(|(_, w)| w))
@@ -2459,14 +2397,33 @@ mod tests {
                 done(cx)
             })
         };
-        assert!(until(cx, &|cx| bounds(cx, "crash-notice").is_some()), "said in the status bar");
-        let at = bounds(cx, "crash-show-report").unwrap().center();
+        assert!(until(cx, &|cx| in_a_card(cx, "crash-notice")), "said in a card");
+        let at = bounds(cx, "crash-notice-show-report").unwrap().center();
         cx.simulate_click(at, Modifiers::default());
         redraw(cx);
         assert!(bounds(cx, "crash-notice").is_none(), "said once");
         assert_eq!(oyez_core::crashes::unseen(&crashes.0), None, "not said at the next launch");
         assert!(report.exists(), "kept, to read");
         assert_eq!(cx.opened_url(), None, "shown in Finder, not reported");
+    }
+
+    #[gpui::test]
+    fn a_panic_s_card_closed_is_not_said_at_the_next_launch_either(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let crashes = TempDir::new();
+        let report = oyez_core::crashes::keep(&crashes.0, "oyez panicked", std::time::SystemTime::now()).unwrap();
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::crashes::look(&crashes.0, cx));
+        assert!(crate::test_support::until(|| {
+            redraw(cx);
+            bounds(cx, "crash-notice-close").is_some()
+        }));
+        let at = bounds(cx, "crash-notice-close").unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "crash-notice").is_none(), "closed");
+        assert!(crate::test_support::until(|| oyez_core::crashes::unseen(&crashes.0).is_none()), "said");
+        assert!(report.exists(), "kept, to read");
     }
 
     #[gpui::test]
@@ -2483,8 +2440,8 @@ mod tests {
                 done(cx)
             })
         };
-        assert!(until(cx, &|cx| bounds(cx, "crash-report-it").is_some()), "beside show report");
-        let at = bounds(cx, "crash-report-it").unwrap().center();
+        assert!(until(cx, &|cx| bounds(cx, "crash-notice-report-it").is_some()), "beside show report");
+        let at = bounds(cx, "crash-notice-report-it").unwrap().center();
         cx.simulate_click(at, Modifiers::default());
         assert!(until(cx, &|cx| cx.opened_url().is_some()), "the browser, once the report is read");
         let url = cx.opened_url().unwrap();
@@ -2515,8 +2472,7 @@ mod tests {
         assert!(said.left() > window / 2., "at the status bar's right, with the sync");
         cx.update(|_, cx| say(Line::Failed("oyez\u{2019}s update feed did not verify, ignored".into()), cx));
         redraw(cx);
-        let failed = bounds(cx, "update-failed").expect("a refused feed is said");
-        assert!(failed.left() < window / 2., "at the left, with what failed");
+        assert!(in_a_card(cx, "update-failed"), "a refused feed is said, in a card");
         assert!(bounds(cx, "update-oyez").is_none(), "nothing to update to");
     }
 
@@ -2546,11 +2502,10 @@ mod tests {
         let said = "oyez updates itself only from Applications: move it there, or download the update by hand.";
         cx.update(|_, cx| say(Line::NotUpdated(said.into()), cx));
         redraw(cx);
-        let failed = bounds(cx, "update-failed-words").expect("why, in coral");
+        let failed = bounds(cx, "update-failed-words").expect("why");
         let download = bounds(cx, "update-failed-download").expect("the release's page, to do it by hand");
-        let window = cx.update(|window, _| window.bounds().size.width);
-        assert!(failed.left() < window / 2., "at the left, with what failed");
-        assert!(failed.right() <= download.left(), "why, then download");
+        assert!(in_a_card(cx, "update-failed"), "in a card");
+        assert!(failed.bottom() <= download.top(), "why, then download under it");
     }
 
     #[gpui::test]
@@ -3218,11 +3173,9 @@ mod tests {
             redraw(cx);
             bounds(cx, "missing-github.com/org/nowhere-at-all").is_some()
         });
-        let status = bounds(cx, "status-bar").unwrap();
-        let missing = bounds(cx, "missing-github.com/org/nowhere-at-all").expect("said in the status bar");
-        assert!(status.contains(&missing.origin));
-        assert!(bounds(cx, "link-github.com/org/nowhere-at-all").is_some(), "link a folder");
-        assert!(bounds(cx, "clone-github.com/org/nowhere-at-all").is_some(), "clone");
+        assert!(in_a_card(cx, "missing-github.com/org/nowhere-at-all"), "said in a card");
+        assert!(bounds(cx, "missing-github.com/org/nowhere-at-all-link-a-folder").is_some(), "link a folder");
+        assert!(bounds(cx, "missing-github.com/org/nowhere-at-all-clone").is_some(), "clone");
     }
 
     #[gpui::test]
@@ -3232,8 +3185,7 @@ mod tests {
             ("boards/alpha/one.md", "---\nstatus: todo\n---\n# One\n"),
         ]);
         let cx = open(cx, &vault);
-        let said = bounds(cx, "vault-problems").expect("said in the status bar");
-        assert!(bounds(cx, "status-bar").unwrap().contains(&said.origin));
+        assert!(in_a_card(cx, "vault-problems"), "said in a card");
         let open_it = bounds(cx, "vault-problems-open").expect("open, beside it");
         cx.simulate_click(open_it.center(), Modifiers::default());
         redraw(cx);
@@ -3251,10 +3203,8 @@ mod tests {
             redraw(cx);
             bounds(cx, "folder-trouble-0").is_some()
         });
-        let status = bounds(cx, "status-bar").unwrap();
-        let said = bounds(cx, "folder-trouble-0").expect("said in the status bar");
-        assert!(status.contains(&said.origin));
-        let again = bounds(cx, "folder-trouble-0-try-again").expect("what to do, beside it");
+        assert!(in_a_card(cx, "folder-trouble-0"), "said in a card");
+        let again = bounds(cx, "folder-trouble-0-try-again").expect("what to do, under it");
         assert!(bounds(cx, "folder-trouble-0-copy-output").is_none(), "no tool printed anything");
         cx.simulate_click(again.center(), Modifiers::default());
         redraw(cx);

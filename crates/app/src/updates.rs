@@ -516,21 +516,17 @@ fn on_disk() -> Option<Version> {
     core::bundle_version(&std::fs::read_to_string(Path::new(&plist)).ok()?)
 }
 
-/// The status bar's line of updates in coral, at its left, when there is one.
-pub fn failed_element(view: gpui::EntityId, window: &Window, cx: &App) -> Option<gpui::AnyElement> {
-    // Its words, then download (the release's page, to do it by hand), and what a tool printed
-    // behind copy output.
+/// An update that failed, as a card: why, then Download (the release's page, to do it by hand),
+/// and what a tool printed behind Copy output.
+pub fn failed_card(cx: &App) -> Option<crate::cards::Card> {
     let (said, download) = match cx.try_global::<State>()?.line.clone()? {
         Line::Failed(said) => (said, false),
         Line::NotUpdated(said) => (said, true),
         _ => return None,
     };
-    let trouble = oyez_core::words::Trouble::read(&said);
+    let card = crate::cards::Card::new("update-failed", oyez_core::words::Trouble::read(&said));
     let act: crate::trouble::Act = std::rc::Rc::new(|_, cx| cx.open_url(core::LATEST));
-    let download = download.then(|| crate::trouble::Action { label: "download", act });
-    let element =
-        crate::trouble::element(&trouble, "update-failed".into(), view, download.into_iter().collect(), window, cx);
-    Some(element)
+    Some(if download { card.action(crate::trouble::Action::new("Download", act)) } else { card })
 }
 
 /// The status bar's line of updates in the quiet tone, at its right, when there is one; a release

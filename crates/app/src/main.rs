@@ -8,6 +8,7 @@ mod avatars;
 mod away;
 mod board;
 mod board_menu;
+mod cards;
 mod chrome;
 mod code_model;
 mod crashes;
