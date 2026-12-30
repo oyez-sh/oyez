@@ -810,8 +810,8 @@ fn repo_lines(workspace: &Entity<Workspace>, task: &TaskId, folder: &Folder) -> 
     lines
 }
 
-/// Where you are: on a board, its name and how many tasks; in a space, `board / task title` (the
-/// title renamed with a click), and on its file `board / board.yml`, the board a way back to it.
+/// Where you are: on a board, its name and how many tasks; in a space, `board / task title · column`
+/// (the title renamed with a click), and on its file `board / board.yml`, the board a way back to it.
 fn breadcrumb(
     workspace: &Entity<Workspace>,
     title: &Entity<crate::crumb_title::CrumbTitle>,
@@ -852,6 +852,22 @@ fn breadcrumb(
                 Some(_) => title.clone().into_any_element(),
                 None => div().debug_selector(|| "crumb-board-file".into()).child("board.yml").into_any_element(),
             };
+            // A task's column, after its title, as the board's header says it (`oyez-space-status`):
+            // a fact, never cut, so the title gives way first.
+            let vault = workspace.read(cx).model().read(cx).vault();
+            let column = here.task().and_then(|task| vault.find(task).ok()).map(|(board, task)| {
+                let column = board.column_of(task).to_string();
+                let selector = format!("crumb-column-{column}");
+                [
+                    div().flex_none().text_color(colour::QUIET).child("\u{b7}").into_any_element(),
+                    div()
+                        .debug_selector(move || selector)
+                        .flex_none()
+                        .text_color(colour::TEXT_SECONDARY)
+                        .child(SharedString::from(column))
+                        .into_any_element(),
+                ]
+            });
             let board_selector = format!("crumb-{board}");
             let (workspace, open) = (workspace.clone(), board.clone());
             div()
@@ -866,10 +882,12 @@ fn breadcrumb(
                         .cursor_pointer()
                         .text_color(colour::TEXT_SECONDARY)
                         .on_click(move |_, window, cx| workspace.update(cx, |w, cx| w.open_board(&open, window, cx)))
+                        .flex_none()
                         .child(SharedString::from(board)),
                 )
-                .child(div().text_color(colour::QUIET).child("/"))
+                .child(div().flex_none().text_color(colour::QUIET).child("/"))
                 .child(title)
+                .children(column.into_iter().flatten())
                 .into_any_element()
         }
     }
@@ -1478,6 +1496,61 @@ mod tests {
         });
         assert!(shown, "alpha / board.yml");
         assert!(bounds(cx, "crumb-alpha").is_some(), "its board, a way back");
+    }
+
+    #[gpui::test]
+    fn a_space_s_title_bar_says_its_task_s_column_and_follows_it(cx: &mut TestAppContext) {
+        // David, 30 December 2026 (`oyez-space-status`): `board / title · column`.
+        let vault = TempDir::vault(FILES);
+        let cx = open(cx, &vault);
+        let workspace = shown_workspace(cx);
+        workspace.update_in(cx, |w, window, cx| w.open_task(&TaskId::parse("one").unwrap(), window, cx));
+        redraw(cx);
+        let title = bounds(cx, "crumb-title-one").expect("the task's title");
+        let column = bounds(cx, "crumb-column-todo").expect("its column");
+        assert!(column.left() > title.right(), "after its title");
+        assert!((column.center().y - title.center().y).abs() < px(1.), "on its line");
+
+        crate::test_support::write(vault.0.join("boards/alpha/one.md"), "---\nstatus: done\n---\n# One\n");
+        let moved = crate::test_support::until(|| {
+            redraw(cx);
+            bounds(cx, "crumb-column-done").is_some()
+        });
+        assert!(moved, "moved by its file: its new column, at once");
+        assert!(bounds(cx, "crumb-column-todo").is_none());
+    }
+
+    #[gpui::test]
+    fn a_task_whose_status_names_no_column_says_no_status(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(&[
+            ("boards/alpha/bare.md", "---\ntitle: Bare\n---\n"),
+            ("boards/alpha/lost.md", "---\nstatus: lost\n---\n# Lost\n"),
+        ]);
+        let cx = open(cx, &vault);
+        let workspace = shown_workspace(cx);
+        for task in ["bare", "lost"] {
+            workspace.update_in(cx, |w, window, cx| w.open_task(&TaskId::parse(task).unwrap(), window, cx));
+            redraw(cx);
+            assert!(bounds(cx, "crumb-column-no status").is_some(), "{task}: where the board shows it");
+        }
+    }
+
+    #[gpui::test]
+    fn a_narrow_window_cuts_a_task_s_title_never_its_column(cx: &mut TestAppContext) {
+        let long = "Persist pane layout per task across restarts and vault switches, and more";
+        let file = format!("---\nstatus: review\n---\n# {long}\n");
+        let vault = TempDir::vault(&[("boards/alpha/long.md", file.as_str())]);
+        let cx = open(cx, &vault);
+        cx.simulate_resize(gpui::size(px(735.), px(600.)));
+        let workspace = shown_workspace(cx);
+        workspace.update_in(cx, |w, window, cx| w.open_task(&TaskId::parse("long").unwrap(), window, cx));
+        redraw(cx);
+        let column = bounds(cx, "crumb-column-review").expect("its column");
+        let title = bounds(cx, "crumb-title-long").expect("its title");
+        assert!(column.right() <= px(735.), "in the window: {column:?}");
+        assert!(title.right() < column.left(), "the title cut before it");
+        assert!(title.size.height < px(text::META * text::LINE_HEIGHT * 1.5), "on one line, cut: {title:?}");
+        assert!(column.size.width >= px(text::META * 0.55 * 6.), "review, whole: {column:?}");
     }
 
     #[gpui::test]
