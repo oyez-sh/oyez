@@ -11,7 +11,8 @@ app ships.
   for the Dock (`src/dock_icon.rs`).
 - `AppIcon-dark.icns`: the dark icon, compiled into the binary: while oyez runs, the Dock shows
   the one for the Mac's appearance and follows it when it changes. Before it runs (Finder, the
-  DMG), a bundle shows the light one: macOS takes a dark appearance only from an asset catalog.
+  DMG), the light one is the default: macOS takes a dark appearance there only from an asset
+  catalog compiled by Xcode, and oyez builds without Xcode (decisions.md §2).
 - `AppIcon.iconset/`, `AppIcon-dark.iconset/`: the same icons as Apple's 10 standard PNGs, to
   rebuild each `.icns` on a Mac:
   `iconutil -c icns AppIcon.iconset -o AppIcon.icns`, and the same for `AppIcon-dark`.
