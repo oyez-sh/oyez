@@ -451,11 +451,7 @@ fn note_card(note: Note, workspace: &Entity<Workspace>) -> Option<Card> {
     use oyez_core::words::Trouble;
     match note {
         Note::Done { said, failed: Some(why) } => {
-            let words = match why.chars().next().is_some_and(char::is_uppercase) {
-                true => format!("{said}. {why}"),
-                false => format!("{said}: {why}"),
-            };
-            Some(Card::new("note-failed", Trouble::new(words)))
+            Some(Card::new("note-failed", Trouble::new(crate::cards::fact_then_why(&said, &why))))
         }
         Note::DeleteFailed { file, why, .. } => {
             let workspace = workspace.clone();

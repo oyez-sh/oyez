@@ -78,6 +78,15 @@ impl Card {
     }
 }
 
+/// A note's fact and why the rest did not happen, as one card says them: a sentence after a full
+/// stop, a reason after a colon (`board core not renamed: board web already exists`).
+pub fn fact_then_why(fact: &str, why: &str) -> String {
+    match why.chars().next().is_some_and(char::is_uppercase) {
+        true => format!("{fact}. {why}"),
+        false => format!("{fact}: {why}"),
+    }
+}
+
 /// Each window's cards as you left them.
 #[derive(Default)]
 struct Windows(HashMap<WindowId, Kept>);
@@ -89,6 +98,9 @@ impl Global for Windows {}
 pub fn stack(cards: Vec<Card>, view: EntityId, window: &Window, cx: &mut App) -> Option<AnyElement> {
     let id = window.window_handle().window_id();
     let keys: Vec<String> = cards.iter().map(Card::key).collect();
+    // A window closed takes its cards as you left them with it.
+    let open: Vec<WindowId> = cx.windows().iter().map(|window| window.window_id()).collect();
+    cx.default_global::<Windows>().0.retain(|window, _| open.contains(window));
     let (open, more) = shown(&keys, cx.default_global::<Windows>().0.entry(id).or_default());
     if open.is_empty() {
         return None;
@@ -257,6 +269,24 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_window_closed_takes_its_cards_as_left_with_it(cx: &mut TestAppContext) {
+        let one = || Shown(vec![("sync", Trouble::new("The vault is not synced."))]);
+        let first = cx.add_window(|_, _| one());
+        let mut seen = gpui::VisualTestContext::from_window(*first, cx);
+        seen.run_until_parked();
+        let gone = first.window_id();
+        let close = seen.debug_bounds("sync-close").unwrap().center();
+        seen.simulate_click(close, Modifiers::default());
+        seen.run_until_parked();
+        let kept = |cx: &mut TestAppContext| cx.update(|cx| cx.global::<Windows>().0.contains_key(&gone));
+        assert!(kept(cx), "closed in it: kept for it");
+        first.update(cx, |_, window, _| window.remove_window()).unwrap();
+        let second = cx.add_window(|_, _| one());
+        gpui::VisualTestContext::from_window(*second, cx).run_until_parked();
+        assert!(!kept(cx), "gone with its window");
+    }
+
+    #[gpui::test]
     fn past_three_the_oldest_fold_into_more_which_opens_them(cx: &mut TestAppContext) {
         let five = ["a", "b", "c", "d", "e"].map(|selector| (selector, Trouble::new(format!("{selector} failed."))));
         let (_, cx) = cx.add_window_view(|_, _| Shown(five.to_vec()));
@@ -273,6 +303,18 @@ mod tests {
 
     fn keys(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn a_fact_and_its_why_read_as_one() {
+        assert_eq!(
+            fact_then_why("board core not renamed", "board `web` already exists"),
+            "board core not renamed: board `web` already exists"
+        );
+        assert_eq!(
+            fact_then_why("fix-auth moved to web", "This task's folder stayed on core."),
+            "fix-auth moved to web. This task's folder stayed on core."
+        );
     }
 
     #[test]
