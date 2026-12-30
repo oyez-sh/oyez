@@ -10,7 +10,7 @@ use std::process::Command;
 use oyez_core::json::Json;
 use oyez_core::updates::{Earlier, Version};
 
-use crate::bundle::Signing;
+use crate::bundle::{self, Identity, Signing};
 
 /// The release's bundle identifier, from `oyez.sh`, for good: settings, permissions and the cask
 /// all hang on it. The app's own, so the two never differ: only a release checks for updates.
@@ -43,27 +43,12 @@ pub fn gh_as(token: &str) -> Command {
 /// `releases/latest/download/oyez.dmg` always serves the newest.
 pub const DMG: &str = "oyez.dmg";
 
-/// A Developer ID identity in the keychain: its certificate's SHA-1, which `codesign` is given so
-/// two certificates of the same name are never confused, and its name, to say.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Identity {
-    pub sha1: String,
-    pub name: String,
-}
-
 /// The one Developer ID Application identity in `found`, what
 /// `security find-identity -v -p codesigning` says; none, or several, said as what to do.
 pub fn developer_id(found: &str) -> Result<Identity, String> {
-    // `  1) <SHA-1> "<name>"`, one a line.
-    let identities: Vec<Identity> = found
-        .lines()
-        .filter_map(|line| {
-            let (_, rest) = line.trim().split_once(") ")?;
-            let (sha1, name) = rest.split_once(' ')?;
-            let name = name.trim().strip_prefix('"')?.strip_suffix('"')?;
-            name.starts_with("Developer ID Application: ")
-                .then(|| Identity { sha1: sha1.to_string(), name: name.to_string() })
-        })
+    let identities: Vec<Identity> = bundle::identities(found)
+        .into_iter()
+        .filter(|identity| identity.name.starts_with("Developer ID Application: "))
         .collect();
     match identities.as_slice() {
         [one] => Ok(one.clone()),
