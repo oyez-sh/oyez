@@ -257,7 +257,8 @@ mod tests {
                 (task.as_str() == "rotate-secrets" && column == "review").then(|| card.clone())
             }
         };
-        let failed = sections(&vault(), &agents, &rotate(Card::Failed("x".into())), &[], &[id("rotate-secrets")], "");
+        let card = Card::Failed { hook: "x".into(), repo: None, at: SystemTime::now() };
+        let failed = sections(&vault(), &agents, &rotate(card), &[], &[id("rotate-secrets")], "");
         assert_eq!(failed[0].rows[0].dot, Some(RowState::Failed), "a check failed: coral, as on its card");
         let hook = Card::Running { hook: "push".into(), since: SystemTime::now() };
         let running = sections(&vault(), &agents, &rotate(hook), &[], &[id("rotate-secrets")], "");

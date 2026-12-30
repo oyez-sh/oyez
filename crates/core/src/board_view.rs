@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use crate::agents::{Agents, Lit};
 use crate::checks::Card;
 use crate::date;
+use crate::meta_line;
 use crate::task::TaskId;
 use crate::vault::{Board, NO_STATUS};
 
@@ -42,22 +43,55 @@ pub struct RowView {
     pub title: String,
     pub state: RowState,
     pub assignee: Option<String>,
-    /// Its quiet meta line: `<id>`, what its code changed, `bell`, and when it last changed while
-    /// nothing is doing (`small-task · +2 −2 · 13m ago`).
-    pub meta: String,
-    /// What is doing in it now, and for how long, said after `meta` (`testing 16s`): the word in
-    /// the primary tone (`oyez-board-calm`).
-    pub doing: Option<Doing>,
-    /// A check that failed in its column, said after its meta in coral (`× cargo test failed`).
-    pub failed_check: Option<String>,
+    /// Its meta line's quiet parts, first to last: its id, what its code changed, its checks,
+    /// `bell` (`small-task · +2 −2 · ✓ 2 checks`), cut to its column by `meta_line::fit`.
+    pub parts: Vec<String>,
+    /// The one thing at its end, kept whole: what is doing in it, a hook that failed, else when it
+    /// last changed. What its dot says, it does not (David, 30 December 2026).
+    pub last: Option<Last>,
+}
+
+impl RowView {
+    /// Its meta line, whole: `small-task · +2 −2 · 13m ago`.
+    pub fn meta(&self) -> String {
+        let last = self.last.as_ref().map(Last::text);
+        self.parts.iter().map(String::as_str).chain(last.as_deref()).collect::<Vec<_>>().join(meta_line::SEPARATOR)
+    }
+}
+
+/// What a card's meta line ends with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Last {
+    /// When it last changed, quiet: `13m ago`, `done 2d ago`.
+    Age(String),
+    /// What is doing in it now, and for how long.
+    Doing(Doing),
+    /// A hook that failed in its column: `hook failed` in coral; under the pointer, `what` failed
+    /// and its `context`, quiet (`bring main in failed`, `in oyez · 4m ago`).
+    Failed { what: String, context: String },
+}
+
+impl Last {
+    /// What a failure says on its card (David, 30 December 2026).
+    pub const FAILED: &str = "hook failed";
+
+    pub fn text(&self) -> String {
+        match self {
+            Last::Age(age) => age.clone(),
+            Last::Doing(Doing { word: Some(word), time }) if !time.is_empty() => format!("{word} {time}"),
+            Last::Doing(Doing { word, time }) => word.clone().unwrap_or_else(|| time.clone()),
+            Last::Failed { .. } => Last::FAILED.to_string(),
+        }
+    }
 }
 
 /// What a task's agents, commands or hooks are doing, as its card says it: `testing`, `running`,
-/// `thinking`, `needs permission`, `needs you`, `done`, `quiet`, for several agents
-/// `2 agents, 1 needs you`, or the hook running (`push`); and for how long (`16s`, `4m`).
+/// `needs permission`, `quiet`, for several agents `2 agents, 1 needs you`, or the hook running
+/// (`push`), the word in the primary tone (`oyez-board-calm`); none where its dot says it (an
+/// agent thinking, waiting on you, done); and for how long (`16s`, `4m`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Doing {
-    pub word: String,
+    pub word: Option<String>,
     pub time: String,
 }
 
@@ -90,65 +124,60 @@ pub fn columns(
         // else an agent at work thinks. Nothing doing: when it last changed.
         let for_how_long = |since: SystemTime| date::short(now.duration_since(since).unwrap_or_default());
         let agents_say = |since: Option<SystemTime>| {
-            Some(Doing { word: working.words()?, time: since.map(for_how_long).unwrap_or_default() })
+            let (word, time) = (working.words(), since.map(for_how_long).unwrap_or_default());
+            (word.is_some() || !time.is_empty()).then_some(Doing { word, time })
         };
         let several = working.working + working.needs_you + working.done > 1;
         let doing = match agents.running(&task.id) {
             _ if working.needs_you + working.done > 0 || several => agents_say(working.since),
             Some(running) => Some(match running.quiet_since {
-                Some(quiet) => Doing { word: "quiet".into(), time: for_how_long(quiet) },
+                Some(quiet) => Doing { word: Some("quiet".into()), time: for_how_long(quiet) },
                 None => {
                     let line = running.line.as_deref().unwrap_or_default();
                     let word = if crate::results::might_say(line) { "testing" } else { "running" };
-                    Doing { word: word.into(), time: for_how_long(running.started) }
+                    Doing { word: Some(word.into()), time: for_how_long(running.started) }
                 }
             }),
-            None if working.working > 0 => {
-                Some(Doing { word: "thinking".into(), time: working.since.map(for_how_long).unwrap_or_default() })
-            }
+            None if working.working > 0 => agents_say(working.since),
             None => None,
         };
-        // Its checks in the column it is in: passing ones said with its code, a failure apart, in
-        // coral, a hook running as what it is doing.
+        // Its checks in the column it is in: passing ones said with its code, a failure in place
+        // of what is doing (the dot says an agent is at it), a hook running as what it is doing.
         let card = checks(&task.id, column);
         let state = state(working.lit(), card.as_ref(), index == last);
-        let (checked, failed_check, doing) = match card {
-            Some(Card::Said(words)) => (Some(words), None, doing),
-            Some(Card::Failed(words)) => (None, Some(words), doing),
+        let (checked, last_part) = match card {
+            Some(Card::Said(words)) => (Some(words), doing.map(Last::Doing)),
+            Some(Card::Failed { hook, repo, at }) => {
+                let ago = date::ago(now.duration_since(at).unwrap_or_default());
+                let context = match repo {
+                    Some(repo) => say!("in {repo} \u{b7} {ago}"),
+                    None => ago,
+                };
+                let title = hook;
+                (None, Some(Last::Failed { what: say!("{title} failed"), context }))
+            }
             // As a command says itself (`push 3s`), unless an agent says first.
             Some(Card::Running { hook, since }) if working.lit().is_none() => {
-                (None, None, Some(Doing { word: hook, time: for_how_long(since) }))
+                (None, Some(Last::Doing(Doing { word: Some(hook), time: for_how_long(since) })))
             }
-            Some(Card::Running { .. }) | None => (None, None, doing),
+            Some(Card::Running { .. }) | None => (None, doing.map(Last::Doing)),
         };
-        // What is happening now (what it is doing, a check that failed) says more than its age,
-        // and in its place a narrow column cuts neither.
-        let age = match (&doing, &failed_check) {
-            (Some(_), _) | (_, Some(_)) => None,
-            (None, None) => task.modified.map(|since| {
+        // What is happening now says more than its age, and takes its place.
+        let last_part = last_part.or_else(|| {
+            task.modified.map(|since| {
                 let ago = date::ago(now.duration_since(since).unwrap_or_default());
                 // Done, and when (`done 2d ago`).
-                if index == last { format!("done {ago}") } else { ago }
-            }),
-        };
+                Last::Age(if index == last { format!("done {ago}") } else { ago })
+            })
+        });
+        let bell = rang.contains(&task.id).then(|| "bell".to_string());
         columns[index].rows.push(RowView {
             id: task.id.clone(),
             title: task.title.clone().unwrap_or_else(|| task.id.to_string()),
             state,
             assignee: task.assignee.clone(),
-            meta: {
-                let bell = rang.contains(&task.id).then_some("bell");
-                let code = code(&task.id);
-                let parts: Vec<&str> =
-                    [Some(task.id.as_str()), code.as_deref(), checked.as_deref(), bell, age.as_deref()]
-                        .into_iter()
-                        .flatten()
-                        .collect();
-                parts.join(" \u{b7} ")
-            },
-            doing,
-            failed_check,
-            // In the column laid out for review, whatever its name.
+            parts: [Some(task.id.to_string()), code(&task.id), checked, bell].into_iter().flatten().collect(),
+            last: last_part,
         });
     }
     columns
@@ -205,7 +234,7 @@ pub fn state(lit: Option<Lit>, checks: Option<&Card>, in_last_column: bool) -> R
         Some(Lit::Waiting) => RowState::Waiting,
         None => match checks {
             Some(Card::Running { .. }) => RowState::Automating,
-            Some(Card::Failed(_)) => RowState::Failed,
+            Some(Card::Failed { .. }) => RowState::Failed,
             _ if in_last_column => RowState::Done,
             _ => RowState::Idle,
         },
@@ -280,7 +309,7 @@ mod tests {
         let code = |id: &TaskId| (id.as_str() == "pane-layout").then(|| "+184 \u{2212}22".to_string());
         let columns =
             columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &code, &|_, _| None);
-        assert_eq!(columns[2].rows[0].meta, "pane-layout \u{b7} +184 \u{2212}22 \u{b7} 6m ago");
+        assert_eq!(columns[2].rows[0].meta(), "pane-layout \u{b7} +184 \u{2212}22 \u{b7} 6m ago");
     }
 
     #[test]
@@ -298,13 +327,13 @@ mod tests {
             (fix.title.as_str(), fix.state, fix.assignee.as_deref()),
             ("Fix auth", RowState::Idle, Some("david"))
         );
-        assert_eq!(fix.meta, "fix-auth \u{b7} 14m ago");
+        assert_eq!(fix.meta(), "fix-auth \u{b7} 14m ago");
         let untitled = row(2);
         assert_eq!(untitled.title, "untitled", "no heading: the id");
         assert_eq!(untitled.state, RowState::Idle, "in review, its dot is its agents', as any task's");
-        assert_eq!(untitled.meta, "untitled \u{b7} 2d ago");
+        assert_eq!(untitled.meta(), "untitled \u{b7} 2d ago");
         assert_eq!(row(3).state, RowState::Done, "the last column");
-        assert_eq!(row(3).meta, "shipped \u{b7} done 3d ago", "done, and when (`oyez-board`)");
+        assert_eq!(row(3).meta(), "shipped \u{b7} done 3d ago", "done, and when (`oyez-board`)");
     }
 
     #[test]
@@ -315,7 +344,7 @@ mod tests {
             ("boards/b/stopped.md", "---\nstatus: review\n---\n# Stopped\n", 1),
             ("boards/b/fixing.md", "---\nstatus: review\n---\n# Fixing\n", 1),
         ]);
-        let failed = |_: &TaskId, _: &str| Some(Card::Failed("\u{d7} cargo test failed".to_string()));
+        let failed = |_: &TaskId, _: &str| Some(Card::Failed { hook: "cargo test".into(), repo: None, at: now });
         let mut agents = Agents::default();
         agents.report(&TaskId::parse("fixing").unwrap(), PaneId(0), Report::Working, now);
         let columns = columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &agents, &|_| None, &failed);
@@ -342,13 +371,14 @@ mod tests {
         let row = |id: &str| columns.iter().flat_map(|c| &c.rows).find(|row| row.id.as_str() == id).unwrap().clone();
         let pushing = row("pushing");
         assert_eq!(pushing.state, RowState::Automating, "its hooks at work: violet");
-        assert_eq!(pushing.doing, Some(Doing { word: "push".into(), time: "3s".into() }), "the hook, as `testing 16s`");
-        assert_eq!(pushing.meta, "pushing", "what it is doing in place of its age");
+        let push = Last::Doing(Doing { word: Some("push".into()), time: "3s".into() });
+        assert_eq!(pushing.last, Some(push), "the hook, as `testing 16s`");
+        assert_eq!(pushing.meta(), "pushing \u{b7} push 3s", "what it is doing in place of its age");
         assert_eq!(row("fixing").state, RowState::Working, "an agent at work says so first");
-        assert_eq!(row("fixing").doing.unwrap().word, "thinking");
+        assert_eq!(row("fixing").meta(), "fixing \u{b7} 0s", "thinking: its dot says it, its line for how long");
         assert_eq!(row("asking").state, RowState::Waiting);
         assert_eq!(state(None, Some(&Card::Running { hook: "push".into(), since }), true), RowState::Automating);
-        assert_eq!(state(None, Some(&Card::Failed("x".into())), false), RowState::Failed);
+        assert_eq!(state(None, Some(&Card::Failed { hook: "x".into(), repo: None, at: now }), false), RowState::Failed);
         assert_eq!(state(None, Some(&Card::Said("\u{2713} 1 check".into())), true), RowState::Done);
     }
 
@@ -369,18 +399,19 @@ mod tests {
         agents.report(&id("pane-layout"), PaneId(0), Report::Done, minutes_ago(6));
         let columns = columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &agents, &|_| None, &|_, _| None);
         let row = |id: &str| columns.iter().flat_map(|c| &c.rows).find(|row| row.id.as_str() == id).unwrap().clone();
-        let doing = |word: &str, time: &str| Some(Doing { word: word.into(), time: time.into() });
+        let doing = |word: &str, time: &str| Some(Last::Doing(Doing { word: Some(word.into()), time: time.into() }));
         let drag = row("drag-cards");
-        assert_eq!((drag.state, drag.meta.as_str()), (RowState::Working, "drag-cards"));
-        assert_eq!(drag.doing, doing("2 agents, 1 needs you", "12m"), "its agents, and since when: no age");
+        assert_eq!((drag.state, drag.parts.as_slice()), (RowState::Working, ["drag-cards".to_string()].as_slice()));
+        assert_eq!(drag.last, doing("2 agents, 1 needs you", "12m"), "its agents, and since when: no age");
         let layout = row("pane-layout");
-        assert_eq!((layout.state, layout.meta.as_str()), (RowState::Waiting, "pane-layout"));
-        assert_eq!(layout.doing, doing("done", "6m"), "a turn over is blue until seen, and says so");
-        let quiet = row("quiet");
         assert_eq!(
-            (quiet.state, quiet.meta.as_str(), quiet.doing.clone()),
-            (RowState::Idle, "quiet \u{b7} 30m ago", None)
+            (layout.state, layout.meta().as_str()),
+            (RowState::Waiting, "pane-layout \u{b7} 6m"),
+            "a turn over is blue until seen: its dot says it, its line since when"
         );
+        let quiet = row("quiet");
+        assert_eq!((quiet.state, quiet.meta().as_str()), (RowState::Idle, "quiet \u{b7} 30m ago"));
+        assert_eq!(quiet.last, Some(Last::Age("30m ago".into())));
 
         // A command running says itself, unless an agent waits on you.
         let running =
@@ -389,22 +420,22 @@ mod tests {
         agents.set_running(&id("drag-cards"), PaneId(0), Some(running));
         let again = super::columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &agents, &|_| None, &|_, _| None);
         let row = |id: &str| again.iter().flat_map(|c| &c.rows).find(|row| row.id.as_str() == id).unwrap().clone();
-        assert_eq!((row("quiet").meta.as_str(), row("quiet").doing), ("quiet", doing("testing", "4m")), "a test run");
-        assert_eq!(row("drag-cards").doing, doing("2 agents, 1 needs you", "12m"), "an agent waiting on you first");
+        assert_eq!(row("quiet").last, doing("testing", "4m"), "a test run");
+        assert_eq!(row("drag-cards").last, doing("2 agents, 1 needs you", "12m"), "an agent waiting on you first");
         // One agent at work: what it runs says the word, else it thinks.
         agents.report(&id("quiet"), PaneId(1), Report::Working, minutes_ago(3));
         agents.set_running(&id("quiet"), PaneId(0), None);
         let thinking =
             super::columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &agents, &|_| None, &|_, _| None);
         let quiet = thinking.iter().flat_map(|c| &c.rows).find(|row| row.id.as_str() == "quiet").unwrap();
-        assert_eq!(quiet.doing, doing("thinking", "3m"));
+        assert_eq!(quiet.meta(), "quiet \u{b7} 3m", "thinking: its dot says it");
         let build =
             crate::agents::Running { line: Some("cargo build".into()), started: minutes_ago(1), quiet_since: None };
         agents.set_running(&id("quiet"), PaneId(2), Some(build));
         let running =
             super::columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &agents, &|_| None, &|_, _| None);
         let quiet = running.iter().flat_map(|c| &c.rows).find(|row| row.id.as_str() == "quiet").unwrap();
-        assert_eq!(quiet.doing, doing("running", "1m"), "another command");
+        assert_eq!(quiet.last, doing("running", "1m"), "another command");
     }
 
     #[test]
@@ -418,18 +449,23 @@ mod tests {
         ]);
         let checks = |task: &TaskId, column: &str| match (task.as_str(), column) {
             ("passed", "review") => Some(Card::Said("\u{2713} 2 checks".to_string())),
-            ("failed", "done") => Some(Card::Failed("\u{d7} cargo test failed".to_string())),
+            ("failed", "done") => Some(Card::Failed {
+                hook: "bring main in".into(),
+                repo: Some("oyez".into()),
+                at: now - Duration::from_secs(240),
+            }),
             _ => None,
         };
         let columns = columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &checks);
         let row = |id: &str| columns.iter().flat_map(|c| &c.rows).find(|row| row.id.as_str() == id).unwrap().clone();
         let passed = row("passed");
-        assert_eq!(passed.meta, "passed \u{b7} \u{2713} 2 checks \u{b7} 6m ago", "as drawn: after its code");
+        assert_eq!(passed.meta(), "passed \u{b7} \u{2713} 2 checks \u{b7} 6m ago", "as drawn: after its code");
         let failed = row("failed");
+        assert_eq!(failed.meta(), "failed \u{b7} hook failed", "in place of its age, as what it is doing is");
         assert_eq!(
-            (failed.meta.as_str(), failed.failed_check.as_deref()),
-            ("failed", Some("\u{d7} cargo test failed")),
-            "what failed in place of its age, as what it is doing is: a narrow column cut neither"
+            failed.last,
+            Some(Last::Failed { what: "bring main in failed".into(), context: "in oyez \u{b7} 4m ago".into() }),
+            "the whole of it, under the pointer (David, 30 December 2026)"
         );
     }
 
@@ -499,11 +535,12 @@ mod tests {
         let (vault, now) = board(&[("boards/b/fix-auth.md", "---\nstatus: todo\n---\n# Fix auth\n", 2)]);
         let rang = BTreeSet::from([TaskId::parse("fix-auth").unwrap()]);
         let shown = columns(vault.board("b").unwrap(), now, &rang, &Agents::default(), &|_| None, &|_, _| None);
-        assert_eq!(shown[0].rows[0].meta, "fix-auth \u{b7} bell \u{b7} 2m ago");
+        assert_eq!(shown[0].rows[0].meta(), "fix-auth \u{b7} bell \u{b7} 2m ago");
         let plain = Vault::from_raw([("boards/b/plain.md", "---\nstatus: todo\n---\n")]);
         let rang = BTreeSet::from([TaskId::parse("plain").unwrap()]);
         assert_eq!(
-            columns(plain.board("b").unwrap(), now, &rang, &Agents::default(), &|_| None, &|_, _| None)[0].rows[0].meta,
+            columns(plain.board("b").unwrap(), now, &rang, &Agents::default(), &|_| None, &|_, _| None)[0].rows[0]
+                .meta(),
             "plain \u{b7} bell"
         );
     }
@@ -519,6 +556,6 @@ mod tests {
             &|_| None,
             &|_, _| None,
         );
-        assert_eq!(columns[0].rows[0].meta, "plain");
+        assert_eq!(columns[0].rows[0].meta(), "plain");
     }
 }

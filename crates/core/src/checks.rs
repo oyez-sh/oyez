@@ -38,6 +38,8 @@ pub struct Check {
     pub said: Option<String>,
     /// Failed, its line (`Ran::failed_line`), unless it is the hook's name.
     pub line: Option<FailedLine>,
+    /// Failed in one of several repos: which.
+    pub repo: Option<String>,
 }
 
 impl Check {
@@ -54,8 +56,9 @@ pub enum Card {
     Said(String),
     /// A hook running, and since when: said as what the task is doing (`push 3s`), its dot violet.
     Running { hook: String, since: SystemTime },
-    /// One failed: in coral (`× cargo test failed`), its dot coral.
-    Failed(String),
+    /// One failed, and in which repo when it ran in several: `hook failed` in coral, its dot
+    /// coral, the whole of it under the pointer (`bring main in failed in oyez · 4m ago`).
+    Failed { hook: String, repo: Option<String>, at: SystemTime },
 }
 
 /// A task's column's hooks as they last ran: the column, when it landed there, each hook.
@@ -73,7 +76,8 @@ pub struct Checks {
 impl Checks {
     /// A run starting: each hook waiting its turn.
     pub fn started(column: &str, at: SystemTime, titles: &[String]) -> Checks {
-        let check = |title: &String| Check { title: title.clone(), state: State::Waiting, said: None, line: None };
+        let check =
+            |title: &String| Check { title: title.clone(), state: State::Waiting, said: None, line: None, repo: None };
         let checks = titles.iter().map(check).collect();
         Checks { column: column.to_string(), at, checks, since: None, back_in: None }
     }
@@ -99,6 +103,7 @@ impl Checks {
             None => ran.iter().find_map(said),
         };
         check.line = failed.and_then(|failed| failed.failed_line_beside(&check.title));
+        check.repo = failed.filter(|_| ran.len() > 1).and_then(|failed| failed.step.place.repo.clone());
     }
 
     /// Retried from hook `at`: it and those after it wait their turn again, the task moved to
@@ -106,7 +111,7 @@ impl Checks {
     pub fn retrying(&mut self, at: usize) {
         self.back_in = None;
         for check in self.checks.iter_mut().skip(at) {
-            (check.state, check.said, check.line) = (State::Waiting, None, None);
+            (check.state, check.said, check.line, check.repo) = (State::Waiting, None, None, None);
         }
     }
 
@@ -148,7 +153,7 @@ impl Checks {
             return None;
         }
         if let Some(failed) = self.checks.iter().find(|check| check.state == State::Failed) {
-            return Some(Card::Failed(format!("\u{d7} {} failed", failed.title)));
+            return Some(Card::Failed { hook: failed.title.clone(), repo: failed.repo.clone(), at: self.at });
         }
         if let Some((hook, since)) = self.hook_running() {
             return Some(Card::Running { hook: hook.to_string(), since });
@@ -200,6 +205,7 @@ impl Checks {
                 fields.push(("failed_line", Json::str(&line.text)));
                 fields.extend(line.number.map(|number| ("failed_at", Json::Int(number as i64))));
             }
+            fields.extend(check.repo.as_deref().map(|repo| ("repo", Json::str(repo))));
             Json::object(fields)
         });
         let at = self.at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
@@ -231,7 +237,8 @@ impl Checks {
                 number: entry.get("failed_at").and_then(Json::as_i64).and_then(|number| usize::try_from(number).ok()),
                 text: text.to_string(),
             });
-            Some(Check { title: entry.get("title")?.as_str()?.to_string(), state, said, line })
+            let repo = entry.get("repo").and_then(Json::as_str).map(String::from);
+            Some(Check { title: entry.get("title")?.as_str()?.to_string(), state, said, line, repo })
         };
         let checks = json.get("checks").and_then(Json::as_array).unwrap_or_default().iter().filter_map(check).collect();
         let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(at);
@@ -395,7 +402,7 @@ mod tests {
                 ("git push \u{b7} not run".into(), false),
             ]
         );
-        assert_eq!(checks.card("done"), Some(Card::Failed("\u{d7} cargo test failed".into())));
+        assert_eq!(checks.card("done"), Some(Card::Failed { hook: "cargo test".into(), repo: None, at: at(0) }));
         assert_eq!(checks.card("review"), None, "where they ran, only");
         let mut cancelled = Checks::started("done", at(0), &titles(&["a", "b"]));
         cancelled.ran(0, &[ran(Outcome::Ok, "")]);
@@ -425,9 +432,37 @@ mod tests {
             ],
             "a hook of one line by its command, not twice"
         );
-        assert_eq!(checks.card("done"), Some(Card::Failed("\u{d7} push failed".into())), "its card, short");
+        assert_eq!(
+            checks.card("done"),
+            Some(Card::Failed { hook: "push".into(), repo: None, at: at(0) }),
+            "its card, short"
+        );
         let back = Checks::from_json(&Json::parse(&checks.to_json().to_string()).unwrap()).unwrap();
         assert_eq!(back, checks, "kept");
+    }
+
+    #[test]
+    fn a_failure_in_one_of_several_repos_says_which() {
+        let in_repo = |outcome, repo: &str| {
+            let ran = ran(outcome, "");
+            Ran { step: Step { place: Place { dir: "/w".into(), repo: Some(repo.into()) }, ..ran.step }, ..ran }
+        };
+        let mut checks = Checks::started("review", at(0), &titles(&["bring main in"]));
+        checks.ran(0, &[in_repo(Outcome::Ok, "oyez"), in_repo(Outcome::Failed(Some(1)), "oyez-site")]);
+        let failed = Some(Card::Failed { hook: "bring main in".into(), repo: Some("oyez-site".into()), at: at(0) });
+        assert_eq!(checks.card("review"), failed);
+        let back = Checks::from_json(&Json::parse(&checks.to_json().to_string()).unwrap()).unwrap();
+        assert_eq!(back, checks, "kept");
+        let mut one = Checks::started("review", at(0), &titles(&["bring main in"]));
+        one.ran(0, &[in_repo(Outcome::Failed(Some(1)), "oyez")]);
+        assert_eq!(
+            one.card("review"),
+            Some(Card::Failed { hook: "bring main in".into(), repo: None, at: at(0) }),
+            "one repo: no need"
+        );
+        one.retrying(0);
+        one.ran(0, &[in_repo(Outcome::Ok, "oyez"), in_repo(Outcome::Ok, "oyez-site")]);
+        assert_eq!(one.checks[0].repo, None, "passed: where it failed is gone");
     }
 
     #[test]
@@ -451,7 +486,7 @@ mod tests {
         checks.ran(0, &[ran(Outcome::Failed(Some(1)), "")]);
         checks.stopped();
         checks.went_back("review");
-        let failed = Some(Card::Failed("\u{d7} merge into main failed".into()));
+        let failed = Some(Card::Failed { hook: "merge into main".into(), repo: None, at: at(0) });
         assert_eq!(checks.card("review"), failed, "where it went back to");
         assert_eq!(checks.card("todo"), None);
         let back = Checks::from_json(&Json::parse(&checks.to_json().to_string()).unwrap()).unwrap();
@@ -489,7 +524,11 @@ mod tests {
         let old =
             r#"{"schema":1,"column":"done","at":5,"checks":[{"title":"push","state":"failed"}],"stayed_in":"review"}"#;
         let checks = Checks::from_json(&Json::parse(old).unwrap()).unwrap();
-        assert_eq!(checks.card("done"), Some(Card::Failed("\u{d7} push failed".into())), "said where they ran");
+        assert_eq!(
+            checks.card("done"),
+            Some(Card::Failed { hook: "push".into(), repo: None, at: at(5) }),
+            "said where they ran"
+        );
         assert_eq!(checks.card("review"), None);
     }
 
