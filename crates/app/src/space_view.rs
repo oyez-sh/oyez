@@ -2214,7 +2214,7 @@ impl SpaceView {
     }
 
     /// One node of the tree: a pane, or a split with its divider between its two children.
-    fn node(&self, node: &Node, cx: &mut Context<Self>) -> AnyElement {
+    fn node(&self, node: &Node, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match node {
             Node::Pane(tabs) => {
                 let measured = self.measured.clone();
@@ -2234,7 +2234,7 @@ impl SpaceView {
                         .bg(Hsla::from(colour::GROUND).opacity(1.0 - strength))
                 });
                 // Two tabs or more: their strip, which is the pane's header.
-                let strip = (tabs.tabs().len() > 1).then(|| self.strip(tabs, cx));
+                let strip = (tabs.tabs().len() > 1).then(|| self.strip(tabs, window, cx));
                 // One tab: its header is where a dragged tab joins it, and where the pane is dragged
                 // from, as its tab.
                 let header = strip.is_none().then(|| {
@@ -2319,9 +2319,9 @@ impl SpaceView {
                     .flex()
                     .when(row, |d| d.flex_row())
                     .when(!row, |d| d.flex_col())
-                    .child(side(split.ratio, self.node(&split.first, cx)))
+                    .child(side(split.ratio, self.node(&split.first, window, cx)))
                     .child(self.divider(id, axis, cx))
-                    .child(side(1.0 - split.ratio, self.node(&split.second, cx)))
+                    .child(side(1.0 - split.ratio, self.node(&split.second, window, cx)))
                     .child(record(move |bounds| {
                         measured.borrow_mut().splits.insert(id, bounds);
                     }))
@@ -2333,7 +2333,7 @@ impl SpaceView {
     /// A pane's strip of tabs (`oyez-tabs`): each its dot, its label and, under the pointer, its
     /// close; the one shown on the ground, joined to its pane; a `+`; and at the right what the
     /// shown tab's header would say there.
-    fn strip(&self, tabs: &Tabs, cx: &mut Context<Self>) -> AnyElement {
+    fn strip(&self, tabs: &Tabs, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let shown = tabs.shown();
         let reduce_motion = cx.reduce_motion();
         let items: Vec<AnyElement> =
@@ -2346,6 +2346,14 @@ impl SpaceView {
             (None, Some(FilePane::Hooks(_))) => None,
             (None, None) => None,
         };
+        // Files let go over the strip go to the terminal it shows, as over a lone pane's header.
+        let drop = self.panes.get(&shown).map(|terminal| {
+            let terminal = terminal.downgrade();
+            crate::file_drop::zone(("strip-file-drop", shown.0), window, cx, move |paths, window, cx| {
+                // A tab closed under the drop takes nothing.
+                let _ = terminal.update(cx, |terminal, cx| terminal.drop_files(paths, window, cx));
+            })
+        });
         let measured = self.measured.clone();
         div()
             .debug_selector(|| "tab-strip".into())
@@ -2376,6 +2384,7 @@ impl SpaceView {
             .child(record(move |bounds| {
                 measured.borrow_mut().strips.insert(shown, bounds);
             }))
+            .children(drop)
             .into_any_element()
     }
 
@@ -2705,7 +2714,7 @@ impl Render for SpaceView {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::end_drag))
             .when(dragging == Some(Axis::Row), |d| d.cursor_col_resize())
             .when(dragging == Some(Axis::Column), |d| d.cursor_row_resize())
-            .child(self.node(self.layout.root(), cx))
+            .child(self.node(self.layout.root(), window, cx))
             .children(self.tab_menu_element(cx))
     }
 }
@@ -5313,6 +5322,63 @@ mod tests {
         cx.simulate_click(bounds.center(), Modifiers::default());
         settle(cx);
         assert_eq!(focused(&space, cx), left);
+    }
+
+    #[gpui::test]
+    fn files_dropped_go_to_the_pane_under_the_pointer_not_the_focused_one(cx: &mut TestAppContext) {
+        let (space, cx) = space(cx);
+        cx.simulate_keystrokes("cmd-d");
+        settle(cx);
+        let [left, right] = panes(&space, cx)[..] else { panic!("two panes") };
+        assert_eq!(focused(&space, cx), right);
+        let bounds = space.read_with(cx, |space, _| space.measured.borrow().panes[&PaneId(left)]);
+        crate::test_support::drop_files(&["/tmp/dropped.txt"], bounds.center(), cx);
+        let terminals = space.read_with(cx, |space, _| [left, right].map(|pane| space.panes[&PaneId(pane)].clone()));
+        let typed = crate::test_support::until(|| {
+            settle(cx);
+            screen_of(&terminals[0], cx).contains("/tmp/dropped.txt")
+        });
+        assert!(typed, "{}", screen_of(&terminals[0], cx));
+        assert!(!screen_of(&terminals[1], cx).contains("dropped"), "{}", screen_of(&terminals[1], cx));
+        assert_eq!(focused(&space, cx), left, "and it has the keyboard");
+    }
+
+    #[gpui::test]
+    fn files_dragged_back_out_are_never_typed_by_a_tab_dropped_after(cx: &mut TestAppContext) {
+        let (space, cx) = space(cx);
+        cx.simulate_keystrokes("cmd-d");
+        settle(cx);
+        let [left, right] = panes(&space, cx)[..] else { panic!("two panes") };
+        let over = found(cx, format!("pane-{left}")).unwrap().center();
+        crate::test_support::drag_files_in(&["/tmp/dropped.txt"], over, cx);
+        cx.simulate_event(gpui::FileDropEvent::Exited);
+        settle(cx);
+        drag_from(cx, format!("pane-header-{right}"), over, false);
+        assert_eq!(strips(&space, cx), [vec![left, right]], "the tab landed");
+        // Typed after anything the tab's drop typed: once it shows, the drop's would have.
+        let terminal = space.read_with(cx, |space, _| space.panes[&PaneId(left)].clone());
+        let after = [std::path::PathBuf::from("/tmp/after")];
+        cx.update(|window, cx| terminal.update(cx, |terminal, cx| terminal.drop_files(&after, window, cx)));
+        let typed = crate::test_support::until(|| {
+            settle(cx);
+            screen_of(&terminal, cx).contains("/tmp/after")
+        });
+        assert!(typed && !screen_of(&terminal, cx).contains("dropped"), "{}", screen_of(&terminal, cx));
+    }
+
+    #[gpui::test]
+    fn files_dropped_on_a_tab_strip_go_to_its_shown_pane(cx: &mut TestAppContext) {
+        let (space, cx) = space(cx);
+        cx.simulate_keystrokes("cmd-t");
+        settle(cx);
+        let shown = space.read_with(cx, |space, _| space.focused_terminal().cloned()).unwrap();
+        let strip = cx.debug_bounds("tab-strip").unwrap();
+        crate::test_support::drop_files(&["/tmp/dropped.txt"], strip.center(), cx);
+        let typed = crate::test_support::until(|| {
+            settle(cx);
+            screen_of(&shown, cx).contains("/tmp/dropped.txt")
+        });
+        assert!(typed, "{}", screen_of(&shown, cx));
     }
 
     #[gpui::test]

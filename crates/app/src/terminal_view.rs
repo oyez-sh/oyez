@@ -1292,6 +1292,13 @@ impl TerminalView {
         }
     }
 
+    /// Files dragged in from Finder and let go over the pane: their paths typed at the prompt, as
+    /// ⌘V types copied files, and the keyboard here to go on typing.
+    pub fn drop_files(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        self.paste_text(&oyez_core::pasted::line(paths));
+        window.focus(&self.focus, cx);
+    }
+
     fn paste_text(&mut self, text: &str) {
         if let Ok(session) = &self.session {
             session.paste(text);
@@ -1526,7 +1533,7 @@ impl Focusable for TerminalView {
 }
 
 impl Render for TerminalView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The pane's agent: its dot before the name, what it said at the right (`thinking`).
         let agent_dot = self.agent.as_ref().map(|agent| {
             let state = DotState::of_agent(agent);
@@ -1595,7 +1602,9 @@ impl Render for TerminalView {
                     .child(format!("exited · {code}"))
             })),
         };
+        let view = cx.entity().downgrade();
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -1617,6 +1626,10 @@ impl Render for TerminalView {
             .on_action(cx.listener(|view, _: &FindPrevious, _, cx| view.step(false, cx)))
             .children(header)
             .child(body.children(find_bar))
+            .child(crate::file_drop::zone("file-drop", window, cx, move |paths, window, cx| {
+                // A pane closed under the drop takes nothing.
+                let _ = view.update(cx, |view, cx| view.drop_files(paths, window, cx));
+            }))
     }
 }
 
@@ -2703,6 +2716,62 @@ mod tests {
             "{}",
             screen(&view, cx)
         );
+    }
+
+    #[gpui::test]
+    fn files_dropped_from_finder_type_their_paths(cx: &mut TestAppContext) {
+        let (view, cx) = pane("printf 'ready'; exec cat", "ready", cx);
+        crate::test_support::drop_files(&["/Users/me/Shot 1.png", "/tmp/b.txt"], point(px(60.), px(80.)), cx);
+        assert!(
+            wait_for(&view, cx, |view, cx| screen(view, cx).contains("'/Users/me/Shot 1.png' /tmp/b.txt")),
+            "{}",
+            screen(&view, cx)
+        );
+    }
+
+    #[gpui::test]
+    fn files_dropped_right_after_typing_still_land(cx: &mut TestAppContext) {
+        // Typed into, then dragged onto from Finder, which brings the window no mouse move of its
+        // own: GPUI's hover says the pointer is nowhere after a key press.
+        let (view, cx) = pane("printf 'ready'; exec cat", "ready", cx);
+        cx.simulate_input("see ");
+        crate::test_support::drop_files(&["/tmp/b.txt"], point(px(60.), px(80.)), cx);
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("see /tmp/b.txt")), "{}", screen(&view, cx));
+    }
+
+    /// A pane under a layer that takes the pointer, as a sheet's backdrop does.
+    struct Covered(Entity<TerminalView>);
+
+    impl Render for Covered {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let cover = div().absolute().top_0().left_0().size_full().occlude();
+            div().relative().size_full().child(self.0.clone()).child(cover)
+        }
+    }
+
+    #[gpui::test]
+    fn files_dropped_on_what_covers_a_pane_never_reach_it(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let program = Some(("/bin/sh".to_string(), vec!["-c".to_string(), "printf 'ready'; exec cat".to_string()]));
+        let (covered, cx) = cx.add_window_view(|window, cx| {
+            Covered(cx.new(|cx| TerminalView::new(program, None, HashMap::new(), window, cx)))
+        });
+        let view = covered.read_with(cx, |covered, _| covered.0.clone());
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("ready")), "{}", screen(&view, cx));
+        crate::test_support::drop_files(&["/tmp/dropped.txt"], point(px(60.), px(80.)), cx);
+        // Typed after anything the drop typed: once it shows, the drop's would have.
+        view.update(cx, |view, _| view.paste_text("after"));
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("after")), "{}", screen(&view, cx));
+        assert!(!screen(&view, cx).contains("dropped"), "{}", screen(&view, cx));
+    }
+
+    #[gpui::test]
+    fn the_pane_files_are_dropped_on_takes_the_keyboard(cx: &mut TestAppContext) {
+        let (view, cx) = pane("printf 'ready'; exec cat", "ready", cx);
+        cx.update(|window, cx| window.blur(cx));
+        crate::test_support::drop_files(&["/tmp/b.txt"], point(px(60.), px(80.)), cx);
+        cx.run_until_parked();
+        assert!(cx.update(|window, cx| view.focus_handle(cx).is_focused(window)));
     }
 
     #[gpui::test]
