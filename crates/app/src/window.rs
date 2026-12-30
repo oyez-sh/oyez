@@ -620,18 +620,29 @@ pub fn agents_said(agents: &Entity<AgentsModel>, cx: &App) -> (Option<String>, O
     (working, (waiting > 0).then(|| format!("{waiting} waiting on you")))
 }
 
-/// `oyez hit a bug last time · show report`, in coral, once after a panic (`crate::crashes`).
+/// `oyez hit a bug last time · show report · report it`, in coral, once after a panic
+/// (`crate::crashes`).
 fn crash_notice(cx: &App) -> Option<gpui::AnyElement> {
     crate::crashes::notice(cx)?;
+    let link = |id: &'static str, words: &'static str| {
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .cursor_pointer()
+            .text_color(colour::YOU)
+            .hover(|link| link.text_color(colour::YOU_HOVER))
+            .child(words)
+    };
+    let dot = || div().text_color(colour::QUIET).child("\u{b7}");
     let notice = div()
-        .id("crash-notice")
         .debug_selector(|| "crash-notice".into())
         .flex()
         .gap(px(layout::STATUS_DOT_GAP))
-        .cursor_pointer()
-        .on_click(|_, _, cx| crate::crashes::dismiss(cx))
         .child("oyez hit a bug last time")
-        .child(div().text_color(colour::YOU).child("show report"));
+        .child(dot())
+        .child(link("crash-show-report", "show report").on_click(|_, _, cx| crate::crashes::dismiss(cx)))
+        .child(dot())
+        .child(link("crash-report-it", "report it").on_click(|_, _, cx| crate::crashes::report_it(cx)));
     Some(notice.into_any_element())
 }
 
@@ -2449,12 +2460,38 @@ mod tests {
             })
         };
         assert!(until(cx, &|cx| bounds(cx, "crash-notice").is_some()), "said in the status bar");
-        let at = bounds(cx, "crash-notice").unwrap().center();
+        let at = bounds(cx, "crash-show-report").unwrap().center();
         cx.simulate_click(at, Modifiers::default());
         redraw(cx);
         assert!(bounds(cx, "crash-notice").is_none(), "said once");
         assert_eq!(oyez_core::crashes::unseen(&crashes.0), None, "not said at the next launch");
         assert!(report.exists(), "kept, to read");
+        assert_eq!(cx.opened_url(), None, "shown in Finder, not reported");
+    }
+
+    #[gpui::test]
+    fn a_panic_last_time_is_reported_as_a_new_issue_with_its_report(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let crashes = TempDir::new();
+        let said = oyez_core::crashes::report("index out of bounds", None, "0.4.0", "  0: main\n");
+        oyez_core::crashes::keep(&crashes.0, &said, std::time::SystemTime::now()).unwrap();
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::crashes::look(&crashes.0, cx));
+        let until = |cx: &mut VisualTestContext, done: &dyn Fn(&mut VisualTestContext) -> bool| {
+            crate::test_support::until(|| {
+                redraw(cx);
+                done(cx)
+            })
+        };
+        assert!(until(cx, &|cx| bounds(cx, "crash-report-it").is_some()), "beside show report");
+        let at = bounds(cx, "crash-report-it").unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        assert!(until(cx, &|cx| cx.opened_url().is_some()), "the browser, once the report is read");
+        let url = cx.opened_url().unwrap();
+        assert!(url.starts_with(oyez_core::feedback::ISSUES), "{url}");
+        assert!(url.contains("index%20out%20of%20bounds"), "its report: {url}");
+        assert!(bounds(cx, "crash-notice").is_none(), "said once");
+        assert_eq!(oyez_core::crashes::unseen(&crashes.0), None, "not said at the next launch");
     }
 
     #[gpui::test]
@@ -2833,6 +2870,47 @@ mod tests {
         shown_workspace(cx).update_in(cx, |w, window, cx| w.open_board("alpha", window, cx));
         redraw(cx);
         assert!(bounds(cx, "agents-none").is_some() && bounds(cx, "agents-connect-first").is_none());
+    }
+
+    #[gpui::test]
+    fn the_question_mark_beside_settings_opens_send_feedback_and_the_docs(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::feedback::init(cx));
+        let click = |cx: &mut VisualTestContext, selector: &'static str| {
+            let at = bounds(cx, selector).unwrap_or_else(|| panic!("{selector}")).center();
+            cx.simulate_click(at, Modifiers::default());
+            redraw(cx);
+        };
+        let settings = bounds(cx, "settings").expect("settings");
+        let help = bounds(cx, "help").expect("the ? in the sidebar's footer");
+        assert!(help.left() > settings.right() && help.top() == settings.top(), "beside settings");
+        assert!(bounds(cx, "help-menu").is_none(), "closed until asked");
+        click(cx, "help");
+        let menu = bounds(cx, "help-menu").expect("a click opens it");
+        assert!(menu.bottom() <= help.top(), "above it");
+        let sidebar = bounds(cx, "sidebar").unwrap();
+        let inset = gpui::px(layout::HELP_MENU_INSET);
+        assert_eq!((menu.left() - sidebar.left(), sidebar.right() - menu.right()), (inset, inset), "inset in it");
+        cx.simulate_keystrokes("escape");
+        redraw(cx);
+        assert!(bounds(cx, "help-menu").is_none(), "escape closes it");
+        click(cx, "help");
+        click(cx, "help");
+        assert!(bounds(cx, "help-menu").is_none(), "a click on it again closes it");
+        click(cx, "help");
+        cx.simulate_click(gpui::point(gpui::px(700.0), gpui::px(300.0)), Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "help-menu").is_none(), "a click anywhere else closes it");
+        click(cx, "help");
+        click(cx, "help-menu-docs");
+        assert_eq!(cx.opened_url().as_deref(), Some(crate::chrome::DOCS), "the docs, in the browser");
+        assert!(bounds(cx, "help-menu").is_none(), "a choice closes it");
+        click(cx, "help");
+        click(cx, "help-menu-feedback");
+        cx.run_until_parked();
+        let url = cx.opened_url().unwrap();
+        assert!(url.starts_with(oyez_core::feedback::ISSUES), "a new issue: {url}");
     }
 
     #[gpui::test]

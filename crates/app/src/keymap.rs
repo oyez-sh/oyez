@@ -122,6 +122,8 @@ pub enum Command {
     CheckForUpdates,
     /// About oyez (`oyez-about`): the box, its two lines, the licences.
     About,
+    /// A new issue on GitHub, in the browser, written for you to finish (`feedback.rs`).
+    SendFeedback,
     /// The board's done timeline (`oyez-done-timeline`), from the command palette.
     DoneTimeline,
     EditReposFile,
@@ -613,6 +615,7 @@ pub const KEYLESS: &[(Command, Scope)] = &[
     (Command::SyncNow, Scope::App),
     (Command::CheckForUpdates, Scope::App),
     (Command::About, Scope::App),
+    (Command::SendFeedback, Scope::App),
     (Command::DoneTimeline, Scope::App),
     (Command::EditReposFile, Scope::App),
     (Command::EditBoardFile, Scope::App),
@@ -666,6 +669,7 @@ impl Command {
             SyncNow => "Sync now",
             CheckForUpdates => "Check for updates",
             About => "About oyez",
+            SendFeedback => "Send feedback\u{2026}",
             DoneTimeline => "Done timeline",
             EditReposFile => "Edit repos.yml",
             EditBoardFile => "Edit board.yml",
@@ -911,6 +915,14 @@ mod tests {
         }
         assert_eq!(shown(SplitRight), "\u{2318}D");
         assert_eq!(shown(SyncNow), "", "no key: none shown");
+    }
+
+    #[test]
+    fn send_feedback_is_run_by_name_everywhere_with_no_key() {
+        let offered = |scopes: &[Scope]| named(scopes).into_iter().any(|(command, _)| command == SendFeedback);
+        assert!(offered(&[Scope::App]) && offered(IN_TERMINAL), "the app's, everywhere");
+        assert_eq!(SendFeedback.title(), Some("Send feedback\u{2026}"));
+        assert_eq!(shown(SendFeedback), "", "no key");
     }
 
     #[test]
