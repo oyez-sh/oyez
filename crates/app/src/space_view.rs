@@ -2350,6 +2350,7 @@ impl SpaceView {
         let drop = self.panes.get(&shown).map(|terminal| {
             let terminal = terminal.downgrade();
             crate::file_drop::zone(("strip-file-drop", shown.0), window, cx, move |paths, window, cx| {
+                // A tab closed under the drop takes nothing.
                 let _ = terminal.update(cx, |terminal, cx| terminal.drop_files(paths, window, cx));
             })
         });
@@ -5349,8 +5350,7 @@ mod tests {
         settle(cx);
         let [left, right] = panes(&space, cx)[..] else { panic!("two panes") };
         let over = found(cx, format!("pane-{left}")).unwrap().center();
-        let paths = gpui::ExternalPaths(std::iter::once(std::path::PathBuf::from("/tmp/dropped.txt")).collect());
-        cx.simulate_event(gpui::FileDropEvent::Entered { position: over, paths });
+        crate::test_support::drag_files_in(&["/tmp/dropped.txt"], over, cx);
         cx.simulate_event(gpui::FileDropEvent::Exited);
         settle(cx);
         drag_from(cx, format!("pane-header-{right}"), over, false);

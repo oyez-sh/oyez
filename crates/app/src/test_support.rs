@@ -176,10 +176,15 @@ fn until_within(hang: Duration, mut look: impl FnMut() -> bool) -> bool {
     }
 }
 
-/// Drags files at `paths` in from Finder and lets go of them at `over`, in the window's points.
-pub fn drop_files(paths: &[&str], over: gpui::Point<gpui::Pixels>, cx: &mut gpui::VisualTestContext) {
+/// Drags files at `paths` in from Finder, over `over`, in the window's points.
+pub fn drag_files_in(paths: &[&str], over: gpui::Point<gpui::Pixels>, cx: &mut gpui::VisualTestContext) {
     let paths = gpui::ExternalPaths(paths.iter().map(PathBuf::from).collect());
     cx.simulate_event(gpui::FileDropEvent::Entered { position: over, paths });
+}
+
+/// Drags files at `paths` in from Finder and lets go of them at `over`.
+pub fn drop_files(paths: &[&str], over: gpui::Point<gpui::Pixels>, cx: &mut gpui::VisualTestContext) {
+    drag_files_in(paths, over, cx);
     cx.simulate_event(gpui::FileDropEvent::Submit { position: over });
 }
 

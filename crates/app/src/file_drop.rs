@@ -29,8 +29,12 @@ pub fn zone(
         .left_0()
         .size_full()
         .on_drag_move(move |event: &DragMoveEvent<ExternalPaths>, _, cx| {
-            let paths = event.drag(cx).clone();
-            held.update(cx, |held, _| *held = Some(paths));
+            let paths = event.drag(cx);
+            // Every move of the drag says the same files: copied once, not once a move.
+            if held.read(cx).as_ref() != Some(paths) {
+                let paths = paths.clone();
+                held.update(cx, |held, _| *held = Some(paths));
+            }
         })
         .child(
             canvas(
