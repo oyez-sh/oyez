@@ -39,7 +39,7 @@ needs to place the DMG file again in the applications folder ... this flow can't
   rc (common on a fresh install) updates all the same.
 - **`oyez 0.4 installed · restart`**: *restart* quits oyez and opens it again from its bundle,
   the new version. With an agent working or a hook running (as ⌘Q asks, any vault), the line asks
-  first, `2 agents working · restart anyway?`, *restart anyway?* in coral; it goes back after 10 s.
+  first, `2 agents working · restart anyway?`, *restart anyway?* in coral; it goes back after 5 s.
   The new oyez is opened by a small `sh` started at the click, waiting on a pipe whose other end
   oyez holds: the system closing it as oyez exits is what runs `open -n`, nothing polled
   (`core::updates::when_gone`).
@@ -241,7 +241,7 @@ MEUCIQDf...base64...
    for the next launch.
 5. **Asked from the menu**, the check always answers: `oyez is up to date`, or
    `could not check for updates: <why>` (curl's words, `Could not resolve host: oyez.sh`), in
-   grey, gone after 10 s as a pull's note is (you just asked, so you saw it). A check asked while
+   grey, gone after 5 s as a pull's note is (you just asked, so you saw it). A check asked while
    one runs joins it. **On its own**, a feed it cannot reach (offline, the site down) says
    nothing and is tried at the next check: it is not something you did, and a coral line every
    offline morning would teach you to ignore coral. A feed that is refused (signature, foreign

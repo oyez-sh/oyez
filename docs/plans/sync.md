@@ -38,7 +38,7 @@
 | in sync | nothing | the last sync left nothing to push or pull |
 | syncing | `pushing 2 changes…` / `pulling…` | only once a sync has run 1 s |
 | offline | `3 changes not pushed · offline` | the remote cannot be reached (git's words name the network: no such host, unreachable, timed out); nothing when there is nothing waiting |
-| pulled | `pulled 2 changes · 1 task assigned to you` | a pull brought commits; fades after 10 s; the link goes to that task |
+| pulled | `pulled 2 changes · 1 task assigned to you` | a pull brought commits; fades after 5 s (`motion::NOTE_SAID`); the link goes to that task |
 | conflict | `conflict in drag-cards.md` | the merge stopped on a file (below) |
 | failed | `sync failed: <git's first line>`, coral | anything else: refused credentials, no such repo, a hook |
 
