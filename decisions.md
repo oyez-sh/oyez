@@ -708,7 +708,7 @@ Refined into one-conversation TDD milestones in `docs/plans/execution-plan.md`, 
 
 ## 18. Screens still to design
 
-Drawn so far: board (+ app and column menus, the vault switcher, adding and removing a vault), space (+ a long run, `oyez-space-run`), new task, go to, search, commands, sync states, task states, notifications, settings (agents, shortcuts, theme), first run, type and colour.
+Drawn so far: board (+ app and column menus, the vault switcher, adding and removing a vault), space (+ a long run, `oyez-space-run`), new task, go to, search, commands, sync states, task states, notifications, settings (agents, shortcuts, theme), first run, type and colour, send feedback (`oyez-send-feedback`, drawn after it was built; kept by David, 30 December 2026).
 
 Still to draw:
 1. ~~**Board settings** (Settings → Boards)~~: Settings › Boards is this Mac's switches (`oyez-settings-boards`, revamp item 12); a board's columns, hooks and layouts stay its `board.yml`, opened from a column's menu (Edit board.yml…).

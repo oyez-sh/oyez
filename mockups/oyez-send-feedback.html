@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oyez · send feedback</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+body{margin:0;background:var(--ground);font-family:'JetBrains Mono',ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+a{color:var(--you);text-decoration:none}a:hover{color:var(--you-hover)}
+button{font:inherit}
+@keyframes breathe{0%,100%{opacity:.3}50%{opacity:1}}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;display:inline-block}
+.thinking{background:var(--agent);animation:breathe 2.4s ease-in-out infinite}
+.waiting{background:var(--you)}
+@media (prefers-reduced-motion:reduce){.thinking{animation:none}}
+.ic{all:unset;cursor:pointer;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:4px;color:var(--text-secondary)}.ic:hover{background:var(--hover);color:var(--text)}
+.row{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;align-items:start}
+.say{grid-column:span 3;display:flex;flex-direction:column;gap:2px}
+.say span+span{font-size:12px;color:var(--text-secondary)}
+.piece{grid-column:span 9}
+.sys{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',system-ui,sans-serif}
+.issue{border:1px solid var(--hairline);border-radius:8px;overflow:hidden;font-size:12px}
+.issue pre{margin:0;padding:12px 16px;white-space:pre-wrap;font:inherit;line-height:1.5;color:var(--text)}
+</style>
+</head>
+<body>
+<div style="width: 1440px; box-sizing: border-box; padding: 80px 96px; background: var(--ground); color: var(--text); font-size: 14px; line-height: 1.5; display: flex; flex-direction: column; gap: 40px">
+<div style="display: flex; align-items: baseline; gap: 24px">
+<div>Send feedback</div>
+<div style="font-size: 12px; color: var(--text-secondary)">a new issue on GitHub, written by oyez, sent by you · no form, no server, nothing sent on its own</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 48px">
+
+<!-- 1. The command -->
+<div class="row">
+<div class="say"><span>in ⇧⌘P</span><span>A command with no key, everywhere. Run, it opens the browser on a new issue; oyez stays as it was.</span></div>
+<div class="piece">
+<div role="dialog" aria-label="Commands" style="width: 560px; background: var(--sheet); border: 1px solid var(--hairline); border-radius: 8px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5); color: var(--text); font-size: 14px; line-height: 1.5">
+<label style="display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--hairline)">
+<span aria-hidden="true" style="color: var(--you)">›</span>
+<input type="text" value="feedb" aria-label="Search commands" style="all: unset; flex: 1; color: var(--text)">
+<button type="button" class="ic" aria-label="Close" style="margin-right: -8px"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+</label>
+<div style="padding: 8px; display: flex; flex-direction: column; gap: 8px">
+<div role="listbox" aria-label="commands" style="display: flex; flex-direction: column">
+<div style="padding: 4px 12px; font-size: 12px; color: var(--text-secondary)">commands</div>
+<div role="option" aria-selected="true" style="display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 4px; background: var(--hover)"><span>Send feedback…</span><span style="margin-left: auto; font-size: 12px; color: var(--text-secondary)"></span></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- 2. The Help menu -->
+<div class="row">
+<div class="say"><span>in the Help menu</span><span>The app's second menu, drawn by macOS, which adds its own search of the menus.</span></div>
+<div class="piece">
+<div style="position: relative; height: 104px; width: 560px; border-radius: 8px; overflow: hidden; background: radial-gradient(120% 120% at 20% 0%, #2a2f3a 0%, #1b1d24 70%)">
+<div class="sys" style="height: 26px; display: flex; align-items: center; gap: 18px; padding: 0 14px; background: rgba(30,30,34,.85); color: #f2f2f7; font-size: 13px">
+<span aria-hidden="true" style="font-size: 14px"></span><span style="font-weight: 700">oyez</span><span style="padding: 1px 8px; margin: 0 -8px; border-radius: 4px; background: rgba(255,255,255,.18)">Help</span>
+</div>
+<div role="menu" class="sys" style="position: absolute; top: 30px; left: 74px; width: 260px; box-sizing: border-box; padding: 5px; border-radius: 10px; background: rgba(40,40,44,.92); box-shadow: 0 10px 30px rgba(0,0,0,.4), 0 0 0 .5px rgba(255,255,255,.12); color: #f2f2f7; font-size: 13px; line-height: 1">
+<div style="display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 9px"><span style="color: rgba(235,235,245,.6)">Search</span><span style="flex: 1; height: 20px; border-radius: 5px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.15)"></span></div>
+<div style="height: 1px; margin: 5px 9px; background: rgba(255,255,255,.1)"></div>
+<div role="menuitem" style="display: flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 5px; background: #0a64d8; color: #fff">Send feedback…</div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- 3. After a panic -->
+<div class="row">
+<div class="say"><span>after a panic</span><span>Said once at the next launch, in coral. show report shows it in Finder; report it opens the issue with it. Either one, and it is not said again.</span></div>
+<div class="piece">
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; border: 1px solid var(--hairline); border-radius: 4px; font-size: 12px">
+<span style="display: inline-flex; align-items: center; gap: 8px"><span class="dot thinking"></span>3 agents working</span>
+<span aria-hidden="true" style="color: var(--quiet)">·</span>
+<a href="#" style="display: inline-flex; align-items: center; gap: 8px"><span class="dot waiting"></span>1 waiting on you</a>
+<span style="display: inline-flex; align-items: center; gap: 8px; color: var(--failed)">oyez hit a bug last time<span aria-hidden="true" style="color: var(--quiet)">·</span><a href="#">show report</a><span aria-hidden="true" style="color: var(--quiet)">·</span><a href="#">report it</a></span>
+</div>
+</div>
+</div>
+
+<!-- 4. What opens: feedback -->
+<div class="row">
+<div class="say"><span>what opens</span><span>GitHub's own page, drawn here only for what oyez writes in it. The title is yours to write; the last line is this Mac's facts, and nothing of the vault. Nothing goes until you press Submit.</span></div>
+<div class="piece">
+<div class="issue">
+<div style="padding: 8px 16px; border-bottom: 1px solid var(--hairline); color: var(--text-secondary)">github.com/oyez-sh/oyez/issues/new?title=&amp;body=%23%23%23%20What%20happened…</div>
+<div style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-secondary)">Title</div>
+<div style="border: 1px solid var(--border); border-radius: 4px"><pre>### What happened
+
+
+
+### What you expected
+
+
+
+oyez 0.4.0 · macOS 15.2 · Mac14,2 · aarch64</pre></div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- 5. What opens: after a panic -->
+<div class="row">
+<div class="say"><span>what opens, after a panic</span><span>Titled with what panicked. The report, folded in a details block on GitHub, your home written ~. One too long for GitHub's 8 KB address is cut after a whole line, and says where the whole one is, to drag in.</span></div>
+<div class="piece">
+<div class="issue">
+<div style="padding: 8px 16px; border-bottom: 1px solid var(--hairline); color: var(--text-secondary)">github.com/oyez-sh/oyez/issues/new?title=panic%3A%20index%20out%20of%20bounds…</div>
+<div style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px">panic: index out of bounds: the len is 3 but the index is 5</div>
+<div style="border: 1px solid var(--border); border-radius: 4px"><pre>### What you were doing
+
+
+
+&lt;details&gt;&lt;summary&gt;crash report&lt;/summary&gt;
+
+```text
+oyez 0.4.0 panicked at crates/app/src/board.rs:120:9:
+index out of bounds: the len is 3 but the index is 5
+
+   0: std::backtrace::Backtrace::force_capture
+   1: oyez_app::crashes::record_panics::{{closure}}
+   2: std::panicking::rust_panic_with_hook
+   3: std::panicking::begin_panic_handler::{{closure}}
+   <span style="color: var(--text-secondary)">…</span>
+  41: gpui::window::Window::draw
+  42: gpui::app::App::flush_effects
+```
+
+&lt;/details&gt;
+
+Cut to fit here: the whole report is `~/Library/Application Support/oyez/crashes/crash-001767110400-000000000.txt`, to drag into this issue.
+
+oyez 0.4.0 · macOS 15.2 · Mac14,2 · aarch64</pre></div>
+</div>
+</div>
+</div>
+</div>
+
+</div>
+</div>
+</body>
+</html>
