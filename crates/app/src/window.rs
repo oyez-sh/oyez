@@ -2873,6 +2873,40 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_question_mark_beside_settings_opens_send_feedback_and_the_docs(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::feedback::init(cx));
+        let click = |cx: &mut VisualTestContext, selector: &'static str| {
+            let at = bounds(cx, selector).unwrap_or_else(|| panic!("{selector}")).center();
+            cx.simulate_click(at, Modifiers::default());
+            redraw(cx);
+        };
+        let settings = bounds(cx, "settings").expect("settings");
+        let help = bounds(cx, "help").expect("the ? in the sidebar's footer");
+        assert!(help.left() > settings.right() && help.top() == settings.top(), "beside settings");
+        assert!(bounds(cx, "help-menu").is_none(), "closed until asked");
+        click(cx, "help");
+        let menu = bounds(cx, "help-menu").expect("a click opens it");
+        assert!(menu.bottom() <= help.top(), "above it");
+        click(cx, "help");
+        assert!(bounds(cx, "help-menu").is_none(), "a click on it again closes it");
+        click(cx, "help");
+        cx.simulate_click(gpui::point(gpui::px(700.0), gpui::px(300.0)), Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "help-menu").is_none(), "a click anywhere else closes it");
+        click(cx, "help");
+        click(cx, "help-menu-docs");
+        assert_eq!(cx.opened_url().as_deref(), Some(crate::feedback::DOCS), "the docs, in the browser");
+        assert!(bounds(cx, "help-menu").is_none(), "a choice closes it");
+        click(cx, "help");
+        click(cx, "help-menu-feedback");
+        cx.run_until_parked();
+        let url = cx.opened_url().unwrap();
+        assert!(url.starts_with(oyez_core::feedback::ISSUES), "a new issue: {url}");
+    }
+
+    #[gpui::test]
     fn the_plus_opens_its_menu_under_the_pointer_and_a_click_on_it_is_a_new_task(cx: &mut TestAppContext) {
         let vault = TempDir::vault(FILES);
         cx.update(|cx| {

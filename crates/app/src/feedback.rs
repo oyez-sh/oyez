@@ -8,6 +8,9 @@ use oyez_core::feedback::{self, Crash, Facts};
 
 gpui::actions!(feedback, [SendFeedback]);
 
+/// The docs, on the site: the ? menu's Read the docs.
+pub const DOCS: &str = "https://oyez.sh/docs";
+
 /// Send feedback opens its issue, wherever it is asked for.
 pub fn init(cx: &mut App) {
     cx.on_action(|_: &SendFeedback, cx| open(None, cx));

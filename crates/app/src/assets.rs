@@ -21,10 +21,12 @@ pub const APP_ICON: &[u8] = include_bytes!("../icon/AppIcon.icns");
 /// The same flag in the dark appearance, night.
 pub const APP_ICON_DARK: &[u8] = include_bytes!("../icon/AppIcon-dark.icns");
 
-const ICONS: [(&str, &[u8]); 12] = [
+const ICONS: [(&str, &[u8]); 13] = [
     ("icons/sidebar.svg", include_bytes!("../assets/icons/sidebar.svg")),
     ("icons/plus.svg", include_bytes!("../assets/icons/plus.svg")),
     ("icons/settings.svg", include_bytes!("../assets/icons/settings.svg")),
+    // The ? beside settings (`oyez-send-feedback`).
+    ("icons/help.svg", include_bytes!("../assets/icons/help.svg")),
     ("icons/file.svg", include_bytes!("../assets/icons/file.svg")),
     // A tab's close (`oyez-tabs`), drawn heavier than the 1.2 px of the others.
     ("icons/close.svg", include_bytes!("../assets/icons/close.svg")),
