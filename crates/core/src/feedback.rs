@@ -40,13 +40,14 @@ pub fn issue(facts: &Facts, crash: Option<Crash>, home: Option<&Path>) -> String
     let report = folded(crash.report, home);
     let message = crate::crashes::message(&report).unwrap_or("a panic");
     let title = cut(&format!("panic: {message}"), TITLE_MOST);
-    let head = "### What you were doing\n\n\n\n<details><summary>crash report</summary>\n\n```text\n";
-    let tail = |note: &str| format!("```\n\n</details>\n\n{note}{facts}\n");
+    let fence = fence(&report);
+    let head = format!("### What you were doing\n\n\n\n<details><summary>crash report</summary>\n\n{fence}text\n");
+    let tail = |note: &str| format!("{fence}\n\n</details>\n\n{note}{facts}\n");
     let whole = match report.ends_with('\n') {
         true => report.clone(),
         false => format!("{report}\n"),
     };
-    let fixed = ISSUES.len() + "?title=&body=".len() + encoded_len(&title) + encoded_len(head);
+    let fixed = ISSUES.len() + "?title=&body=".len() + encoded_len(&title) + encoded_len(&head);
     if fixed + encoded_len(&whole) + encoded_len(&tail("")) <= URL_MOST {
         return address(&title, &format!("{head}{whole}{}", tail("")));
     }
@@ -70,6 +71,12 @@ pub fn issue(facts: &Facts, crash: Option<Crash>, home: Option<&Path>) -> String
         _ => format!("{kept}\n"),
     };
     address(&title, &format!("{head}{kept}{tail}"))
+}
+
+/// The code fence that holds `text` whole: a backtick longer than its longest run, three at least.
+fn fence(text: &str) -> String {
+    let longest = text.split(|char| char != '`').map(str::len).max().unwrap_or(0);
+    "`".repeat((longest + 1).max(3))
 }
 
 /// A panic's title is at most this many characters, cut with `…`.
@@ -224,6 +231,14 @@ mod tests {
         assert!(shown.contains("</details>"));
         assert!(body.trim_end().ends_with("oyez 0.4.0 \u{b7} macOS 15.2 \u{b7} Mac14,2 \u{b7} aarch64"), "{body}");
         assert!(!body.contains("Cut to fit"), "it fits whole");
+    }
+
+    #[test]
+    fn a_report_holding_backticks_stays_in_its_one_block() {
+        let report = crate::crashes::report("could not read ```yaml", None, "0.4.0", "  0: main\n");
+        let body = query(&crash(&report), "body").unwrap();
+        assert!(body.contains("\n````text\noyez 0.4.0 panicked"), "a fence longer than its backticks: {body}");
+        assert!(body.contains("  0: main\n````\n"), "{body}");
     }
 
     #[test]
