@@ -17,7 +17,8 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputEvent, InputState};
 use oyez_core::agents::Lit;
-use oyez_core::board_view::{self, ColumnView, RowState, RowView, Side};
+use oyez_core::board_view::{self, ColumnView, Doing, Last, RowState, RowView, Side};
+use oyez_core::meta_line;
 use oyez_core::selection::{self, Arrow};
 use oyez_core::task::TaskId;
 use oyez_core::vault::NO_STATUS;
@@ -1104,7 +1105,7 @@ impl Render for DragPreview {
             .line_height(relative(text::LINE_HEIGHT))
             .child(row_body(
                 &self.row,
-                Face { active: true, quiet: false },
+                Face { active: true, quiet: false, width: self.width },
                 crate::avatars::avatar(self.row.assignee.as_deref(), cx),
                 cx.reduce_motion(),
             ))
@@ -1332,7 +1333,7 @@ fn row(
         })
         .child(div().mx(px(layout::ROW_RING_REACH)).child(row_body(
             row,
-            Face { active: hovered || selected, quiet },
+            Face { active: hovered || selected, quiet, width },
             avatar,
             reduce_motion,
         )))
@@ -1391,6 +1392,79 @@ pub(crate) fn avatar_circle(avatar: Avatar, id: &str) -> AnyElement {
     }
 }
 
+/// How many of the meta line's characters a card `width` wide holds: the face is monospaced.
+fn meta_chars(width: Pixels) -> usize {
+    let line = f32::from(width) - layout::DOT - layout::ROW_COLUMN_GAP;
+    (line / (text::META * text::ADVANCE)).floor().max(0.) as usize
+}
+
+/// What a card's meta line ends with: its age, quiet; what is doing, its word in the primary tone
+/// (`testing 16s`); a hook that failed, `hook failed` in coral (§16: failure), which hook and when
+/// under the pointer.
+fn last_part(last: &Last, id: &str, doing_selector: String) -> AnyElement {
+    let part = div().min_w_0().truncate();
+    match last {
+        Last::Age(age) => part.child(SharedString::from(age.clone())).into_any_element(),
+        Last::Doing(Doing { word: Some(word), time }) => part
+            .child(
+                div()
+                    .debug_selector(move || doing_selector)
+                    .flex_none()
+                    .text_color(colour::TEXT)
+                    .child(SharedString::from(word.clone())),
+            )
+            .when(!time.is_empty(), |part| part.child(SharedString::from(format!(" {time}"))))
+            .flex()
+            .into_any_element(),
+        Last::Doing(Doing { word: None, time }) => part.child(SharedString::from(time.clone())).into_any_element(),
+        Last::Failed { what, context } => {
+            let (selector, tip_selector) = (format!("row-failed-{id}"), format!("row-failed-tip-{id}"));
+            let (what, context) = (SharedString::from(what.clone()), SharedString::from(context.clone()));
+            div()
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector)
+                .min_w_0()
+                .truncate()
+                .text_color(colour::FAILED)
+                .child(Last::FAILED)
+                .tooltip(move |_, cx| {
+                    let tip = Tip { what: what.clone(), context: context.clone(), selector: tip_selector.clone() };
+                    cx.new(|_| tip).into()
+                })
+                .into_any_element()
+        }
+    }
+}
+
+/// A card's failed hook, under the pointer: what failed, then where and when, quiet.
+struct Tip {
+    what: SharedString,
+    context: SharedString,
+    selector: String,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let selector = self.selector.clone();
+        div()
+            .debug_selector(move || selector)
+            .py(px(layout::TOOLTIP_PAD.0))
+            .px(px(layout::TOOLTIP_PAD.1))
+            .bg(colour::SHEET)
+            .border(px(layout::HAIRLINE))
+            .border_color(colour::BORDER)
+            .rounded(px(layout::RADIUS))
+            .font_family(text::FAMILY)
+            .text_size(px(text::META))
+            .line_height(relative(text::LINE_HEIGHT))
+            .whitespace_nowrap()
+            .flex()
+            .gap(px(text::META * text::ADVANCE))
+            .child(div().text_color(colour::TEXT).child(self.what.clone()))
+            .child(div().text_color(colour::TEXT_SECONDARY).child(self.context.clone()))
+    }
+}
+
 fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bool) -> impl IntoElement {
     let id = row.id.to_string();
     let state = DotState::from(row.state);
@@ -1398,8 +1472,11 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
     let title_colour = if quiet { colour::TEXT_SECONDARY } else { colour::TEXT };
     let (title_selector, meta_selector, doing_selector) =
         (format!("row-title-{id}"), format!("row-meta-{id}"), format!("row-doing-{id}"));
-    // One line, never wrapped: the quiet part cut with `…` first, what is doing kept whole.
+    // One line, never wrapped: what it ends with kept whole, the quiet parts before it cut to fit
+    // (`meta_line::fit`); the GPUI cut, only past what the face's advance says fits.
     let meta = (!face.quiet).then(|| {
+        let last_width = row.last.as_ref().map_or(0, |last| last.text().chars().count());
+        let quiet = meta_line::fit(&row.parts, last_width, meta_chars(face.width));
         div()
             .debug_selector(move || meta_selector)
             .pl(px(layout::DOT + layout::ROW_COLUMN_GAP))
@@ -1408,30 +1485,8 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
             .overflow_hidden()
             .whitespace_nowrap()
             .text_color(colour::TEXT_SECONDARY)
-            .child(div().min_w_0().truncate().child(SharedString::from(row.meta.clone())))
-            .children(row.doing.as_ref().map(|doing| {
-                div()
-                    .flex_none()
-                    .flex()
-                    .child(SharedString::from(" \u{b7} "))
-                    .child(
-                        div()
-                            .debug_selector(move || doing_selector)
-                            .text_color(colour::TEXT)
-                            .child(SharedString::from(doing.word.clone())),
-                    )
-                    .child(SharedString::from(format!(" {}", doing.time)))
-            }))
-            // A check that failed in its column, after it, in coral (§16: failure).
-            .children(row.failed_check.as_ref().map(|failed| {
-                let selector = format!("row-failed-{}", row.id);
-                div().flex_none().flex().child(SharedString::from(" \u{b7} ")).child(
-                    div()
-                        .debug_selector(move || selector)
-                        .text_color(colour::FAILED)
-                        .child(SharedString::from(failed.clone())),
-                )
-            }))
+            .when(!quiet.is_empty(), |line| line.child(div().min_w_0().truncate().child(SharedString::from(quiet))))
+            .children(row.last.as_ref().map(|last| last_part(last, &id, doing_selector)))
     });
     // In review: what its agent did, its first sentence, at most two lines (`oyez-board`).
     div()
@@ -1484,12 +1539,13 @@ fn row_title(title: StyledText) -> gpui::Div {
     div().flex_1().min_w_0().line_clamp(2).text_ellipsis().child(title)
 }
 
-/// How a card is drawn beyond its task: on a ground (under the pointer, or selected), and in the
-/// quiet last column.
+/// How a card is drawn beyond its task: on a ground (under the pointer, or selected), in the
+/// quiet last column, and how wide it is.
 #[derive(Clone, Copy)]
 struct Face {
     active: bool,
     quiet: bool,
+    width: Pixels,
 }
 
 /// The last column's `27 more`, under its newest cards: a click shows them all.
@@ -1635,7 +1691,10 @@ mod tests {
         let doing = |cx: &mut VisualTestContext| {
             view.read_with(cx, |view, _| {
                 let row = view.columns.iter().flat_map(|c| c.rows.iter()).find(|r| r.id == task).unwrap();
-                row.doing.as_ref().map(|doing| format!("{} {}", doing.word, doing.time))
+                match &row.last {
+                    Some(Last::Doing(Doing { word: Some(word), time })) => Some(format!("{word} {time}")),
+                    _ => None,
+                }
             })
         };
         assert_eq!(doing(cx).as_deref(), Some("push 3s"));
@@ -1705,7 +1764,7 @@ mod tests {
         assert_eq!(title.size.height, px(2. * 18.), "two lines, then cut");
         let meta = bounds(cx, "row-meta-long");
         assert_eq!(meta.size.height, px(18.), "one line, never wrapped");
-        // An agent at work: its word after the quiet meta.
+        // An agent at work: its dot says it, its line for how long.
         let model = view.read_with(cx, |view, _| view.model.clone());
         let agents = cx.update(|_, cx| model.read(cx).agents().clone());
         let busy = TaskId::parse("busy").unwrap();
@@ -1715,7 +1774,7 @@ mod tests {
             agents.report(&busy, oyez_core::space::PaneId(0), working, SystemTime::now(), cx).unwrap();
         });
         drawn(cx);
-        assert!(cx.debug_bounds("row-doing-busy").is_some(), "thinking, in the primary tone");
+        assert!(cx.debug_bounds("row-doing-busy").is_none(), "thinking: no word, the dot says it");
         // The last column: its 8 newest, quiet (no meta line), then how many more; a click shows all.
         assert_eq!(ids(&view, cx, 3).len(), 10);
         let shown = (0..10)
@@ -1979,6 +2038,54 @@ mod tests {
         assert!(cx.debug_bounds("row-failed-pane-layout").is_some(), "\u{d7} cargo test failed");
         assert!(cx.debug_bounds("row-dot-pane-layout-failed").is_some(), "check failed: a coral dot");
         assert!(cx.debug_bounds("row-summary-pane-layout").is_none(), "what the agent wrote is the task file's");
+    }
+
+    #[test]
+    fn a_card_s_meta_line_holds_as_many_characters_as_its_width_less_the_dot() {
+        // The drawing's cards (`oyez-task-states`): 28 characters at the least width, 39 at 300 px.
+        assert_eq!(meta_chars(px(layout::COLUMN_MIN_WIDTH)), 28);
+        assert_eq!(meta_chars(px(300.)), 39);
+        assert_eq!(meta_chars(px(0.)), 0);
+    }
+
+    #[gpui::test]
+    fn a_failed_hook_fits_a_card_at_its_narrowest_and_says_the_rest_under_the_pointer(cx: &mut TestAppContext) {
+        use oyez_core::checks::{Checks, State};
+        // The screenshot (29 December 2026): `· running 42s · × bring mai`, cut at the card's edge.
+        let task = "the-app-follows-its-repo-to-oyez-sh";
+        let file = format!("boards/b/{task}.md");
+        let mut files = FILES.to_vec();
+        files.push((&file, "---\nstatus: review\n---\n# The app follows its repo to oyez-sh\n"));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = board(cx, &vault, 4. * layout::COLUMN_MIN_WIDTH + 3. * layout::COLUMN_GAP);
+        let model = view.read_with(cx, |view, _| view.model.clone());
+        let id = TaskId::parse(task).unwrap();
+        let mut checks = Checks::started("review", SystemTime::now(), &["bring main in".into()]);
+        checks.checks[0].state = State::Failed;
+        model.update(cx, |model, cx| model.set_checks(&id, checks, cx));
+        // An agent fixing it: lime, its line still the failure's.
+        let agents = cx.update(|_, cx| model.read(cx).agents().clone());
+        agents.update(cx, |agents, cx| {
+            agents.opened(&id, oyez_core::space::PaneId(0));
+            let working = oyez_core::agents::Report::Working;
+            agents.report(&id, oyez_core::space::PaneId(0), working, SystemTime::now(), cx).unwrap();
+        });
+        drawn(cx);
+        let leak = |what: &str| -> &'static str { Box::leak(format!("{what}-{task}").into_boxed_str()) };
+        let (row, failed) = (bounds(cx, leak("row")), bounds(cx, leak("row-failed")));
+        assert!(
+            row.size.width <= px(layout::COLUMN_MIN_WIDTH + 2. * layout::ROW_RING_REACH),
+            "at its narrowest: {row:?}"
+        );
+        assert!(failed.right() <= row.right(), "whole, inside its card: {failed:?} in {row:?}");
+        assert_eq!(bounds(cx, leak("row-meta")).size.height, px(18.), "one line");
+        assert!(cx.debug_bounds(Box::leak(format!("row-dot-{task}-working").into_boxed_str())).is_some(), "lime");
+        // Under the pointer: which hook, and when.
+        assert!(cx.debug_bounds(leak("row-failed-tip")).is_none());
+        cx.simulate_mouse_move(failed.center(), None, gpui::Modifiers::default());
+        cx.executor().advance_clock(std::time::Duration::from_secs(1));
+        drawn(cx);
+        assert!(cx.debug_bounds(leak("row-failed-tip")).is_some(), "bring main in failed · now");
     }
 
     #[gpui::test]

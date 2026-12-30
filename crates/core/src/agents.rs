@@ -417,18 +417,13 @@ impl TaskAgents {
         lit.take(CARD_DOTS).collect()
     }
 
-    /// What its meta line says of its agents: `thinking`, `needs you`, `done`, or for several
-    /// `2 agents, 1 needs you`.
+    /// What its meta line says of its agents that its dot does not (David, 30 December 2026):
+    /// `needs permission`, or for several `2 agents, 1 needs you`. One thinking, waiting on you or
+    /// done, its dot says it.
     pub fn words(&self) -> Option<String> {
         let count = self.working + self.needs_you + self.done;
         if count == 1 {
-            let words = match () {
-                _ if self.working == 1 => Report::Working.words(),
-                _ if self.asks_permission == 1 => "needs permission",
-                _ if self.needs_you == 1 => Report::NeedsYou.words(),
-                _ => Report::Done.words(),
-            };
-            return Some(words.to_string());
+            return (self.asks_permission == 1).then(|| "needs permission".to_string());
         }
         // Several: what most needs you, said first.
         let detail = match () {
@@ -1095,6 +1090,7 @@ mod tests {
         let waits = Detail { message: Some("Claude is waiting for your input".into()), ..Detail::default() };
         agents.report_with(&t, pane, Report::NeedsYou, waits, at(4));
         assert_eq!(agents.of_pane(&t, pane).unwrap().words(), "needs you");
+        assert_eq!(agents.of_task(&t).words(), None, "its card: its blue dot says it, a permission is more");
         agents.report_with(
             &t,
             PaneId(1),
@@ -1142,7 +1138,8 @@ mod tests {
         agents.report(&drag, PaneId(0), Report::Working, at(10));
         assert_eq!(
             (agents.of_task(&drag).lit(), agents.of_task(&drag).words().as_deref()),
-            (Some(Lit::Working), Some("thinking"))
+            (Some(Lit::Working), None),
+            "its dot says thinking, its card nothing more"
         );
         agents.report(&drag, PaneId(1), Report::NeedsYou, at(20));
         let both = agents.of_task(&drag);
@@ -1153,7 +1150,7 @@ mod tests {
         assert_eq!(agents.of_task(&drag).lit(), Some(Lit::Waiting));
         assert_eq!(agents.of_task(&drag).words().as_deref(), Some("2 agents, 1 needs you"));
         agents.forget(&drag, PaneId(1));
-        assert_eq!(agents.of_task(&drag).words().as_deref(), Some("done"));
+        assert_eq!(agents.of_task(&drag).words(), None, "one done: its blue dot says it");
         agents.report(&drag, PaneId(1), Report::Done, at(40));
         assert_eq!(agents.of_task(&drag).words().as_deref(), Some("2 agents, 2 done"));
         agents.report(&task("other"), PaneId(0), Report::Working, at(50));
@@ -1269,7 +1266,7 @@ mod tests {
         let over = agents.of_pane(&a, pane).unwrap();
         assert_eq!((over.lit(), over.words(), over.seen), (Some(Lit::Waiting), "done", false), "blue, said, unseen");
         assert_eq!(agents.counts(), (0, 2), "both wait on you, unseen");
-        assert_eq!(agents.of_task(&a).words().as_deref(), Some("done"), "its card says it");
+        assert_eq!(agents.of_task(&a).words(), None, "its blue dot says it, its card nothing more");
         assert_eq!(agents.dots_by(|_| Some(()))[&()], [Lit::Waiting, Lit::Waiting], "blue in the sidebar");
         assert_eq!(agents.next_waiting(None), Some((a.clone(), pane)), "the one done longest");
         assert!(!agents.look(&a, &[PaneId(1)]), "another pane: nothing seen");
