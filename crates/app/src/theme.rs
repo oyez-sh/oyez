@@ -750,6 +750,9 @@ pub mod motion {
     pub const NEW_MENU_GRACE: Duration = Duration::from_millis(250);
     /// How long a pane says `copied` once a selection let go of is copied. A feel dial.
     pub const COPIED_SAID: Duration = Duration::from_millis(1500);
+    /// How long the status bar says what was just done, when nothing of it failed (David, 30
+    /// December 2026: `copied` never went). A feel dial.
+    pub const NOTE_SAID: Duration = Duration::from_secs(5);
     /// With find open, how often output finds again at most: a flood is searched a few times a
     /// second, not once per batch, and the pane's reader is not kept waiting for its grid.
     pub const REFIND: Duration = Duration::from_millis(150);

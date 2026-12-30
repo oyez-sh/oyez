@@ -701,7 +701,8 @@ for a column) is kept quietly or not at all.
 
 ### Notes after something you did
 
-At the status bar's right, a grey fact then, in coral, why it did not all happen.
+At the status bar's right, a grey fact then, in coral, why it did not all happen. A fact alone
+goes after 5 s; one with why stays until you go elsewhere.
 
 - `{task} moved to {to}`
 - `{task} not moved`

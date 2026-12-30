@@ -146,8 +146,10 @@ pub struct Workspace {
     /// What search found in a pane of a space still starting: shown there, once it has.
     find_on_start: Option<(TaskId, PaneId, String, usize)>,
     trouble: Option<Trouble>,
-    /// What the last delete came to, for the status bar.
+    /// What was just done, for the status bar (`say`).
     note: Option<Note>,
+    /// The note's going, once said for a moment: dropped, and so stopped, by the next note.
+    note_going: Option<gpui::Task<()>>,
     /// The dialog asking before a task with live agents is deleted, while it is open.
     delete_sheet: Option<(Entity<DeleteSheet>, Subscription)>,
     /// ⌘Q's question, while something works (`oyez-quit`).
@@ -287,6 +289,7 @@ impl Workspace {
             find_on_start: None,
             trouble: None,
             note: None,
+            note_going: None,
             delete_sheet: None,
             quit_sheet: None,
             palette: None,
@@ -875,7 +878,7 @@ impl Workspace {
             },
             cx,
         );
-        self.note = Some(Note::Done { said: oyez_core::say!("{task} moved to {} anyway", moving.to), failed: None });
+        self.say(Note::Done { said: oyez_core::say!("{task} moved to {} anyway", moving.to), failed: None }, cx);
         cx.notify();
     }
 
@@ -1384,7 +1387,8 @@ impl Workspace {
         let (Some(prepared), Some(hook)) = (moving.prepared.clone(), moving.hook().cloned()) else { return };
         let (at, count, column, id) = (moving.at, prepared.hooks.len(), moving.to.clone(), moving.id);
         let said = format!("{task} \u{b7} {} \u{b7} {} of {count}", hook.title(), at + 1);
-        self.note = Some(Note::Done { said, failed: None });
+        // Said for as long as it runs, not for a moment.
+        (self.note, self.note_going) = (Some(Note::Done { said, failed: None }), None);
         let now = std::time::SystemTime::now();
         self.change_checks(task, &column, |checks| checks.running(at, now), cx);
         // Written in its pane as it runs.
@@ -1437,8 +1441,7 @@ impl Workspace {
         let Some(moving) = self.moves.remove(task) else { return };
         let count = moving.prepared.as_ref().map_or(0, |prepared| prepared.hooks.len());
         if count > 0 {
-            self.note =
-                Some(Note::Done { said: oyez_core::say!("{task} \u{b7} {}'s hooks ran", moving.to), failed: None });
+            self.say(Note::Done { said: oyez_core::say!("{task} \u{b7} {}'s hooks ran", moving.to), failed: None }, cx);
             if let Some((run, _)) = self.runs.get(task) {
                 run.update(cx, |run, cx| {
                     let foot = oyez_core::hook_run::passed_foot(&moving.to, count, run.took());
@@ -1474,7 +1477,7 @@ impl Workspace {
             None => oyez_core::say!("{task} in {}", moving.to),
         };
         let failed = oyez_core::moving::failed_words(&title, &ran);
-        self.note = Some(Note::Done { said, failed: Some(failed) });
+        self.say(Note::Done { said, failed: Some(failed) }, cx);
         let went_back = back.clone();
         self.change_checks(
             task,
@@ -1509,7 +1512,7 @@ impl Workspace {
             });
         }
         self.change_checks(task, &moving.to, |checks| checks.stopped(), cx);
-        self.note = Some(Note::Done { said, failed: None });
+        self.say(Note::Done { said, failed: None }, cx);
         self.next_move(task, window, cx);
         cx.notify();
     }
@@ -1776,10 +1779,10 @@ impl Workspace {
         if self.model.read(cx).vault().find(task).is_ok() {
             self.open_task(task, window, cx);
         } else {
-            self.note = Some(Note::Done {
-                said: oyez_core::say!("not opened"),
-                failed: Some(oyez_core::say!("{task} is gone")),
-            });
+            self.say(
+                Note::Done { said: oyez_core::say!("not opened"), failed: Some(oyez_core::say!("{task} is gone")) },
+                cx,
+            );
             cx.notify();
         }
     }
@@ -1900,9 +1903,26 @@ impl Workspace {
 
     /// A space whose task is gone (deleted, renamed by hand) gives way to its board; the space
     /// itself stays alive, in case the task comes back (a checkout).
-    /// What the last delete came to, for the status bar.
+    /// What was just done, for the status bar.
     pub fn note(&self) -> Option<&Note> {
         self.note.as_ref()
+    }
+
+    /// Says `note` at the status bar's right. One that only tells (done, copied) goes after a
+    /// moment; one with what did not happen stays until you go elsewhere, and a delete that
+    /// failed until its retry.
+    fn say(&mut self, note: Note, cx: &mut Context<Self>) {
+        let tells = matches!(note, Note::Copied { .. } | Note::Done { failed: None, .. });
+        self.note = Some(note);
+        self.note_going = tells.then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(crate::theme::motion::NOTE_SAID).await;
+                let _ = this.update(cx, |workspace, cx| {
+                    workspace.note = None;
+                    cx.notify();
+                });
+            })
+        });
     }
 
     /// A pass keeping task folders light (`docs/plans/light-task-folders.md`): each done task's
@@ -1938,7 +1958,7 @@ impl Workspace {
             }
             if let Some(said) = report.said() {
                 let _ = this.update(cx, |workspace, cx| {
-                    workspace.note = Some(Note::Done { said, failed: None });
+                    workspace.say(Note::Done { said, failed: None }, cx);
                     cx.notify();
                 });
             }
@@ -2072,7 +2092,7 @@ impl Workspace {
             let rest = this.update(cx, |workspace, cx| {
                 if let Err(failed) = sent {
                     let why = delete::why(&failed.error);
-                    workspace.note = Some(Note::DeleteFailed { task, file: plan.file_name(), why });
+                    workspace.say(Note::DeleteFailed { task, file: plan.file_name(), why }, cx);
                     cx.notify();
                     return None;
                 }
@@ -2103,7 +2123,7 @@ impl Workspace {
                 let stayed = sent.as_ref().err().map(|failed| (failed.path.as_path(), delete::why(&failed.error)));
                 let (said, failed) = plan.said(stayed, unbranched, std::env::home_dir().as_deref());
                 let failed = failed.or_else(|| forgot.err().map(|e| format!("its pane history stayed: {e}")));
-                workspace.note = Some(Note::Done { said, failed });
+                workspace.say(Note::Done { said, failed }, cx);
                 cx.notify();
             });
         })
@@ -2123,7 +2143,7 @@ impl Workspace {
         let planned = match checked {
             Ok(planned) => planned,
             Err(why) => {
-                self.note = Some(not_moved(task, why.to_string()));
+                self.say(not_moved(task, why.to_string()), cx);
                 return cx.notify();
             }
         };
@@ -2137,15 +2157,18 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let written = writing.await;
             let _ = this.update(cx, |workspace, cx| {
-                workspace.note = Some(match written {
-                    Ok(moved) => {
-                        let said = format!("{task} moved to {}", moved.to);
-                        workspace.model.update(cx, |model, cx| model.changed(moved.changes, cx));
-                        let unknown = moved.assigned == oyez_core::you::Assigned::Unknown;
-                        Note::Done { said, failed: unknown.then(|| oyez_core::you::UNKNOWN.to_string()) }
-                    }
-                    Err(why) => not_moved(&task, why.to_string()),
-                });
+                workspace.say(
+                    match written {
+                        Ok(moved) => {
+                            let said = format!("{task} moved to {}", moved.to);
+                            workspace.model.update(cx, |model, cx| model.changed(moved.changes, cx));
+                            let unknown = moved.assigned == oyez_core::you::Assigned::Unknown;
+                            Note::Done { said, failed: unknown.then(|| oyez_core::you::UNKNOWN.to_string()) }
+                        }
+                        Err(why) => not_moved(&task, why.to_string()),
+                    },
+                    cx,
+                );
                 cx.notify();
             });
         })
@@ -2175,8 +2198,8 @@ impl Workspace {
                 let followed = follow.await;
                 let _ = this.update(cx, |workspace, cx| {
                     if let Err(why) = followed {
-                        workspace.note =
-                            Some(Note::Done { said: oyez_core::say!("{task} moved to {to}"), failed: Some(why) });
+                        workspace
+                            .say(Note::Done { said: oyez_core::say!("{task} moved to {to}"), failed: Some(why) }, cx);
                         cx.notify();
                     }
                 });
@@ -2212,7 +2235,7 @@ impl Workspace {
             let renamed = renaming.await;
             let _ = this.update_in(cx, |workspace, window, cx| {
                 let said = format!("board {from} renamed {to}");
-                workspace.note = Some(match renamed {
+                let note = match renamed {
                     Err(why) => Note::Done { said: oyez_core::say!("board {from} not renamed"), failed: Some(why) },
                     Ok((changes, failed)) => {
                         workspace.model.update(cx, |model, cx| {
@@ -2239,7 +2262,8 @@ impl Workspace {
                         workspace.save_location(cx);
                         Note::Done { said, failed }
                     }
-                });
+                };
+                workspace.say(note, cx);
                 cx.notify();
             });
         })
@@ -2305,7 +2329,7 @@ impl Workspace {
             let rest = this.update_in(cx, |workspace, window, cx| {
                 if let Err(failed) = sent {
                     let said = format!("board {} not deleted", plan.board);
-                    workspace.note = Some(Note::Done { said, failed: Some(delete::why(&failed.error)) });
+                    workspace.say(Note::Done { said, failed: Some(delete::why(&failed.error)) }, cx);
                     cx.notify();
                     return None;
                 }
@@ -2363,7 +2387,7 @@ impl Workspace {
                     .or(unbranched.map(|why| format!("a branch stayed: {why}")))
                     .or(forgot.map(|e| format!("a pane history stayed: {e}")))
                     .or(untrusted.map(|e| format!("the hooks trusted on it stayed trusted: {e}")));
-                workspace.note = Some(Note::Done { said: plan.done(), failed });
+                workspace.say(Note::Done { said: plan.done(), failed }, cx);
                 cx.notify();
             });
         })
@@ -2401,19 +2425,22 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let (written, left) = writing.await;
             let _ = this.update(cx, |workspace, cx| {
-                workspace.note = Some(match written {
-                    Ok(count) => {
-                        let mut said = renamed_words(&from, &to, count);
-                        if left {
-                            said.push_str(&format!(" \u{b7} this Mac's {from} hooks no longer run for it"));
+                workspace.say(
+                    match written {
+                        Ok(count) => {
+                            let mut said = renamed_words(&from, &to, count);
+                            if left {
+                                said.push_str(&format!(" \u{b7} this Mac's {from} hooks no longer run for it"));
+                            }
+                            Note::Done { said, failed: None }
                         }
-                        Note::Done { said, failed: None }
-                    }
-                    Err(why) => {
-                        workspace.board.update(cx, |board, cx| board.rename_failed(cx));
-                        Note::Done { said: oyez_core::say!("{from} kept its name"), failed: Some(why.to_string()) }
-                    }
-                });
+                        Err(why) => {
+                            workspace.board.update(cx, |board, cx| board.rename_failed(cx));
+                            Note::Done { said: oyez_core::say!("{from} kept its name"), failed: Some(why.to_string()) }
+                        }
+                    },
+                    cx,
+                );
                 cx.notify();
             });
         })
@@ -2434,10 +2461,10 @@ impl Workspace {
             let _ = this.update_in(cx, |workspace, window, cx| match written {
                 Ok(path) => workspace.show_vault_file(path, Location::BoardFile(name), window, cx),
                 Err(why) => {
-                    workspace.note = Some(Note::Done {
-                        said: oyez_core::say!("board.yml not opened"),
-                        failed: Some(why.to_string()),
-                    });
+                    workspace.say(
+                        Note::Done { said: oyez_core::say!("board.yml not opened"), failed: Some(why.to_string()) },
+                        cx,
+                    );
                     cx.notify();
                 }
             });
@@ -2458,10 +2485,13 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let written = writing.await;
             let _ = this.update(cx, |workspace, cx| {
-                workspace.note = Some(match written {
-                    Ok(()) => Note::Done { said: deleted_words(&name, hooks), failed: None },
-                    Err(why) => Note::Done { said: oyez_core::say!("{name} stays"), failed: Some(why.to_string()) },
-                });
+                workspace.say(
+                    match written {
+                        Ok(()) => Note::Done { said: deleted_words(&name, hooks), failed: None },
+                        Err(why) => Note::Done { said: oyez_core::say!("{name} stays"), failed: Some(why.to_string()) },
+                    },
+                    cx,
+                );
                 cx.notify();
             });
         })
@@ -2482,12 +2512,18 @@ impl Workspace {
             let written = writing.await;
             let _ = this.update(cx, |workspace, cx| {
                 let words = layout.map_or("none", |layout| layout.title());
-                workspace.note = Some(match written {
-                    Ok(()) => Note::Done { said: oyez_core::say!("tasks landing in {column}: {words}"), failed: None },
-                    Err(why) => {
-                        Note::Done { said: oyez_core::say!("{column}'s layout kept"), failed: Some(why.to_string()) }
-                    }
-                });
+                workspace.say(
+                    match written {
+                        Ok(()) => {
+                            Note::Done { said: oyez_core::say!("tasks landing in {column}: {words}"), failed: None }
+                        }
+                        Err(why) => Note::Done {
+                            said: oyez_core::say!("{column}'s layout kept"),
+                            failed: Some(why.to_string()),
+                        },
+                    },
+                    cx,
+                );
                 cx.notify();
             });
         })
@@ -2532,8 +2568,7 @@ impl Workspace {
             let _ = this.update_in(cx, |workspace, window, cx| match made {
                 Ok(path) => workspace.show_vault_file(path, Location::ReposFile(board), window, cx),
                 Err(why) => {
-                    workspace.note =
-                        Some(Note::Done { said: oyez_core::say!("repos.yml not opened"), failed: Some(why) });
+                    workspace.say(Note::Done { said: oyez_core::say!("repos.yml not opened"), failed: Some(why) }, cx);
                     cx.notify();
                 }
             });
@@ -2605,7 +2640,8 @@ impl Workspace {
 
     /// Shows where the window is: the board, or a space (started if it has not been).
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A delete done is said until you go elsewhere; one that failed stays, with retry.
+        // What was done is said until you go elsewhere, if not gone already; a delete that failed
+        // stays, with retry.
         if matches!(self.note, Some(Note::Done { .. })) {
             self.note = None;
         }
@@ -2753,12 +2789,14 @@ impl Workspace {
                     |workspace, _, open: &OpenTask, window, cx| workspace.open_named(&open.0, window, cx),
                 ));
                 workspace._subscriptions.push(cx.subscribe(&space, |workspace, _, failed: &NotPasted, cx| {
-                    workspace.note =
-                        Some(Note::Done { said: oyez_core::say!("image not pasted"), failed: Some(failed.0.clone()) });
+                    workspace.say(
+                        Note::Done { said: oyez_core::say!("image not pasted"), failed: Some(failed.0.clone()) },
+                        cx,
+                    );
                     cx.notify();
                 }));
                 workspace._subscriptions.push(cx.subscribe(&space, |workspace, _, copied: &AddressCopied, cx| {
-                    workspace.note = Some(Note::Copied { what: copied.0.clone() });
+                    workspace.say(Note::Copied { what: copied.0.clone() }, cx);
                     cx.notify();
                 }));
                 let closed_in = task.clone();
@@ -2792,8 +2830,8 @@ impl Workspace {
                     let agent = harness.title();
                     answer(match space.read(cx).started() {
                         Some(pane) => {
-                            workspace.note =
-                                Some(Note::Done { said: oyez_core::say!("{agent} started {task}"), failed: None });
+                            workspace
+                                .say(Note::Done { said: oyez_core::say!("{agent} started {task}"), failed: None }, cx);
                             let text = oyez_core::agents::started_words(harness, &task, pane, setup);
                             Ok(oyez_core::protocol::Reply::Said { text })
                         }
@@ -6757,7 +6795,15 @@ mod tests {
         settle(cx);
         // `copied` in grey, what was copied in the text's tone (`oyez-pane-names`).
         let said = Note::Copied { what: "drag-cards/fabu".into() };
-        assert_eq!(workspace.read_with(cx, |w, _| w.note().cloned()), Some(said));
+        assert_eq!(workspace.read_with(cx, |w, _| w.note().cloned()), Some(said.clone()));
+        // It only tells: said for a moment, then gone (David, 30 December 2026).
+        let moment = std::time::Duration::from_millis(100);
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID - moment);
+        settle(cx);
+        assert_eq!(workspace.read_with(cx, |w, _| w.note().cloned()), Some(said), "still said");
+        cx.executor().advance_clock(moment);
+        settle(cx);
+        assert_eq!(workspace.read_with(cx, |w, _| w.note().cloned()), None, "gone after 5 s");
     }
 
     #[gpui::test]
@@ -6768,7 +6814,11 @@ mod tests {
         space.update(cx, |_, cx| cx.emit(crate::terminal_view::NotPasted("disk full".into())));
         settle(cx);
         let said = Note::Done { said: "image not pasted".into(), failed: Some("disk full".into()) };
-        assert_eq!(workspace.read_with(cx, |w, _| w.note().cloned()), Some(said));
+        assert_eq!(workspace.read_with(cx, |w, _| w.note().cloned()), Some(said.clone()));
+        // What did not happen stays until you go elsewhere.
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID * 12);
+        settle(cx);
+        assert_eq!(workspace.read_with(cx, |w, _| w.note().cloned()), Some(said), "a failure stays");
     }
 
     #[gpui::test]
