@@ -33,11 +33,10 @@ button{font:inherit}
 .right{margin-left:auto;min-width:0;display:inline-flex;align-items:center;gap:16px;color:var(--text-secondary)}
 .upd{display:inline-flex;gap:8px;padding:0 4px;border-radius:4px}
 /* the banner: one link and its close, in the update notice's place */
-.new{min-width:0;display:inline-flex;align-items:center;gap:4px;color:var(--text-secondary)}
-.new .go{all:unset;cursor:pointer;min-width:0;display:inline-flex;align-items:center;gap:8px;padding:0 4px;border-radius:4px}
+.new{flex:none;display:inline-flex;align-items:center;gap:4px;color:var(--text-secondary)}
+.new .go{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:0 4px;border-radius:4px}
 .new .go:hover,.new .go.on{background:var(--hover)}
-.new .go:hover .h,.new .go.on .h{color:var(--text)}
-.new .h{min-width:24ch;overflow:hidden;text-overflow:ellipsis}
+.new .go:hover,.new .go.on{color:var(--text)}
 .new .arrow{color:var(--you)}
 .new .x{all:unset;cursor:pointer;display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;border-radius:4px;color:var(--text-secondary)}
 .new .x:hover,.new .x.on{background:var(--hover);color:var(--text)}
@@ -59,9 +58,9 @@ h2.s{margin:56px 0 4px;font-size:14px;font-weight:var(--regular);color:var(--tex
 <body>
 <div style="min-height: 900px; box-sizing: border-box; padding: 48px; background: var(--ground); color: var(--text-secondary); font-size: 12px; line-height: 1.6">
 <p style="margin: 0 0 4px; font-size: 14px; color: var(--text)">what's new, after an update</p>
-<p style="margin: 0 0 32px; max-width: 720px">The first launch of a new version says its headline once, in the status bar, where <span style="color: var(--text)">oyez 0.4 is out · update</span> and <span style="color: var(--text)">oyez 0.4 installed · restart</span> said it was coming: <span style="color: var(--text)">new in 0.4 · its headline ↗</span>, then a close. A click opens the release's page on oyez.sh; the pointer on it shows every release since the one you had. Clicked, closed or quit, it never comes back for that version. It moves nothing, takes no key and asks nothing.</p>
+<p style="margin: 0 0 32px; max-width: 720px">The first launch of a new version says so once, in the status bar, where <span style="color: var(--text)">oyez 0.4 is out · update</span> and <span style="color: var(--text)">oyez 0.4 installed · restart</span> said it was coming: <span style="color: var(--text)">new in 0.4 ↗</span>, then a close. A click opens the newest release's notes on oyez.sh; the pointer on it shows every release since the one you last launched, each opening its own. Clicked, closed or quit, it never comes back for that version. It moves nothing, takes no key and asks nothing.</p>
 
-<p class="cap">the first launch of 0.4, at the default window (1440 by 900): the agents at the left, as always; the banner at the right, in the quiet tone, its headline cut where the bar ends</p>
+<p class="cap">the first launch of 0.4, at the default window (1440 by 900): the agents at the left, as always; the banner at the right, in the quiet tone, its arrow blue</p>
 <div class="window" style="width: 1440px; height: 900px; margin-bottom: 40px">
 <header style="height: 40px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--hairline); font-size: 12px"><span aria-hidden="true" style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="width: 4px"></span><span style="display: flex; gap: 4px"><button type="button" class="ic" aria-label="Hide sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11"></path></svg></button><button type="button" class="ic" aria-label="New task"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></span><span style="display: flex; gap: 12px; margin-left: 4px"><span>native-app</span><span style="color: var(--text-secondary)">9 tasks</span></span></header>
 <div style="flex: 1; min-height: 0; display: flex">
@@ -105,47 +104,41 @@ h2.s{margin:56px 0 4px;font-size:14px;font-weight:var(--regular);color:var(--tex
 
 <footer class="bar" style="border-top: 1px solid var(--hairline); flex: none">
 <span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-<span class="right"><span class="new"><a href="#" class="go" title="oyez.sh/docs/releases/0.4.0"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+<span class="right"><span class="new"><a href="#" class="go" title="oyez.sh/docs/releases/0.4.0">new in 0.4<span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
 </footer>
 </div>
 
 </div>
 </div>
 
-<h2 class="s">one release since yours</h2>
-<p class="cap" style="margin-top: 16px">at rest (the bar is 1240, beside the sidebar): the headline is as long as the release made it (140 characters at most, §14), so the bar cuts it with …; <b>new in 0.4</b>, the <b>↗</b> and the close stay whole</p>
+<h2 class="s">the banner</h2>
+<p class="cap" style="margin-top: 16px">at rest (the bar is 1240, beside the sidebar): <b>new in 0.4</b> in grey, its <b>↗</b> blue, then the close. The same few words whether one release is new or three: the card says which</p>
 <div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
 <span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-<span class="right"><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+<span class="right"><span class="new"><a href="#" class="go" title="oyez.sh/docs/releases/0.4.0">new in 0.4<span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
 </footer></div>
 
-<p class="cap">the pointer on it: the headline in the primary tone on the hover ground, and above it the card <a href="oyez-update-hover.html">oyez-update-hover</a> draws, the headline whole; a click anywhere on either opens the page in the browser, and the banner is gone</p>
+<p class="cap">the pointer on the close: only the close lights; a click and it is gone for good, nothing opened. Nothing replaces it, and the bar's right is empty again</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span class="new"><a href="#" class="go" title="oyez.sh/docs/releases/0.4.0">new in 0.4<span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x on" aria-label="Close what's new">×</button></span></span>
+</footer></div>
+
+<h2 class="s">under the pointer</h2>
+<p class="cap" style="margin-top: 16px">one release since your last launch: the words take the primary tone on the hover ground, and above them the card <a href="oyez-update-hover.html">oyez-update-hover</a> draws, the release's headline whole. A click on the banner or the row opens 0.4.0's notes in the browser, and the banner is gone</p>
 <div class="window" style="width: 1240px; margin: 104px 0 40px"><footer class="bar">
 <span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-<span class="right"><span class="new"><a href="#" class="go on"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+<span class="right"><span class="new"><a href="#" class="go on" title="oyez.sh/docs/releases/0.4.0">new in 0.4<span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
 <div role="dialog" aria-label="What is new" class="sheet">
 <span class="hd">new since 0.3.0</span>
 <a href="#" class="mi"><b>0.4.0</b>oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.<span>↗</span></a>
 </div>
 </footer></div>
 
-<p class="cap">the pointer on the close: only the close lights; a click and it is gone for good, the page not opened. Nothing replaces it, and the bar's right is empty again</p>
-<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
-<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-<span class="right"><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x on" aria-label="Close what's new">×</button></span></span>
-</footer></div>
-
-<h2 class="s">releases skipped</h2>
-<p class="cap" style="margin-top: 16px">your last launch was 0.1, so 0.2, 0.3 and 0.4 are new: the newest headline, then <b>and 2 more since 0.1</b>. The count is never cut, the headline is: the trend is the story</p>
-<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
-<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-<span class="right"><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span><span style="flex: none">and 2 more since 0.1</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
-</footer></div>
-
-<p class="cap">the pointer on it: each release since yours, newest first, its version in grey; a row opens its own page, the banner a click opens the newest's. The card stays while the pointer goes onto it</p>
+<p class="cap">your last launch was 0.1, so 0.2, 0.3 and 0.4 are new: each one, newest first, its version in grey; a row opens its own notes, the banner the newest's. The card stays while the pointer goes onto it</p>
 <div class="window" style="width: 1240px; margin: 216px 0 40px"><footer class="bar">
 <span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-<span class="right"><span class="new"><a href="#" class="go on"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span><span style="flex: none">and 2 more since 0.1</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+<span class="right"><span class="new"><a href="#" class="go on" title="oyez.sh/docs/releases/0.4.0">new in 0.4<span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
 <div role="dialog" aria-label="What is new" class="sheet">
 <span class="hd">new since 0.1.0</span>
 <a href="#" class="mi"><b>0.4.0</b>oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.<span>↗</span></a>
@@ -155,56 +148,48 @@ h2.s{margin:56px 0 4px;font-size:14px;font-weight:var(--regular);color:var(--tex
 </footer></div>
 
 <h2 class="s">beside the rest of the bar</h2>
-<p class="cap" style="margin-top: 16px">in a space: the branch keeps its place, the banner after it, cut shorter</p>
+<p class="cap" style="margin-top: 16px">in a space: the branch keeps its place, the banner after it</p>
 <div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
 <span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-<span class="right"><span style="flex: none">task/drag-cards · 2 ahead</span><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+<span class="right"><span style="flex: none">task/drag-cards · 2 ahead</span><span class="new"><a href="#" class="go" title="oyez.sh/docs/releases/0.4.0">new in 0.4<span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
 </footer></div>
 
-<p class="cap">0.5 came out while 0.4 was new: the update notice comes first, it is yours to act on; the banner after it, shorter still</p>
+<p class="cap">0.5 came out while 0.4 was new: the update notice after it, at the far right, where it always is</p>
 <div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
 <span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-<span class="right"><span style="flex: none">task/drag-cards · 2 ahead</span><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span><span class="upd" style="flex: none"><span>oyez 0.5 is out</span><span class="sep" aria-hidden="true">·</span><a href="#">update</a></span></span>
+<span class="right"><span style="flex: none">task/drag-cards · 2 ahead</span><span class="new"><a href="#" class="go" title="oyez.sh/docs/releases/0.4.0">new in 0.4<span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span><span class="upd" style="flex: none"><span>oyez 0.5 is out</span><span class="sep" aria-hidden="true">·</span><a href="#">update</a></span></span>
 </footer></div>
 
-<p class="cap">full: a failure, the agents, the branch 9 behind main. Less than <b>new in 0.4 ·</b> and 24 characters of headline would fit, so the banner waits, whole: it comes back once there is room, and its launch does not count as seen</p>
+<p class="cap">narrow (a window on half a 13-inch screen, 735: the bar is 535), on a board: it still fits beside the agents</p>
+<div class="window" style="width: 535px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span class="new"><a href="#" class="go" title="oyez.sh/docs/releases/0.4.0">new in 0.4<span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+</footer></div>
+
+<p class="cap">full: a failure, the agents, the branch 9 behind main, no room left. The banner waits, whole, never cut: it comes back once there is room, and a launch it only waited in does not count as seen</p>
 <div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
 <span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
 <span class="fail">This task's copy of oyez could not be made.<span class="sep" aria-hidden="true">·</span><a href="#">try again</a><span class="sep" aria-hidden="true">·</span><a href="#">copy output</a></span>
 <span class="right"><span>task/drag-cards · 9 behind main</span></span>
 </footer></div>
 
-<p class="cap">narrow (a window on half a 13-inch screen, 735: the bar is 535), on a board: the agents leave too little room, so the banner waits for a wider window or the next launch</p>
-<div class="window" style="width: 535px; margin-bottom: 40px"><footer class="bar">
-<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-</footer></div>
-
-<div class="draft" data-draft="the other place: a line of its own above the status bar">
-<p class="cap">the other place, drawn to compare: a line of its own above the status bar, the headline whole. Not proposed: it takes 34 px from every pane while it shows, so each terminal and agent is resized when it comes and again when it goes, and the window's one line for what is off becomes two</p>
-<div class="window" style="width: 1240px; margin-bottom: 40px">
-<div style="display: flex; align-items: center; gap: 8px; padding: 8px 48px; border-top: 1px solid var(--hairline); font-size: 12px; line-height: 18px; color: var(--text-secondary); white-space: nowrap"><span>new in 0.4</span><span class="sep" aria-hidden="true">·</span><span>oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><a href="#">↗</a><span style="margin-left: auto">×</span></div>
-<footer class="bar" style="border-top: 1px solid var(--hairline)">
-<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
-</footer></div>
-</div>
-
 <h2 class="s">the order, with the banner in it</h2>
-<p style="margin: 0 0 16px; max-width: 720px"><a href="oyez-space-status.html">oyez-space-status</a>'s order, one row added: what stays longest first, the last giving way first. The banner is the one row cut before it gives way, as a link address is: its headline is long by nature, and whole under the pointer.</p>
+<p style="margin: 0 0 16px; max-width: 720px"><a href="oyez-space-status.html">oyez-space-status</a>'s order, one row added: what stays longest first, the last giving way first, whole.</p>
 <table class="lg">
 <tr><td>1 to 6</td><td>a failure, the agents, what you point at, the branch's state, sync notes, the branch's name: as drawn there.</td></tr>
 <tr><td>7 · the crash report</td><td><span class="t">oyez hit a bug last time · show report · report it</span>: as drawn there.</td></tr>
-<tr><td>8 · the update notice</td><td><span class="t">oyez 0.5 is out · update</span>: it is something you can do, so it keeps its place before what is only news. Gone, it is still out tomorrow.</td></tr>
-<tr><td>9 · what's new</td><td><span class="t">new in 0.4 · its headline ↗ and 2 more since 0.1 ×</span>. The headline is cut with … first, down to 24 characters; below that the whole banner waits, and comes back once there is room.</td></tr>
+<tr><td>8 · the update notice</td><td><span class="t">oyez 0.5 is out · update</span>: something you can do, so it keeps its place before what is only news. Gone, it is still out tomorrow.</td></tr>
+<tr><td>9 · what's new</td><td><span class="t">new in 0.4 ↗ ×</span>: waits while there is no room, and comes back once there is.</td></tr>
 </table>
 
 <h2 class="s">settled in the drawing</h2>
 <table class="lg" style="margin-top: 16px">
 <tr><td>where</td><td>the status bar's right, where <span class="t">oyez 0.4 is out · update</span> and <span class="t">oyez 0.4 installed · restart</span> stood before the restart: the same place says the update's whole story. Never above the bar: no pane moves.</td></tr>
-<tr><td>words</td><td><span class="t">new in 0.4 · </span>the release's title, as the releases board, the site and the feed write it, then <span class="t">↗</span>; when releases were skipped, <span class="t">and 2 more since 0.1</span>, the version you last launched. The version said short, as the update notice says it.</td></tr>
-<tr><td>tone</td><td>secondary grey, the status bar's 12 px, one weight; the <span class="t">↗</span> blue, the one thing to click. Under the pointer the headline takes the primary tone on the hover ground. No dot (it is not an agent), no lime, no coral, no Archivo, no capitals but the headline's own.</td></tr>
-<tr><td>a click</td><td>on the banner or a row of its card: the release's page on <span class="t">oyez.sh/docs/releases/0.4.0</span>, in the browser; the banner is gone.</td></tr>
-<tr><td>the close</td><td><span class="t">×</span>, a cell of the bar's line height: gone, the page not opened. Gone means for that version, written to <span class="t">updates.json</span>.</td></tr>
-<tr><td>the card</td><td>always, even for one release: it is where a cut headline is read whole. As <a href="oyez-update-hover.html">oyez-update-hover</a> draws it, titled <span class="t">new since 0.3.0</span>, the version you last launched.</td></tr>
+<tr><td>words</td><td><span class="t">new in 0.4 ↗</span>, the version said short, as the update notice says it, the same with releases skipped. The headlines are the card's.</td></tr>
+<tr><td>tone</td><td>secondary grey, the status bar's 12 px, one weight; the <span class="t">↗</span> blue, the one thing to click. Under the pointer the words take the primary tone on the hover ground. No dot (it is not an agent), no lime, no coral, no Archivo, no capitals.</td></tr>
+<tr><td>a click</td><td>on the banner: the newest release's notes, <span class="t">oyez.sh/docs/releases/0.4.0</span>, in the browser; on a row of its card, that release's. Either way the banner is gone.</td></tr>
+<tr><td>the close</td><td><span class="t">×</span>, a cell of the bar's line height: gone, nothing opened. Gone means for that version, written to <span class="t">updates.json</span>.</td></tr>
+<tr><td>the card</td><td>always, even for one release: it is where the headlines are read. As <a href="oyez-update-hover.html">oyez-update-hover</a> draws it, titled <span class="t">new since 0.3.0</span>, the version you last launched; the headlines from the build's own and the feed's <span class="t">earlier</span> list.</td></tr>
 <tr><td>how long</td><td><span class="t">the launch it first shows in</span>: oyez quit, it is gone, as if closed. A launch it only waited in (the bar full the whole time) does not count, so it shows at the next. Not a timer: a timer would make it vanish while you read the bar.</td></tr>
 <tr><td>keys</td><td>none: it never takes the keyboard. Escape stays the pane's and the sheet's.</td></tr>
 <tr><td>never</td><td>on the very first launch (the welcome's), after a downgrade, or for a build without a headline.</td></tr>
