@@ -1464,7 +1464,7 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
 /// with one. Breathing dots share one clock, so they rise and fall together.
 fn row_dots(row: &RowView, state: DotState, reduce_motion: bool) -> AnyElement {
     let id = &row.id;
-    if row.agents.len() < 2 {
+    if row.agents.is_empty() {
         let selector = format!("row-dot-{id}-{}", format!("{:?}", row.state).to_lowercase());
         let dot = dot(state, SharedString::from(format!("dot-{id}")), reduce_motion);
         return div().debug_selector(move || selector).child(dot).into_any_element();
