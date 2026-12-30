@@ -29,7 +29,8 @@ github.com/me/b:
 
 - Keys are repos as a task's `repos:` names them (normalized the same way).
 - A command is a string, or `name:` and `cmd:`, as in `board.yml` (the same `Hook` type).
-- Each runs in the copy, in order, through your login shell (`$SHELL -l -c`, as hooks run), with
+- Each runs in the copy, in order, as hooks run (`/bin/zsh` with your login shell's environment,
+  stopping at its first failed line; until 28 December 2026 `$SHELL -l -c`), with
   the task's environment, `MAIN_CHECKOUT` (this Mac's checkout of the repo, from `repos.json` in
   oyez's folder) and `REPO` (the copy's name). Nothing in the file is per machine.
 - Forgiving: no file, or a repo not in it, means no setup; unknown keys are ignored. What cannot

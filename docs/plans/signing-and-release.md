@@ -30,11 +30,11 @@ first line, what the what's-new banner says):
    opens offline.
 5. **The DMG** with `hdiutil`: the app and a link to `/Applications`, compressed (ULFO), signed,
    notarized and stapled in its turn. Named `oyez.dmg` for every version (the version is in the
-   release's tag), so `github.com/xd4v/oyez/releases/latest/download/oyez.dmg` always serves the
+   release's tag), so `github.com/oyez-sh/oyez/releases/latest/download/oyez.dmg` always serves the
    newest: the site's download button never changes.
 6. **Publish** (`--publish`): only from `main` as GitHub has it, nothing uncommitted, a version
    not released already, so every DMG traces to its commit. It builds, says what it will publish
-   and asks. Then a **draft** GitHub Release `v<version>` on `xd4v/oyez`, tagged on the commit
+   and asks. Then a **draft** GitHub Release `v<version>` on `oyez-sh/oyez`, tagged on the commit
    built, its notes the changelog entry, the commit and the SHA-256; the DMG is **downloaded
    back** and its SHA-256, staple and Gatekeeper's verdict checked on that copy; only then is the
    release published as the latest, so `releases/latest` never points at a broken DMG. A draft

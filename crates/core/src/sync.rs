@@ -208,10 +208,12 @@ fn refused(printed: &str) -> Option<String> {
 
 /// What git and ssh say when the remote cannot be reached: no network, no such host, nobody
 /// answering. Anything else (a refusal, a missing repo) is a failure to say as it is.
-const OUT_OF_REACH: [&str; 8] = [
+const OUT_OF_REACH: [&str; 9] = [
     "could not resolve host",
     "could not resolve hostname",
     "couldn't connect to server",
+    // curl 8.14 and later.
+    "could not connect to server",
     "network is unreachable",
     "timed out",
     "no route to host",
@@ -317,13 +319,10 @@ pub fn run(vault: &Path, you: &Finder, phase: &dyn Fn(Phase)) -> Outcome {
 /// The folder of oyez's state the commit `rev` holds, if any, named as git has it: what you
 /// trusted and what your spaces type are this Mac's, and a merge would write over them without a
 /// word (git takes an ignored file for one it may replace). `.oyez/` in any case, which a Mac's
-/// disk ignores, or Atelier's `.atelier/`, carried into `.oyez/` at launch. What git cannot say is
-/// an error, never "none".
+/// disk ignores. What git cannot say is an error, never "none".
 pub fn state_in(vault: &Path, rev: &str) -> Result<Option<String>, String> {
     let names = git::run(vault, &["ls-tree", "--name-only", rev])?;
-    let state = |name: &&str| {
-        [crate::state::STATE_DIR, crate::renamed::STATE].iter().any(|state| name.eq_ignore_ascii_case(state))
-    };
+    let state = |name: &&str| name.eq_ignore_ascii_case(crate::state::STATE_DIR);
     Ok(names.lines().find(state).map(String::from))
 }
 
@@ -626,6 +625,8 @@ mod tests {
             "fatal: unable to access 'https://x.invalid/v.git/': Could not resolve host: x.invalid",
             "ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known",
             "fatal: unable to access 'http://127.0.0.1:9/v.git/': Failed to connect to 127.0.0.1 port 9 after 0 ms: Couldn't connect to server",
+            // curl 8.14 and later (Homebrew's git 2.56) say it in full.
+            "fatal: unable to access 'http://127.0.0.1:9/v.git/': Failed to connect to 127.0.0.1 port 9 after 1 ms: Could not connect to server",
             "ssh: connect to host github.com port 22: Network is unreachable",
             "ssh: connect to host github.com port 22: Operation timed out",
             "ssh: connect to host 10.0.0.1 port 22: No route to host",

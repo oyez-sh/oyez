@@ -16,6 +16,8 @@ mod delete_sheet;
 mod diff_pane;
 mod dock_icon;
 mod dot;
+mod feedback;
+mod file_drop;
 mod file_links;
 mod find_bar;
 mod first_run;
@@ -186,6 +188,7 @@ fn command_action(command: keymap::Command) -> Box<dyn gpui::Action> {
         SyncNow => Box::new(vault_git::SyncNow),
         CheckForUpdates => Box::new(updates::CheckForUpdates),
         About => Box::new(about::OpenAbout),
+        SendFeedback => Box::new(feedback::SendFeedback),
         DoneTimeline => Box::new(workspace::DoneTimeline),
         EditReposFile => Box::new(workspace::EditReposFile),
         EditBoardFile => Box::new(workspace::EditBoardYml),
@@ -199,15 +202,19 @@ fn command_action(command: keymap::Command) -> Box<dyn gpui::Action> {
 }
 
 /// The app's menu. macOS writes each item's keys as the keymap has them when it is set: set again
-/// when your keys change, or ⌘Q would still quit from a menu that says so.
+/// when your keys change, or ⌘Q would still quit from a menu that says so. Help holds Send
+/// feedback, and macOS's own search of the menus.
 pub fn set_menus(cx: &mut App) {
-    cx.set_menus([Menu::new("oyez").items([
-        MenuItem::action("About oyez", about::OpenAbout),
-        MenuItem::separator(),
-        MenuItem::action("Settings\u{2026}", settings_view::OpenSettings),
-        MenuItem::action("Check for updates", updates::CheckForUpdates),
-        MenuItem::action("Quit", Quit),
-    ])]);
+    cx.set_menus([
+        Menu::new("oyez").items([
+            MenuItem::action("About oyez", about::OpenAbout),
+            MenuItem::separator(),
+            MenuItem::action("Settings\u{2026}", settings_view::OpenSettings),
+            MenuItem::action("Check for updates", updates::CheckForUpdates),
+            MenuItem::action("Quit", Quit),
+        ]),
+        Menu::new("Help").items([MenuItem::action("Send feedback\u{2026}", feedback::SendFeedback)]),
+    ]);
 }
 
 fn main() {
@@ -224,11 +231,6 @@ fn main() {
     // One that cannot be raised says nothing: nothing is yours to do, and a file a pane cannot
     // open for want of it is said where it is.
     let _ = oyez_core::limits::raise_open_files();
-    // Atelier's folder, brought over once, before anything reads oyez's (decisions.md §2).
-    let carried_note = std::env::home_dir().and_then(|home| {
-        let carried = oyez_core::renamed::carry_support(&home);
-        carried.err().map(|e| oyez_core::say!("Atelier's settings were not brought over to oyez: {e}."))
-    });
     // A panic leaves a report in oyez's folder, said at the next launch.
     let crashes = std::env::home_dir().map(|home| settings::support_dir(&home).join("crashes"));
     if let Some(crashes) = crashes.clone() {
@@ -240,7 +242,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         gpui_base::init(cx);
         *gpui_base::Theme::global_mut(cx) = theme::base_theme();
-        dock_icon::set();
+        dock_icon::set(cx.window_appearance());
         if let Err(e) = cx.text_system().add_fonts(FONTS.map(Cow::Borrowed).to_vec()) {
             // No window exists yet to show it in; the app still runs on the system's fallback font.
             eprintln!("oyez: could not load the bundled JetBrains Mono: {e}");
@@ -260,6 +262,7 @@ fn main() {
         keymap::apply(command_action, cx);
         cx.on_action(|_: &settings_view::OpenSettings, cx| settings_view::open(cx));
         cx.on_action(|_: &about::OpenAbout, cx| about::open(cx));
+        feedback::init(cx);
         // Whether a newer oyez is out: a release checks on its own, any build when asked.
         updates::start(cx);
         set_menus(cx);
@@ -319,12 +322,14 @@ fn main() {
                 away::leave(away::Leave::KeepWorking, cx);
                 false
             });
+            // The Dock's icon follows the Mac's appearance: bone in the light, night in the dark.
+            window.observe_window_appearance(|_, cx| dock_icon::set(cx.window_appearance())).detach();
             if show_gallery {
                 return cx.new(|_| Chrome { main: Some(gallery::slot()), ..Chrome::default() });
             }
             // The vault: OYEZ_VAULT, else the one this Mac remembers, else ~/oyez. oyez
             // never makes one behind your back: with none there, the first run asks.
-            let mut notes: Vec<String> = carried_note.into_iter().chain(shell_note).chain(socket_note).collect();
+            let mut notes: Vec<String> = shell_note.into_iter().chain(socket_note).collect();
             let (remembered, known, boards, agents, general) = match loaded {
                 Some(Ok(settings)) => (
                     settings.current().map(std::path::PathBuf::from),
@@ -357,13 +362,6 @@ fn main() {
             prefs::know_general(general, cx);
             let overridden = std::env::var("OYEZ_VAULT").ok().filter(|vault| !vault.is_empty());
             let vault = settings::locate_vault(overridden.as_deref(), remembered.as_deref(), home.as_deref());
-            // Each vault's `.atelier/`, brought over before its spaces and windows are read.
-            for path in known.iter().map(|known| known.path.as_path()).chain(vault.as_deref()) {
-                if let Err(e) = oyez_core::renamed::carry_state(path) {
-                    let name = settings::name_of(path);
-                    notes.push(oyez_core::say!("The {name} vault's spaces were not brought over from Atelier: {e}."));
-                }
-            }
             // This Mac's vaults (§4 Several vaults); OYEZ_VAULT is that vault alone, for this
             // launch, and switching is not remembered.
             match overridden {
@@ -376,9 +374,8 @@ fn main() {
                     let chrome = cx.new(|cx| window::board_window(vault, note, window, cx));
                     // The others behind it, read off the UI thread.
                     vaults::open_others(cx);
-                    // Agents Atelier connected, moved over to oyez, and those connected before
-                    // brought up to date; then whether any agent is connected: the status bar
-                    // says so while none is.
+                    // Agents connected before brought up to date; then whether any agent is
+                    // connected: the status bar says so while none is.
                     settings_view::keep_agents_connected(cx);
                     chrome
                 }

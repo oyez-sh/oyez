@@ -1,13 +1,11 @@
 //! oyez's MCP server in an agent's own config (docs/plans/registering-mcp.md): an `oyez`
 //! entry running `oyez mcp`, added once, recognised as ours by what it runs, and taken out again
 //! leaving everything else as it was. A server named `oyez` that is not ours is never touched.
-//! Atelier's, the same server under its old name, is ours too: connecting again renames it.
 
 use std::path::Path;
 
 use super::Hooked;
 use crate::json::Json;
-use crate::renamed;
 
 /// The name the server goes by in every agent.
 pub const NAME: &str = "oyez";
@@ -32,8 +30,9 @@ pub const TRUSTED: [&str; 9] = [
 ];
 
 /// oyez's tools an agent asks you for first, as for a shell command of its own: they run
-/// commands, open and close panes, start a space (its agents resume), start an agent.
-pub const ASKS: [&str; 5] = ["run", "open_pane", "close_pane", "open_space", "create_and_start_task"];
+/// commands, open and close panes, start a space (its agents resume), start an agent, or clear a
+/// task's checks (whether a failure still matters is your call).
+pub const ASKS: [&str; 6] = ["run", "open_pane", "close_pane", "open_space", "create_and_start_task", "clear_checks"];
 
 /// Said when an `oyez` server is not ours.
 /// Why a config is not changed: a server of oyez's name that is someone else's.
@@ -54,7 +53,7 @@ pub fn pi_entry(oyez: &Path) -> Json {
     Json::Object(fields)
 }
 
-/// Whether a server entry is ours: oyez's `oyez` (or Atelier's `atl`), wherever it is, serving MCP.
+/// Whether a server entry is ours: oyez's `oyez`, wherever it is, serving MCP.
 fn ours(server: &Json) -> bool {
     let command = server.get("command").and_then(Json::as_str).unwrap_or_default();
     super::ours_program(command) && server.get("args") == Some(&Json::strs(["mcp"]))
@@ -65,10 +64,10 @@ fn servers(fields: &[(String, Json)]) -> Option<&Json> {
     fields.iter().find(|(key, _)| key == "mcpServers").map(|(_, servers)| servers)
 }
 
-/// Whether a JSON config has a server of ours under `name` (`oyez`, or Atelier's `atelier`).
-pub fn has_ours_json(text: &str, name: &str) -> bool {
+/// Whether a JSON config has a server of ours, for any `oyez`.
+pub(super) fn has_ours_json(text: &str) -> bool {
     let fields = super::fields(Some(text)).unwrap_or_default();
-    servers(&fields).and_then(|servers| servers.get(name)).is_some_and(ours)
+    servers(&fields).and_then(|servers| servers.get(NAME)).is_some_and(ours)
 }
 
 /// A JSON config with the `oyez` server as `entry` says it, added once (ours for another `oyez`
@@ -84,17 +83,9 @@ pub fn add_json(text: Option<&str>, entry: Json) -> Result<String, String> {
     let Some((_, Json::Object(servers))) = fields.iter_mut().find(|(key, _)| key == "mcpServers") else {
         return Err(say!("its `mcpServers` is not a JSON object"));
     };
-    // Atelier's, renamed where it is when there is no oyez yet, else taken out.
-    let atelier = servers.iter().position(|(name, server)| name == renamed::SERVER && ours(server));
-    match (servers.iter().position(|(name, _)| name == NAME), atelier) {
-        (Some(at), atelier) => {
-            servers[at].1 = entry;
-            if let Some(atelier) = atelier {
-                servers.remove(atelier);
-            }
-        }
-        (None, Some(at)) => servers[at] = (NAME.into(), entry),
-        (None, None) => servers.push((NAME.into(), entry)),
+    match servers.iter().position(|(name, _)| name == NAME) {
+        Some(at) => servers[at].1 = entry,
+        None => servers.push((NAME.into(), entry)),
     }
     Ok(super::written(fields))
 }
@@ -104,15 +95,14 @@ fn names_another_json(fields: &[(String, Json)]) -> bool {
     servers(fields).and_then(|servers| servers.get(NAME)).is_some_and(|server| !ours(server))
 }
 
-/// A JSON config without our `oyez` server (nor Atelier's), and without the `mcpServers` it was
-/// alone in.
+/// A JSON config without our `oyez` server, and without the `mcpServers` it was alone in.
 pub fn remove_json(text: &str) -> Result<String, String> {
     let mut fields = super::fields(Some(text))?;
     if let Some(at) = fields.iter().position(|(key, _)| key == "mcpServers")
         && let Json::Object(servers) = &mut fields[at].1
     {
         let had = servers.len();
-        servers.retain(|(name, server)| !((name == NAME || name == renamed::SERVER) && ours(server)));
+        servers.retain(|(name, server)| !(name == NAME && ours(server)));
         if servers.is_empty() && had > 0 {
             fields.remove(at);
         }
@@ -120,17 +110,15 @@ pub fn remove_json(text: &str) -> Result<String, String> {
     Ok(super::written(fields))
 }
 
-/// Whether a JSON config has our server exactly as `entry` says it (and no Atelier's left);
-/// refused if an `oyez` is not ours.
+/// Whether a JSON config has our server exactly as `entry` says it; refused if an `oyez` is not
+/// ours.
 pub fn json_state(text: Option<&str>, entry: &Json) -> Result<Hooked, String> {
     let fields = super::fields(text)?;
     let server = servers(&fields).and_then(|servers| servers.get(NAME));
-    let atelier = servers(&fields).and_then(|servers| servers.get(renamed::SERVER)).is_some_and(ours);
     Ok(match server {
-        None if atelier => Hooked::Stale,
         None => Hooked::No,
         Some(server) if !ours(server) => return Err(not_ours()),
-        Some(server) if server == entry && !atelier => Hooked::Yes,
+        Some(server) if server == entry => Hooked::Yes,
         Some(_) => Hooked::Stale,
     })
 }
@@ -173,22 +161,7 @@ fn toml_str(text: &str) -> String {
 /// Where oyez's table is in a `config.toml`: from its mark to the first blank line or next
 /// table, with the blank line oyez put before it.
 fn table_span(text: &str) -> Option<std::ops::Range<usize>> {
-    span_of(text, MARK, NAME)
-}
-
-/// Where Atelier's table is in a `config.toml`, found as oyez's is.
-fn atelier_span(text: &str) -> Option<std::ops::Range<usize>> {
-    span_of(text, renamed::CODEX_MARK, renamed::SERVER)
-}
-
-/// Whether Codex's `config.toml` still has Atelier's table.
-pub fn has_atelier_toml(text: &str) -> bool {
-    atelier_span(text).is_some()
-}
-
-/// Where the table of server `name` that begins with `mark` is in a `config.toml`.
-fn span_of(text: &str, mark: &str, name: &str) -> Option<std::ops::Range<usize>> {
-    let tools = format!("[mcp_servers.{name}.tools.");
+    let tools = format!("[mcp_servers.{NAME}.tools.");
     let mut at = 0;
     // Where its mark is, and whether its header line has gone by.
     let mut start = None;
@@ -196,7 +169,7 @@ fn span_of(text: &str, mark: &str, name: &str) -> Option<std::ops::Range<usize>>
     for line in text.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
         match start {
-            None if content == mark => start = Some(at),
+            None if content == MARK => start = Some(at),
             None => {}
             Some(_) if !past_header => past_header = true,
             // Its own tables (`.tools.run`) are part of it; any other ends it.
@@ -243,28 +216,24 @@ pub fn add_toml(text: Option<&str>, oyez: &Path) -> Result<String, String> {
     Ok(out)
 }
 
-/// Codex's `config.toml` without oyez's table, nor Atelier's.
+/// Codex's `config.toml` without oyez's table.
 pub fn remove_toml(text: &str) -> String {
     let mut text = text.to_string();
-    for span in [table_span, atelier_span] {
-        if let Some(span) = span(&text) {
-            text.replace_range(span, "");
-        }
+    if let Some(span) = table_span(&text) {
+        text.replace_range(span, "");
     }
     text
 }
 
-/// Whether Codex's `config.toml` has oyez's table for this `oyez` (and no Atelier's left).
+/// Whether Codex's `config.toml` has oyez's table for this `oyez`.
 pub fn toml_state(text: Option<&str>, oyez: &Path) -> Result<Hooked, String> {
     let text = text.unwrap_or_default();
     if names_another(&remove_toml(text)) {
         return Err(not_ours());
     }
-    let atelier = has_atelier_toml(text);
     Ok(match table_span(text) {
-        None if atelier => Hooked::Stale,
         None => Hooked::No,
-        Some(span) if text[span.clone()].trim_start_matches('\n') == table(oyez) && !atelier => Hooked::Yes,
+        Some(span) if text[span.clone()].trim_start_matches('\n') == table(oyez) => Hooked::Yes,
         Some(_) => Hooked::Stale,
     })
 }
@@ -309,50 +278,14 @@ mod tests {
         assert_eq!(json_state(Some(&older), &pi_entry(oyez())), Ok(Hooked::Stale));
         let moved = add_json(None, entry(Path::new("/old/oyez"))).unwrap();
         assert_eq!(json_state(Some(&moved), &entry(oyez())), Ok(Hooked::Stale));
+        assert!(has_ours_json(&moved), "ours, for any oyez");
         assert_eq!(json_state(Some(&add_json(Some(&moved), entry(oyez())).unwrap()), &entry(oyez())), Ok(Hooked::Yes));
         let theirs = r#"{"mcpServers": {"oyez": {"command": "npx", "args": ["oyez-mcp"]}}}"#;
         assert_eq!(json_state(Some(theirs), &entry(oyez())), Err(not_ours()));
         assert_eq!(add_json(Some(theirs), entry(oyez())), Err(not_ours()));
         assert_eq!(json(&remove_json(theirs).unwrap()), json(theirs), "never ours to take out");
+        assert!(!has_ours_json(theirs), "named oyez, not ours");
         assert!(add_json(Some("[1]"), entry(oyez())).is_err(), "not an object");
-    }
-
-    /// What Atelier wrote where oyez writes `text`.
-    fn atelier_s(text: &str) -> String {
-        text.replace(OYEZ, "/Applications/Atelier.app/Contents/MacOS/atl")
-            .replace("mcp_servers.oyez", "mcp_servers.atelier")
-            .replace("OYEZ_", "ATELIER_")
-            .replace("# oyez's MCP server", "# Atelier's MCP server")
-            .replace("\"oyez\"", "\"atelier\"")
-    }
-
-    #[test]
-    fn atelier_s_server_is_ours_under_its_old_name_and_one_not_atelier_s_is_left_alone() {
-        let yours = "{\n  \"mcpServers\": {\n    \"figma\": {\n      \"url\": \"https://figma\"\n    }\n  }\n}\n";
-        let atelier = atelier_s(&add_json(Some(yours), entry(oyez())).unwrap());
-        assert!(has_ours_json(&atelier, renamed::SERVER));
-        assert_eq!(json_state(Some(&atelier), &entry(oyez())), Ok(Hooked::Stale), "to connect again");
-        let moved = add_json(Some(&atelier), entry(oyez())).unwrap();
-        assert_eq!(moved, add_json(Some(yours), entry(oyez())).unwrap(), "renamed, nothing else");
-        assert_eq!(json(&remove_json(&atelier).unwrap()), json(yours), "out with ours");
-        // Another tool's `atelier`: not ours, never touched, and no reason to connect again.
-        let theirs = r#"{"mcpServers": {"atelier": {"command": "npx", "args": ["atelier-mcp"]}}}"#;
-        assert!(!has_ours_json(theirs, renamed::SERVER));
-        assert_eq!(json_state(Some(theirs), &entry(oyez())), Ok(Hooked::No));
-        assert!(add_json(Some(theirs), entry(oyez())).unwrap().contains("atelier-mcp"));
-    }
-
-    #[test]
-    fn codex_loses_atelier_s_table_exactly_for_oyez_s() {
-        let yours = "model = \"gpt-5.5\"\n";
-        let later = "\n[mcp_servers.linear]\nurl = \"https://linear\"\n";
-        let atelier = format!("{}{later}", atelier_s(&add_toml(Some(yours), oyez()).unwrap()));
-        assert!(has_atelier_toml(&atelier) && atelier.contains("[mcp_servers.atelier.tools.run]"), "{atelier}");
-        assert_eq!(toml_state(Some(&atelier), oyez()), Ok(Hooked::Stale));
-        assert_eq!(remove_toml(&atelier), format!("{yours}{later}"), "byte for byte, yours after it kept");
-        let moved = add_toml(Some(&atelier), oyez()).unwrap();
-        assert!(!has_atelier_toml(&moved) && !moved.contains("atelier"), "{moved}");
-        assert_eq!(toml_state(Some(&moved), oyez()), Ok(Hooked::Yes));
     }
 
     #[test]

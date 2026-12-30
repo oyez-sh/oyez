@@ -100,7 +100,8 @@ pub fn spec(version: Version, bump: Bump, since: Version, held: &[Held]) -> Stri
         "**Release oyez {version}**, a {bump}, since v{since}. How a release goes is `docs/RELEASING.md`.\n\n\
          What it holds, each task whose branch is in main and was not in v{since}:\n\n{tasks}\n\
          Its agent, in this task's copy of the repo:\n\n\
-         1. Sets `version = \"{version}\"` in the workspace's `Cargo.toml`.\n\
+         1. Sets `version = \"{version}\"` in the workspace's `Cargo.toml`, then runs `cargo update --workspace --offline` \
+         so `Cargo.lock` follows (every `cargo xtask` builds `--locked`).\n\
          2. Writes `CHANGELOG.md`'s entry, at its top: `## {version} \u{b7} <the day it goes out>`, then its \
          headline, what a user would feel, at most 140 characters, then a line for each change a user would \
          feel. From the tasks above, their titles and `## Implementation` (`oyez task show <id>`), not the \
@@ -188,6 +189,11 @@ mod tests {
         for step in ["`version = \"0.2.0\"`", "`## 0.2.0 \u{b7} ", "140 characters", "--samples", "review"] {
             assert!(spec.contains(step), "{step}: {spec}");
         }
+        let first = spec.lines().find(|line| line.starts_with("1. ")).unwrap_or_default();
+        assert!(
+            first.contains("`cargo update --workspace --offline`"),
+            "Cargo.lock follows, or --locked fails: {first}"
+        );
         assert!(spec.contains("docs/RELEASING.md"), "{spec}");
         let empty = super::spec(version("0.1.1"), Bump::Patch, version("0.1.0"), &[]);
         assert!(empty.contains("a patch") && empty.contains("No task"), "{empty}");

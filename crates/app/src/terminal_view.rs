@@ -268,12 +268,13 @@ struct Row {
     tiles: Vec<Tile>,
 }
 
-/// An image on screen this frame: its key, where it is drawn (its cells, perhaps partly out of
-/// view), and its decoded pixels when they are.
+/// An image on screen this frame: its key, its cells (perhaps partly out of view), where the
+/// whole image is drawn for the part shown to fill them, and its decoded pixels when they are.
 #[derive(Clone)]
 struct ShownImage {
     key: u64,
-    bounds: Bounds<Pixels>,
+    cells: Bounds<Pixels>,
+    image: Bounds<Pixels>,
     decoded: Decoded<Arc<RenderImage>>,
 }
 
@@ -1291,6 +1292,13 @@ impl TerminalView {
         }
     }
 
+    /// Files dragged in from Finder and let go over the pane: their paths typed at the prompt, as
+    /// ⌘V types copied files, and the keyboard here to go on typing.
+    pub fn drop_files(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        self.paste_text(&oyez_core::pasted::line(paths));
+        window.focus(&self.focus, cx);
+    }
+
     fn paste_text(&mut self, text: &str) {
         if let Ok(session) = &self.session {
             session.paste(text);
@@ -1435,15 +1443,16 @@ impl TerminalView {
         Some(crate::find_bar::bar(&bar.field, said, Self::step, Self::close_find, cx))
     }
 
-    /// The images drawn this frame: where, and whether decoded (`ready`, `decoding`, `failed`).
+    /// The images drawn this frame: their cells, where the whole image goes, and whether decoded
+    /// (`ready`, `decoding`, `failed`).
     #[cfg(test)]
-    fn images_drawn(&self) -> Vec<(Bounds<Pixels>, &'static str)> {
+    fn images_drawn(&self) -> Vec<(Bounds<Pixels>, Bounds<Pixels>, &'static str)> {
         let state = |decoded: &Decoded<_>| match decoded {
             Decoded::Ready(_) => "ready",
             Decoded::Decoding => "decoding",
             Decoded::Failed => "failed",
         };
-        self.images_shown.iter().map(|shown| (shown.bounds, state(&shown.decoded))).collect()
+        self.images_shown.iter().map(|shown| (shown.cells, shown.image, state(&shown.decoded))).collect()
     }
 
     /// The images on screen now, from the rows' image cells: where each is drawn, its pixels
@@ -1464,8 +1473,10 @@ impl TerminalView {
                 grid.origin.y + px(self.row_height * anchor.line as f32),
             );
             let size = gpui_size(px(cell_width * placed.columns as f32), px(self.row_height * placed.rows as f32));
+            let cells = Bounds::new(origin, size);
+            let image = images::whole(cells, placed.crop, (placed.image.width, placed.image.height));
             let decoded = self.images.get(key).unwrap_or(Decoded::Decoding);
-            self.images_shown.push(ShownImage { key, bounds: Bounds::new(origin, size), decoded });
+            self.images_shown.push(ShownImage { key, cells, image, decoded });
         }
     }
 
@@ -1522,7 +1533,7 @@ impl Focusable for TerminalView {
 }
 
 impl Render for TerminalView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The pane's agent: its dot before the name, what it said at the right (`thinking`).
         let agent_dot = self.agent.as_ref().map(|agent| {
             let state = DotState::of_agent(agent);
@@ -1591,7 +1602,9 @@ impl Render for TerminalView {
                     .child(format!("exited · {code}"))
             })),
         };
+        let view = cx.entity().downgrade();
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -1613,6 +1626,10 @@ impl Render for TerminalView {
             .on_action(cx.listener(|view, _: &FindPrevious, _, cx| view.step(false, cx)))
             .children(header)
             .child(body.children(find_bar))
+            .child(crate::file_drop::zone("file-drop", window, cx, move |paths, window, cx| {
+                // A pane closed under the drop takes nothing.
+                let _ = view.update(cx, |view, cx| view.drop_files(paths, window, cx));
+            }))
     }
 }
 
@@ -1764,14 +1781,15 @@ impl Grid {
         for shown in &images {
             match &shown.decoded {
                 Decoded::Ready(image) => {
-                    // Its drawing is the atlas's; one that fails leaves its cells blank this frame.
-                    let _ = window.paint_image(bounds, shown.bounds, Default::default(), image.clone(), 0, false);
+                    // Cut at its cells and the pane's edge, never squeezed into them. Its drawing
+                    // is the atlas's; one that fails leaves its cells blank this frame.
+                    let at = shown.cells.intersect(&bounds);
+                    let _ = window.paint_image(at, shown.image, Default::default(), image.clone(), 0, false);
                 }
                 Decoded::Failed => {
-                    let top = shown.bounds.origin.y.max(bounds.origin.y);
+                    let top = shown.cells.origin.y.max(bounds.origin.y);
                     let note = image_note(text_size, window);
-                    let _ =
-                        note.paint(point(shown.bounds.origin.x, top), row_height, TextAlign::Left, None, window, cx);
+                    let _ = note.paint(point(shown.cells.origin.x, top), row_height, TextAlign::Left, None, window, cx);
                 }
                 Decoded::Decoding => {}
             }
@@ -2464,7 +2482,7 @@ mod tests {
         let (view, cx) = pane(&script, "done", cx);
         let drawn =
             |view: &Entity<TerminalView>, cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.images_drawn());
-        assert!(wait_for(&view, cx, |view, cx| drawn(view, cx).first().is_some_and(|(_, state)| *state == "ready")));
+        assert!(wait_for(&view, cx, |view, cx| drawn(view, cx).first().is_some_and(|(.., state)| *state == "ready")));
         let (cell_width, row_height, grid) =
             view.read_with(cx, |view, _| (view.cell_width.unwrap(), view.row_height, view.grid_bounds.unwrap()));
         let expected = |line: f32| {
@@ -2473,9 +2491,42 @@ mod tests {
                 gpui_size(px(cell_width * 2.0), px(row_height * 2.0)),
             )
         };
-        assert_eq!(drawn(&view, cx), [(expected(0.0), "ready")], "over its cells, as many as it asked");
+        assert_eq!(drawn(&view, cx), [(expected(0.0), expected(0.0), "ready")], "over its cells, as many as it asked");
         assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("moved")));
-        assert_eq!(drawn(&view, cx), [(expected(-1.0), "ready")], "up a line with them, half out of view");
+        let moved = [(expected(-1.0), expected(-1.0), "ready")];
+        assert_eq!(drawn(&view, cx), moved, "up a line with them, half out of view");
+    }
+
+    /// A 2 x 4 PNG.
+    const TALL: &str =
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAAECAYAAACk7+45AAAAEUlEQVR4nGP4z8DwH4QZcDMAHxMP8b9IbMkAAAAASUVORK5CYII=";
+
+    #[gpui::test]
+    fn an_image_its_program_shows_part_of_keeps_its_size_cut_at_its_cells(cx: &mut TestAppContext) {
+        // Over 2 x 4 cells, then placed again as pi places one its view cuts: the rows left, and
+        // the part of the image they show (its top row hidden, then its bottom row).
+        let (sent, clear) = ("\\033_Ga=T,f=100,i=5,c=2,r=4,C=1,q=2;", "\\033_Ga=d,d=a,q=2\\033\\\\\\033[2J");
+        let place = |at: &str, y: u32| format!("{clear}\\033[{at}H\\033_Ga=p,i=5,y={y},h=3,c=2,r=3,C=1,q=2\\033\\\\");
+        let script = format!(
+            "printf '\\033[1;5H{sent}{TALL}\\033\\\\'; printf '{}\\033[10;1Htop'; sleep 0.5; printf '{}\\033[10;1Hbottom'; sleep 5",
+            place("1;5", 1),
+            place("6;5", 0),
+        );
+        let (view, cx) = pane(&script, "top", cx);
+        let drawn =
+            |view: &Entity<TerminalView>, cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.images_drawn());
+        let (cell_width, row_height, grid) =
+            view.read_with(cx, |view, _| (view.cell_width.unwrap(), view.row_height, view.grid_bounds.unwrap()));
+        let at = |line: f32, rows: f32| {
+            Bounds::new(
+                point(grid.origin.x + px(cell_width * 4.0), grid.origin.y + px(row_height * line)),
+                gpui_size(px(cell_width * 2.0), px(row_height * rows)),
+            )
+        };
+        assert!(wait_for(&view, cx, |view, cx| drawn(view, cx).first().is_some_and(|(.., state)| *state == "ready")));
+        assert_eq!(drawn(&view, cx), [(at(0.0, 3.0), at(-1.0, 4.0), "ready")], "its top row above its cells");
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("bottom")));
+        assert_eq!(drawn(&view, cx), [(at(5.0, 3.0), at(5.0, 4.0), "ready")], "its bottom row below them");
     }
 
     #[gpui::test]
@@ -2492,7 +2543,7 @@ mod tests {
         let script = format!("printf '\\033_Ga=T,f=100,c=4,r=1,q=2;{BROKEN}\\033\\\\done'; sleep 5");
         let (view, cx) = pane(&script, "done", cx);
         let failed = |view: &Entity<TerminalView>, cx: &mut VisualTestContext| {
-            view.read_with(cx, |view, _| view.images_drawn().iter().any(|(_, state)| *state == "failed"))
+            view.read_with(cx, |view, _| view.images_drawn().iter().any(|(.., state)| *state == "failed"))
         };
         assert!(wait_for(&view, cx, failed));
     }
@@ -2503,7 +2554,7 @@ mod tests {
         let script = "printf '\\033_Ga=T,f=100,c=4,r=1,q=2;bm90IGEgcG5n\\033\\\\done'; sleep 5";
         let (view, cx) = pane(script, "done", cx);
         let failed = |view: &Entity<TerminalView>, cx: &mut VisualTestContext| {
-            view.read_with(cx, |view, _| view.images_drawn().iter().any(|(_, state)| *state == "failed"))
+            view.read_with(cx, |view, _| view.images_drawn().iter().any(|(.., state)| *state == "failed"))
         };
         assert!(wait_for(&view, cx, failed));
     }
@@ -2665,6 +2716,62 @@ mod tests {
             "{}",
             screen(&view, cx)
         );
+    }
+
+    #[gpui::test]
+    fn files_dropped_from_finder_type_their_paths(cx: &mut TestAppContext) {
+        let (view, cx) = pane("printf 'ready'; exec cat", "ready", cx);
+        crate::test_support::drop_files(&["/Users/me/Shot 1.png", "/tmp/b.txt"], point(px(60.), px(80.)), cx);
+        assert!(
+            wait_for(&view, cx, |view, cx| screen(view, cx).contains("'/Users/me/Shot 1.png' /tmp/b.txt")),
+            "{}",
+            screen(&view, cx)
+        );
+    }
+
+    #[gpui::test]
+    fn files_dropped_right_after_typing_still_land(cx: &mut TestAppContext) {
+        // Typed into, then dragged onto from Finder, which brings the window no mouse move of its
+        // own: GPUI's hover says the pointer is nowhere after a key press.
+        let (view, cx) = pane("printf 'ready'; exec cat", "ready", cx);
+        cx.simulate_input("see ");
+        crate::test_support::drop_files(&["/tmp/b.txt"], point(px(60.), px(80.)), cx);
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("see /tmp/b.txt")), "{}", screen(&view, cx));
+    }
+
+    /// A pane under a layer that takes the pointer, as a sheet's backdrop does.
+    struct Covered(Entity<TerminalView>);
+
+    impl Render for Covered {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let cover = div().absolute().top_0().left_0().size_full().occlude();
+            div().relative().size_full().child(self.0.clone()).child(cover)
+        }
+    }
+
+    #[gpui::test]
+    fn files_dropped_on_what_covers_a_pane_never_reach_it(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let program = Some(("/bin/sh".to_string(), vec!["-c".to_string(), "printf 'ready'; exec cat".to_string()]));
+        let (covered, cx) = cx.add_window_view(|window, cx| {
+            Covered(cx.new(|cx| TerminalView::new(program, None, HashMap::new(), window, cx)))
+        });
+        let view = covered.read_with(cx, |covered, _| covered.0.clone());
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("ready")), "{}", screen(&view, cx));
+        crate::test_support::drop_files(&["/tmp/dropped.txt"], point(px(60.), px(80.)), cx);
+        // Typed after anything the drop typed: once it shows, the drop's would have.
+        view.update(cx, |view, _| view.paste_text("after"));
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("after")), "{}", screen(&view, cx));
+        assert!(!screen(&view, cx).contains("dropped"), "{}", screen(&view, cx));
+    }
+
+    #[gpui::test]
+    fn the_pane_files_are_dropped_on_takes_the_keyboard(cx: &mut TestAppContext) {
+        let (view, cx) = pane("printf 'ready'; exec cat", "ready", cx);
+        cx.update(|window, cx| window.blur(cx));
+        crate::test_support::drop_files(&["/tmp/b.txt"], point(px(60.), px(80.)), cx);
+        cx.run_until_parked();
+        assert!(cx.update(|window, cx| view.focus_handle(cx).is_focused(window)));
     }
 
     #[gpui::test]

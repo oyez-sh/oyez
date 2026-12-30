@@ -8,6 +8,8 @@ order is [`docs/plans/execution-plan.md`](docs/plans/execution-plan.md). Read th
 are on, and the spec sections it cites, before writing code. What oyez says and how it sounds
 (who it is for, the pillars, the voice and its words, the brand) is
 [`positioning.md`](positioning.md): read it before writing any copy, in the app or anywhere else.
+Every brand file (the marks, the app icon, the waving flag, the art, the display face) is mapped
+in [`brand/README.md`](brand/README.md): look there first, and add to it what you add.
 
 ## Test-driven development (red/green): required, no exceptions
 

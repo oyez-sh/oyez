@@ -38,6 +38,8 @@ pub struct Command {
     /// `c` and `r`: the cells it covers; 0 when not given.
     pub columns: u32,
     pub rows: u32,
+    /// `x y w h`: the part of the image shown.
+    pub crop: Crop,
     /// `C=1`: the cursor stays where it was.
     pub stay: bool,
     /// `q`: 1 keeps quiet on success, 2 on failure too.
@@ -60,6 +62,7 @@ impl Default for Command {
             id: 0,
             columns: 0,
             rows: 0,
+            crop: Crop::default(),
             stay: false,
             quiet: 0,
             delete: b'a',
@@ -166,12 +169,23 @@ pub struct Image {
     pub height: u32,
 }
 
-/// A placement: its image, and the cells it covers.
+/// A placement: its image, the cells it covers, and the part of the image drawn over them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Placed {
     pub image: Image,
     pub columns: u32,
     pub rows: u32,
+    pub crop: Crop,
+}
+
+/// A part of an image, in its pixels. As a program asks it, a width or height of 0 runs to the
+/// image's edge; as a placement keeps it, it lies within the image.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Crop {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// What a pane knows that its images are drawn with: its screen and a cell's size in pixels.
@@ -180,6 +194,15 @@ pub struct Pane {
     pub lines: u32,
     pub cell_width: u32,
     pub cell_height: u32,
+}
+
+impl Crop {
+    /// The part asked of an image of `width` x `height`, within it.
+    pub fn within(self, (width, height): (u32, u32)) -> Crop {
+        let (x, y) = (self.x.min(width), self.y.min(height));
+        let side = |asked: u32, room: u32| if asked == 0 { room } else { asked.min(room) };
+        Crop { x, y, width: side(self.width, width - x), height: side(self.height, height - y) }
+    }
 }
 
 /// The bytes every PNG starts with.
@@ -213,6 +236,15 @@ pub fn cells(columns: u32, rows: u32, (width, height): (u32, u32), pane: Pane) -
 /// Keys images get, unique in the app, so a view's cache never mistakes one pane's for another's.
 static NEXT_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// A placement as a pane keeps it: its image's key, the cells it covers, the part of it shown.
+#[derive(Clone, Copy)]
+struct Placement {
+    key: u64,
+    columns: u32,
+    rows: u32,
+    crop: Crop,
+}
+
 /// A pane's images and their placements, bounded.
 #[derive(Default)]
 pub struct Store {
@@ -220,8 +252,8 @@ pub struct Store {
     images: std::collections::HashMap<u64, (Image, u64)>,
     /// The program's numbers for its images.
     by_id: std::collections::HashMap<u32, u64>,
-    /// Each placement: its image, columns and rows; and their order, oldest first.
-    placements: std::collections::HashMap<u32, (u64, u32, u32)>,
+    /// Each placement by its number; and their order, oldest first.
+    placements: std::collections::HashMap<u32, Placement>,
     order: std::collections::VecDeque<u32>,
     /// The last placement number given (1 to 2^24 - 1, then round again).
     last: u32,
@@ -235,9 +267,9 @@ pub struct Store {
 impl Store {
     /// The placement a placeholder names, while it and its image are kept.
     pub fn placed(&self, placement: u32) -> Option<Placed> {
-        let (key, columns, rows) = *self.placements.get(&placement)?;
+        let Placement { key, columns, rows, crop } = *self.placements.get(&placement)?;
         let (image, _) = self.images.get(&key)?;
-        Some(Placed { image: image.clone(), columns, rows })
+        Some(Placed { image: image.clone(), columns, rows, crop })
     }
 
     /// Keeps a PNG the program sent, under its number when it gave one (replacing the image it
@@ -278,10 +310,10 @@ impl Store {
     }
 
     /// Places a kept image: the placement's number.
-    fn place(&mut self, key: u64, columns: u32, rows: u32) -> u32 {
+    fn place(&mut self, key: u64, columns: u32, rows: u32, crop: Crop) -> u32 {
         self.last = self.last % 0xff_ffff + 1;
         let placement = self.last;
-        self.placements.insert(placement, (key, columns, rows));
+        self.placements.insert(placement, Placement { key, columns, rows, crop });
         self.order.retain(|kept| *kept != placement);
         self.order.push_back(placement);
         while self.order.len() > MAX_PLACEMENTS {
@@ -302,7 +334,7 @@ impl Store {
         match what {
             b'i' | b'I' => {
                 let Some(&key) = self.by_id.get(&id) else { return };
-                self.placements.retain(|_, (image, _, _)| *image != key);
+                self.placements.retain(|_, placed| placed.key != key);
                 let placements = &self.placements;
                 self.order.retain(|placement| placements.contains_key(placement));
                 if what == b'I' {
@@ -352,8 +384,9 @@ pub fn respond(store: &mut Store, command: Command, pane: Pane, autowrap: bool) 
     };
     let place = |store: &mut Store, key: u64| {
         let Some((image, _)) = store.images.get(&key) else { return Vec::new() };
-        let (columns, rows) = cells(command.columns, command.rows, (image.width, image.height), pane);
-        let placement = store.place(key, columns, rows);
+        let crop = command.crop.within((image.width, image.height));
+        let (columns, rows) = cells(command.columns, command.rows, (crop.width, crop.height), pane);
+        let placement = store.place(key, columns, rows, crop);
         placement_bytes(placement, columns, rows, pane.lines, command.stay, autowrap)
     };
     match command.action {
@@ -619,6 +652,10 @@ fn apply(command: &mut Command, key: u8, value: &[u8]) {
         b'i' => command.id = number(value),
         b'c' => command.columns = number(value),
         b'r' => command.rows = number(value),
+        b'x' => command.crop.x = number(value),
+        b'y' => command.crop.y = number(value),
+        b'w' => command.crop.width = number(value),
+        b'h' => command.crop.height = number(value),
         b'C' => command.stay = value == b"1",
         b'd' => command.delete = letter,
         _ => {}
@@ -702,6 +739,16 @@ mod tests {
     }
 
     #[test]
+    fn the_part_of_an_image_a_placement_shows_is_read() {
+        let (_, seen) = whole(b"\x1b_Ga=p,q=2,i=4,x=2,y=30,w=50,h=70,c=8,r=3,C=1\x1b\\");
+        let [(_, Seen::Graphics(command))] = &seen[..] else { panic!("{seen:?}") };
+        assert_eq!(command.crop, Crop { x: 2, y: 30, width: 50, height: 70 });
+        let (_, seen) = whole(b"\x1b_Ga=p,i=4\x1b\\");
+        let [(_, Seen::Graphics(command))] = &seen[..] else { panic!("{seen:?}") };
+        assert_eq!(command.crop, Crop::default(), "none asked: all of it");
+    }
+
+    #[test]
     fn an_upload_past_its_bound_is_dropped_and_still_taken_out() {
         let chunk = vec![b'A'; 4096];
         let mut input = b"\x1b_Ga=T,f=100,m=1;".to_vec();
@@ -781,6 +828,35 @@ mod tests {
         let (bytes, reply) = respond(&mut store, again, PANE, false);
         assert_eq!((bytes, reply), (placement_bytes(2, 2, 1, 24, false, false), None), "q=2: quiet");
         assert_eq!(store.placed(2).unwrap().image, placed.image);
+    }
+
+    #[test]
+    fn a_placement_keeps_the_part_of_its_image_it_shows_within_the_image() {
+        let mut store = Store::default();
+        respond(&mut store, Command { quiet: 2, columns: 4, rows: 4, ..command(b'T', 7, png(40, 80)) }, PANE, true);
+        assert_eq!(store.placed(1).unwrap().crop, Crop { x: 0, y: 0, width: 40, height: 80 }, "all of it");
+        // As pi places an image whose top row its view hides: the rest, in the rows left.
+        let crop = Crop { x: 0, y: 20, width: 0, height: 60 };
+        respond(
+            &mut store,
+            Command { crop, columns: 4, rows: 3, quiet: 2, ..command(b'p', 7, Vec::new()) },
+            PANE,
+            true,
+        );
+        let placed = store.placed(2).unwrap();
+        assert_eq!((placed.crop, placed.columns, placed.rows), (Crop { x: 0, y: 20, width: 40, height: 60 }, 4, 3));
+        let past = Crop { x: 30, y: 70, width: 50, height: 50 };
+        respond(
+            &mut store,
+            Command { crop: past, columns: 1, rows: 1, quiet: 2, ..command(b'p', 7, Vec::new()) },
+            PANE,
+            true,
+        );
+        assert_eq!(store.placed(3).unwrap().crop, Crop { x: 30, y: 70, width: 10, height: 10 }, "cut at its edge");
+        // Sized by the part shown when the program asks no cells: 20 x 40 px is 2 x 2 cells.
+        let part = Crop { x: 0, y: 0, width: 20, height: 40 };
+        respond(&mut store, Command { crop: part, quiet: 2, ..command(b'p', 7, Vec::new()) }, PANE, true);
+        assert_eq!((store.placed(4).unwrap().columns, store.placed(4).unwrap().rows), (2, 2));
     }
 
     #[test]

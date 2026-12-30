@@ -60,7 +60,8 @@ Homebrew would, only in the simple case. Built in `core::install`.
 1. **The feed names the DMG**: line 1 gains `"dmg":{"url":...,"sha256":...}`, the release's
    `oyez.dmg` on GitHub and the SHA-256 GitHub says it serves (`gh release view`'s asset digest,
    `xtask release`). Covered by the signature like the rest. A `url` anywhere but
-   `https://github.com/xd4v/oyez/releases/download/` refuses the feed whole (as a foreign
+   `https://github.com/xd4v/oyez/releases/download/` (or, from the release after 0.3.0, the same at
+   `oyez-sh/oyez`, where the repo moved: `decisions.md` §14) refuses the feed whole (as a foreign
    `notes`); a `sha256` that is not one leaves the DMG out, and that copy opens the page as before.
    Older copies ignore the key.
 2. ***update*** with no Homebrew: the copy must be one oyez can replace, else it says why in coral
@@ -130,9 +131,33 @@ updater~~: weighed and not taken (David, 12 December 2026: "much safer").
   in (`brew install --cask oyez`), where updating is that one click, and a routine `brew upgrade`
   picks oyez up too.
 
+## The count (David, 28 December 2026, `oyez/update-check-ping`)
+
+How many copies are in use a day, and on which versions, as a by-product of the check: no ID, so
+no two checks can be tied together. The site's half (`oyez-site/update-check-endpoint`):
+`https://oyez.sh/latest` serves `releases/latest.txt` byte for byte, and for a `v` the feed lists,
+keeps one row, the time and that version, in Turso; nothing about the request is stored.
+
+- **A copy after 0.3.0 asks `oyez.sh/latest`** (`core::updates::CHECK`); one before keeps asking
+  `releases/latest.txt`, uncounted, which stays served and updated by each release.
+- **A check of its own says its version** (`?v=0.4.0`) **once a UTC day**: the day of the last
+  one answered is kept in oyez's folder (`update-checked`, one line, `2026-12-29`) and by the run,
+  so a file not written never makes it ask again. Every hour the app looks whether the day's is
+  due (`core::updates::due`): not at midnight, as a timer's clock stops while the Mac sleeps, and
+  a check that failed is tried again within the hour. A UTC day, not the local one, so each check
+  lands in one day of the count.
+- **Check for updates asks without a version**, so it is not counted, and leaves the day as it
+  was. `xtask release --published` asks the same way.
+- **Counting never hides an update:** when `oyez.sh/latest` gives no release oyez reads (not
+  reached, refused), the same check reads `releases/latest.txt`. Answered but refused, the day is
+  done all the same: the site counted it.
+- **The user agent is `oyez`**, for the feed and the DMG alike: no version, no OS, nothing of
+  the Mac.
+- Settings › General's **Check for updates automatically**, off: no request of its own at all.
+
 ## The feed
 
-`https://oyez.sh/releases/latest.txt`, two lines: **the first is the release, the second its
+`https://oyez.sh/releases/latest.txt` (and `https://oyez.sh/latest`, the same bytes), two lines: **the first is the release, the second its
 signature.**
 
 ```
@@ -186,10 +211,12 @@ MEUCIQDf...base64...
 
 ## What the app does
 
-1. **It checks** a minute after launch, then every 24 hours while it runs, and when you choose
+1. **It checks** once a UTC day, from a minute after launch, and when you choose
    **oyez › Check for updates** (the app menu, §6) or the palette's **Check for updates**. Off
-   the UI thread. Only release builds check (`sh.oyez.app`); the development bundle never does.
-   What is sent is the request itself: an IP, and `oyez/0.3.2` as the User-Agent.
+   the UI thread. Only release builds check on their own (`sh.oyez.app`); the development bundle
+   never does. What is sent is the request itself, as `oyez` (no version, nothing of the Mac),
+   and, from a check of its own, the version running: `oyez.sh/latest?v=0.4.0`, which the site
+   counts (below, The count).
 2. **A newer version** puts one quiet line in the status bar: `oyez 0.4 is out · update`.
    *update* is the one part you can act on, in blue.
    - **Installed with Homebrew** (its `Caskroom/oyez` under `/opt/homebrew` or `/usr/local`):
@@ -283,7 +310,7 @@ M6.1's command (`docs/plans/signing-and-release.md`), which this adds to; still 
 `cargo xtask release --publish` asks once, then publishes in this order, so nothing is announced
 before it is there:
 
-1. The DMG to a GitHub Release on `xd4v/oyez` (public), as M6.1 does.
+1. The DMG to a GitHub Release on `oyez-sh/oyez` (public; `xd4v/oyez` until 29 December 2026), as M6.1 does.
 2. The cask in M6.1's tap (its call 5): its version and the DMG's SHA-256.
 3. Added here: one commit to `oyez-site`: the release's page and `releases/latest.txt`, pushed; Vercel
    deploys both at once.
@@ -299,7 +326,7 @@ backward.
 - **The bundle identifier:** `sh.oyez.app`, M6.1's call 1. Changing it later loses settings,
   notification permission and the cask's tracking.
 - **The feed keys:** the pair and the spare, both public halves compiled in.
-- **Downloads:** GitHub Releases on `xd4v/oyez` (public); the app links to
+- **Downloads:** GitHub Releases on `oyez-sh/oyez` (public); the app links to
   `releases/latest` there. The site's own download button may link wherever it likes.
 
 ## Built test-first

@@ -14,6 +14,13 @@ pub fn report(message: &str, location: Option<&str>, version: &str, backtrace: &
     format!("oyez {version} panicked{at}:\n{message}\n\n{backtrace}")
 }
 
+/// What a report says panicked, its first line.
+pub fn message(report: &str) -> Option<&str> {
+    let (head, rest) = report.split_once('\n')?;
+    let line = rest.lines().next()?.trim();
+    (head.starts_with("oyez ") && !line.is_empty()).then_some(line)
+}
+
 /// The file that names the last report said.
 const SEEN: &str = "seen";
 
@@ -79,6 +86,14 @@ mod tests {
         let said = report("index out of bounds", Some("crates/app/src/board.rs:120:9"), "0.0.0", "  0: main\n");
         assert_eq!(said, "oyez 0.0.0 panicked at crates/app/src/board.rs:120:9:\nindex out of bounds\n\n  0: main\n");
         assert!(report("boom", None, "0.0.0", "").starts_with("oyez 0.0.0 panicked:\nboom"));
+    }
+
+    #[test]
+    fn a_report_s_message_is_its_first_line_after_what_panicked() {
+        let said = report("index out of bounds\nthe len is 3", Some("board.rs:120:9"), "0.0.0", "  0: main\n");
+        assert_eq!(message(&said), Some("index out of bounds"));
+        assert_eq!(message("oyez 0.0.0 panicked:\n\n\n"), None, "none said");
+        assert_eq!(message("written by hand"), None);
     }
 
     #[test]

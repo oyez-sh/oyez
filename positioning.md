@@ -17,23 +17,38 @@ own words, the landing page, a launch post, a README) reads it first and takes i
 `§` numbers alone (§7) are `decisions.md`'s; this document's own are written "§3 here".
 
 **The name is oyez** (David, 11 December 2026; §8 here). It was Atelier, and `atl` its command:
-both are retired (§11 here), in the app, the command, the code and the docs alike
-(`docs/plans/rename-to-oyez.md`).
+both are retired (§11 here), in the app, the command, the code and the docs alike.
 
 ---
 
 ## 1. The one thing
 
-> **Agents got fast. Your attention didn't.**
+> **Agents work in parallel. The juggling is still yours.**
 
-A developer running three or five coding agents is no longer limited by how fast code gets
-written. They are limited by noticing: which agent finished, which one is stuck on a permission
-prompt in a tab they have not looked at for ten minutes, which terminal belonged to which task.
-An agent waiting on you is doing nothing, and nothing tells you.
+(David, 28 December 2026: more precise than the attention alone, which is its sharpest
+symptom.) A developer running three or five coding agents is no longer limited by how fast code
+gets written. They are limited by the juggling that running agents in parallel leaves to them, by
+hand, and that grows with every agent they add:
 
-oyez makes that impossible to miss. One dot, on every surface, says whether a task's agent is
-**working** (lime) or **waiting on you** (blue). The line at the bottom of the window,
-`2 agents working · 1 waiting on you`, is the product in one sentence (§1).
+- **A copy of the code for each agent**, or two agents trip over each other's changes: a git
+  worktree (which few developers know and fewer like), its dependencies installed, its `.env`
+  copied, cleaned up once merged; for each repo the task touches, when it spans several.
+- **A terminal for each task**, and nine tabs, four of them called zsh: which one belonged to which
+  task lives in their head.
+- **Noticing which agent waits on you:** which one finished, which one is stuck on a permission
+  prompt in a tab they have not looked at for ten minutes.
+
+The agent waiting on you is where the juggling's cost shows: it does nothing, and nothing tells
+you. Hence the insight, kept: **Agents got fast. Your attention didn't.**
+
+**oyez does the juggling; you decide.** Every task gets its own copy of each repo it touches, set
+up before your shell starts and removed once its work lands, its terminals and its markdown file
+(§5, §6). It organises the agents' work, never the agents: it does not pick, start, prompt or
+dispatch them (§3), so it is never "orchestration".
+
+And what waits on you is impossible to miss. One agent dot, on every surface, says whether a
+task's agent is **working** (lime) or **waiting on you** (blue). The line at the bottom of the
+window, `2 agents working · 1 waiting on you`, is the product in one sentence (§1).
 
 **The loop** is the product, and everything else earns its place by deepening it: **an agent works
 visibly in a task's pane, its dot tells you everywhere whether it is working or waiting on you,
@@ -68,19 +83,22 @@ attention when it is needed (§8 here).
 
 ## 3. The positioning statement
 
-For **developers who run several CLI coding agents at once** (Claude Code, Codex, pi) and lose
-track of them across terminal tabs, **oyez** is a **native Mac workspace for running coding
-agents** that gives every task its own space, terminals, branch and markdown file, and tells you
-at a glance, everywhere, which agent is waiting on you. Unlike a terminal with tabs, it knows what
+For **developers who run several CLI coding agents at once** (Claude Code, Codex, pi) and juggle
+them by hand, across terminal tabs and copies of their code, **oyez** is a **Mac terminal for
+running coding agents in parallel** that gives every task its own space (its terminals, its own
+copy of each repo it touches, set up and ready, and its markdown file) and tells you at a glance,
+everywhere, which agent is waiting on you. Unlike a terminal with tabs, it knows what
 each terminal is _for_; unlike background and cloud agents, the work happens where you can see it
 and step in; unlike a task tracker, the board is alive with what the agents are doing right now.
 
-**Category:** _a workspace for running coding agents._ Not "agent orchestration" (it orchestrates
-nothing: it never starts an agent or tells it what to do of its own accord, §3), not "AI IDE" (it has no AI and no
-editor ambitions), not "terminal" (it is one, but that sells it short).
+**Category:** _a Mac terminal for running coding agents in parallel_ (David, 28 December 2026:
+"it's important to say oyez is a Mac terminal": the reader compares it with iTerm and cmux, and
+the word says what it replaces). Not "agent orchestration" (it orchestrates nothing: it never
+starts an agent or tells it what to do of its own accord, §3), not "AI IDE" (it has no AI and no
+editor ambitions). It was "a workspace", which said less than it is.
 
-**In one line** (title tags, a bio, a cask's description): oyez, a native Mac workspace for
-running coding agents.
+**In one line** (title tags, a bio, a cask's description): oyez, a Mac terminal for running coding
+agents in parallel.
 
 ### What they use today, and where it breaks
 
@@ -138,8 +156,10 @@ copy still lacks named (§5).
 - Every terminal has a handle, four made-up letters beside what runs in it (`tamo claude`,
   `rizu nodemon`): say it, type it, or copy it with ⌘L, and your agent reads that pane by it (§6).
 
-**Worth:** five tasks in flight feel like five desks, not one desk with fifty tabs. Context lives
-in the task, not in your head.
+**Worth:** five features on one codebase at once, with none of the juggling: a copy of each repo
+the task touches, set up before you start and cleaned up after the merge, never one made by hand;
+and five tasks in flight feel like five desks, not one desk with fifty tabs. Context lives in the
+task, not in your head.
 
 ### Pillar 3. Be sure of the work before the PR exists.
 
@@ -228,8 +248,9 @@ Said plainly, on purpose. Each is true of the product (§1, §3, §11, §6).
 - No plugins, no git panel, no embedded browser. A column's hook is one line of YAML, and it can
   run anything.
 - It doesn't need an account. Open it and point it at a folder.
-- No tracking, no telemetry. Your work leaves your Mac only through your own git remote (§12;
-  §14: even a crash report stays on it).
+- No tracking. Once a day, the update check sends the version you run, and nothing else: no ID,
+  so no two checks can be tied together. Your work leaves your Mac only through your own git
+  remote (§12; §14: even a crash report stays on it, until you report it on GitHub yourself).
 
 ---
 
@@ -237,6 +258,10 @@ Said plainly, on purpose. Each is true of the product (§1, §3, §11, §6).
 
 **Free for individuals** (David, 11 December 2026): every feature, sync through your own git
 remote, any number of boards and agents. No account, no card.
+
+**Open source, under MIT** (David, 29 December 2026): the code is anyone's to read, fork and
+change; the name and the logo are not. Said as "open source, MIT", never as a promise about
+what stays free.
 
 Nothing is said about a paid plan until there is one to say: no "teams later", no relay promised.
 `decisions.md` §15 is an internal direction, never copy.
@@ -267,8 +292,9 @@ says, and these rules, do not.
    keys, commands, file names and how it works come further down. No shortcut in a caption near
    the top.
 8. **Shout about the situation, never at the person** (David, 11 December 2026). Big capitals say
-   a point of view ("Never leave an agent waiting."), never an order to click or a claim about
-   you. Inside the product the same thought is plain: `1 waiting on you`.
+   a point of view ("Your agents work in parallel. The juggling is still yours."), never an order
+   to click or a claim about you. Inside the product the same thought is plain:
+   `1 waiting on you`.
 9. **The name is `oyez`, lowercase, wherever it is written as a word:** running text, the app, the
    command, the cask, a title tag, a Hacker News title. **`OYEZ.`**, in capitals with its full
    stop, only as the wordmark (the box, §8 here) and in the terminal banner. Never "Oyez", never
@@ -284,8 +310,16 @@ says, and these rules, do not.
 | task, board, space, pane, agent | workflow, swarm, fleet, teammate, copilot       |
 | working, waiting on you, done   | autonomous, agentic, orchestrate                |
 | review, move it on, your call   | ship 10x faster, supercharge, unleash, seamless |
+| the juggling, in parallel       | bookkeeping, babysitting, burnout, 3x           |
+| the agent dot, the dot          | status light                                    |
 | plain files, your git           | AI-powered, next-generation, revolutionary      |
 | native, fast, measured numbers  | blazing, lightning, magical                     |
+
+**The agent dot** (David, 28 December 2026: more concise than a light, and it echoes the dot at
+the end of `OYEZ.`, which is never said out loud): in what a person reads, the page, a post, the
+docs and the app's own words, it is "the agent dot" the first time and "the dot" after it, the
+same word as the design system's for the shape drawn (6 px, §7, §16). "Status light" was its name
+for a day, and is retired (§11).
 
 The nouns stay plain: boards, tasks, panes. The words are not themed (§2): no criers, no
 proclamations, no "hear ye" in the copy. "Sign off" is retired (§11 here).
@@ -313,13 +347,22 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
 
 ### Lines we use
 
-- **Never leave an agent waiting.** The page's headline.
-- **Agents got fast. Your attention didn't.** The insight.
+- **Never leave an agent waiting.** The mantra (David, 28 December 2026: "we keep the mantra as
+  is"): the line that stands alone, wherever oyez signs (the banner of `oyez --help` and
+  `oyez welcome`, the About window, §2; a sticker, a bio), and the page's close, the last line
+  before the download button. It is the promise at the end of the juggling: the cost you no
+  longer pay. It was the page's headline until 28 December 2026.
+- **Your agents work in parallel. The juggling is still yours.** The page's headline (David, 28
+  December 2026), and the problem (§1 here). It is read with the line under it, "oyez is a Mac
+  terminal for running coding agents in parallel.", which says what oyez is; alone, it is not the
+  mantra. Drawn before it and dropped: "Your agents work in parallel. Your terminal can't."
+- **Agents got fast. Your attention didn't.** The insight: the juggling's sharpest symptom.
 - `2 agents working · 1 waiting on you`. The product in one line.
 - **Terminals have no idea what they are for.**
 - **If oyez disappeared tomorrow, you would still have every task.**
-- **Your agents work. You decide.** The close (David, 11 December 2026): the release after the
-  story, the person in charge. The opening is them waiting on you; the close is you deciding.
+- **Your agents work. You decide.** The banner's and the About window's second line, under the
+  mantra (David, 11 December 2026): the person in charge. The page's close until 28 December
+  2026, when the mantra took it.
 
 ---
 
@@ -360,7 +403,7 @@ tool: you are using a quiet tool from a loud brand, and that is why it feels coo
 | ------ | -------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------- |
 | Loud   | the site, launch posts, the film, social cards, stickers | get noticed, get picked                | the box, display capitals, the whole width                                       |
 | Medium | the README, `oyez --help`, the About window              | be recognised, like the sign on a door | the box once, at the top; shown only when someone asks for it                    |
-| Quiet  | the app icon, the weekly "what you shipped" card         | sign off; the work is the hero         | the box small, or the icon's `O.`; on the card, the work in big capitals, not us |
+| Quiet  | the app icon, the weekly "what you shipped" card         | sign off; the work is the hero         | the box small, or the icon's flag; on the card, the work in big capitals, not us |
 | Silent | the app window, everyday command output                  | get out of the way                     | the product's own mono, hairlines and dots. No wordmark, no capitals, no Archivo |
 
 - **One filled shape on each side.** Outside, the only filled shapes are the box and the one blue
@@ -408,10 +451,11 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
 - **The box:** the wordmark knocked out of a solid slab. Bone on night is the default, night on
   bone the light version. Its padding is fixed: half the letter height at the sides, a third above
   and below. The wordmark without the box only on images and in motion.
-- **`O.`** for small spaces, open or boxed: the favicon, the avatar, the icon.
-- **App icon:** the box made into an object, a bone slab with a black `O.`; the dark appearance
-  inverts it. It never changes with what the agents do, and is never lime; the Dock badge counts
-  what waits on you.
+- **`O.`** for small spaces, open or boxed: the avatar.
+- **App icon:** a flag on its pole, folded once, `OYEZ.` on it: night on a bone body, bone
+  on night in the dark appearance; at the smallest sizes, the flag alone, which is the site's
+  favicon too. On the site's hero it sits in a Dock, so you see it as you will have it. It never
+  changes with what the agents do, and is never lime; the Dock badge counts what waits on you.
 - **Terminal:** `oyez --help` opens with the box in block characters across 80 columns, drawn
   from the master's own outlines for the cell it is printed in, so it keeps the box's proportions
   whatever the terminal's rows (David, 12 December 2026: "this banner is so important"; it
@@ -419,8 +463,9 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
   font is: one stroke the same number of dots in every letter, the O, the Y and the dot
   mirror-true, no corner dropped. Octants (2 by 4 dots a cell) in oyez's own panes, which draw
   them; quadrants (2 by 2) anywhere else, every monospace font having them. In the terminal's own
-  text colour (bone with true colour, never lime, blue, coral or violet), then the headline in
-  bold with the version at the 80th column, then the close. Under 80 columns the 40-column box,
+  text colour (bone with true colour, never lime, blue, coral or violet), then the mantra in
+  capitals and bold with the version at the 80th column, then its second line, "Your agents work.
+  You decide." (§7 here). Under 80 columns the 40-column box,
   under 40 ` OYEZ. ` in reverse video, with `TERM=dumb` the words alone. On `--help`, and on the
   first task's welcome (`oyez welcome`, David, 12 December 2026: the first thing a new vault's
   shell shows); when its output is not a terminal, plain text. Nothing else in the command is
@@ -429,8 +474,7 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
 - **Motion:** it does not move, it cuts. Hard cuts and linear slides; nothing loops. The breathing
   dot is the product's, and the only thing that breathes.
 - **Minimum sizes:** the box 64 px wide on screen, the wordmark 48 px, `O.` 16 px.
-- The files: `brand/oyez/`, §2 and §16. `brand/`'s other folders hold Cell's files, retired (§11
-  here), until the studio's replace them.
+- The files: `brand/oyez/`, §2 and §16.
 
 ### Colour: two materials, four meanings
 
@@ -478,17 +522,21 @@ Every surface that tells the story (the page, the 30-second film, a launch post)
 feelings, and anything that belongs to none is cut. Each act has its title (David, 11 December
 2026), read in a row as the story itself: from panic, to seeing, to calm, to pride.
 
-1. **Anxiety: "Which tab was it?"** Nine terminal tabs. One of them has been asking for
-   permission since lunch. (The problem; "Agents got fast. Your attention didn't." is its
-   insight.)
+1. **Anxiety: "Which tab was it?"** The juggling, building up (David, 28 December 2026): the
+   second agent needs its own copy of the code, the third makes nine terminal tabs, and one of
+   them has been asking for permission since lunch. (The problem, §1 here; "Agents got fast. Your
+   attention didn't." is its insight.)
 2. **Relief: "Every agent. One glance."** One dot, everywhere, tells you where you are needed.
    (Pillars 1 and 2.)
 3. **Confidence: "Push without the flinch."** You are sure of the work before anyone else sees
    it: no half-second of doubt as the PR goes out. (Pillar 3, the foundations.)
 4. **Pride: "Look at what you shipped."** A week of finished work, laid out by day: the done
-   timeline (§6). Not a report for anyone else. Yours.
+   timeline (§6). Said plainly, the work showing it, no punchline (David, 28 December 2026: "pride
+   is not cringe"; "Not a report for anyone else. Yours." is retired). On the page, just before
+   the mantra.
 
-Then the close, the release: **"Your agents work. You decide."** (§7 here).
+Then the close, the release: **"Never leave an agent waiting."**, the mantra (David, 28 December
+2026; it was "Your agents work. You decide.", §7 here).
 
 **The story at each volume** (§8 here). On the page and in a post, outside, all four acts are
 told loud: each title in display capitals, the product drawn under it. In the film, the first
@@ -508,16 +556,14 @@ time, the task going quiet, the done timeline, then a hard cut to the box. No vo
 
 ## 10. Where each thing lives
 
-| What                                           | Where                                                   |
-| ---------------------------------------------- | ------------------------------------------------------- |
-| What it says, how it sounds (this)             | `positioning.md`, this repo                             |
-| What the product does                          | `decisions.md`, this repo                               |
-| The box: its system, masters, boards and HTML  | `brand/oyez/`, this repo                                |
-| The brief for the studio                       | `brand/studio-brief.md`, this repo                      |
-| Brand files and their rules                    | `brand/`, `brand/design-system/` (Cell's until redrawn) |
-| Renaming the product to oyez                   | `docs/plans/rename-to-oyez.md`, this repo               |
-| The page's copy, section by section, its calls | `docs/positioning.md`, `oyez-site`                      |
-| How an agent works in a repo                   | `CLAUDE.md` in each repo, pointing here for words       |
+| What                                           | Where                                             |
+| ---------------------------------------------- | ------------------------------------------------- |
+| What it says, how it sounds (this)             | `positioning.md`, this repo                       |
+| What the product does                          | `decisions.md`, this repo                         |
+| The box: its system, masters, boards and HTML  | `brand/oyez/`, this repo                          |
+| The brief for the studio                       | `brand/studio-brief.md`, this repo                |
+| The page's copy, section by section, its calls | `docs/positioning.md`, `oyez-site`                |
+| How an agent works in a repo                   | `CLAUDE.md` in each repo, pointing here for words |
 
 ---
 
@@ -528,20 +574,16 @@ surface, it is a bug.
 
 | Retired                                                                                  | Since                                                          | Say instead                                                                |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| the name Atelier, "the workshop where a master works with many hands"                    | 11 December 2026 (David): namesakes in the category, no domain | oyez, the call for your attention (§8 here)                                |
-| `atl` as the command                                                                     | 11 December 2026 (David), with the name                        | `oyez`                                                                     |
-| Cell: the braille mark, dot 1 as the letter a, the redrawn lowercase wordmark `atelier`  | 11 December 2026 (David), direction B                          | the box, `OYEZ.`; `O.` for small spaces                                    |
-| `⠁ atelier <version>` at the top of `--help`; the brand's spinner resting on dot 1       | the same                                                       | the box in block characters, on `--help` and `oyez welcome` only           |
-| "your atelier", the lockup's tagline                                                     | the same                                                       | no tagline; "your board", "your agents", "your week"                       |
+| the name Atelier, its command `atl`, its braille mark and every line built on the name   | 11 December 2026 (David): namesakes in the category, no domain | oyez, `oyez`, the box `OYEZ.` (§8 here); no tagline                        |
 | "a calm, well-run workshop" as the whole brand's character                               | 11 December 2026 (David), Volume                               | a loud brand, a quiet tool: the workshop is the product's character        |
 | sentence case for every heading; Archivo for the site's body text                        | the same                                                       | loud headlines in capitals; JetBrains Mono for every word that is not one  |
 | "sign off", "signed off", the Sign off button, `review and sign off ↵`                   | 5 December 2026, the sign-off screen gone (revamp item 3, §9)  | the task moves on; done; you decide when the work is done                  |
-| "Your agents work. You sign off." / "The master composes. The atelier paints. You sign." | the same                                                       | "Your agents work. You decide."                                            |
+| "Your agents work. You sign off."                                                        | the same                                                       | "Your agents work. You decide."                                            |
 | `3 to review` in the status bar                                                          | the same                                                       | `2 agents working · 1 waiting on you`                                      |
 | "five meanings", five states                                                             | 9 December 2026, automating (violet) added (§7)                | six meanings                                                               |
 | "checks run first", "a failing check stops the move"                                     | 9 and 10 December 2026 (§9)                                    | the task moves at once; its checks run after; one that fails takes it back |
 | a teams plan, "teams will pay for a hosted relay later", "free for solo use"             | 11 December 2026 (David)                                       | free for individuals; nothing about paid plans                             |
-| Grille, the speaker-grille icon with a lit lens; a lime dot in the icon or the logotype  | 9 December 2026, Cell (§2)                                     | the box's icon, its `O.` black on bone                                     |
+| Grille, the speaker-grille icon with a lit lens; a lime dot in the icon or the logotype  | 9 December 2026 (§2)                                           | the flag icon, `OYEZ.` on it (§8 here)                                     |
 | the app starting an agent, telling it its task, a Claude Code tab with ⌥⌘T               | 6 December 2026 (revamp item 2, §3)                            | you type `claude`, `codex` or `pi`; oyez never starts or prompts one of its own accord (the first run's welcome starts the one you pick, its prompt shown first: 12 December 2026; an agent you ask starts one like itself in the task it creates, through a tool you approve: 14 December 2026) |
 | a command log, a summary and commands list at sign-off                                   | 5 December 2026 (revamp item 3, §8)                            | what runs is shown, never kept; the task file is the record                |
 | saved views and filters                                                                  | 5 December 2026 (revamp item 11, §6)                           | `1 waiting on you` and ⇧⌘U                                                 |
@@ -549,19 +591,24 @@ surface, it is a bug.
 | `at` as the command                                                                      | §2                                                             | `oyez`                                                                     |
 | "passing hooks say nothing"; a hook's output shown only when it fails, beside the agent  | 14 December 2026 (David), hooks run in a pane of the task (§9) | a run of hooks shows in its task's pane as it goes, and nowhere else       |
 | the About window at quiet volume: the icon small, a sign-off                             | 15 December 2026 (David)                                       | medium, as `--help`: the box once at the top, then its two lines           |
+| "a native Mac workspace for running coding agents", the category and the one line        | 28 December 2026 (David): "oyez is a Mac terminal"             | a Mac terminal for running coding agents in parallel                       |
+| "Not a report for anyone else. Yours.", pride's punchline                                | 28 December 2026 (David): "too cheesy"                         | the work, said plainly: the done column, a day at a time                   |
+| "status light", "light", for the agent dot                                               | 28 December 2026 (David): "agent dot" is more concise          | the agent dot, then the dot                                                |
+| "no telemetry"                                                                           | 28 December 2026 (David): the update check is counted          | the update check sends the version you run, and nothing else               |
+| the box made into an object as the app icon, a bone slab with a black `O.`               | 30 December 2026 (David): it does not hold up as an icon       | the flag, `OYEZ.` on it; the box stays the brand                           |
 
 ---
 
 ## 12. Open
 
-- [x] **The close line**: "Your agents work. You decide." (David, 11 December 2026; §7 here).
+- [x] **The close line**: "Never leave an agent waiting.", the mantra (David, 28 December 2026;
+      it was "Your agents work. You decide.", 11 December 2026; §7 here).
 - [x] **The name**: oyez (David, 11 December 2026; §8 here).
 - [x] **The domain**: `oyez.sh`, bought (David, 12 December 2026; L0 call 1).
 - [ ] **The trademark search** on OYEZ, classes 9 and 42, US and EU: a lawyer's, before anything
       public and before the studio is paid.
 - [ ] **The studio**: the finished box, the outside's design system, the icon and the banner
       (`brand/studio-brief.md`). Budget USD 14,500, perhaps more for the design system (David).
-- [x] **The rename in the code** (`docs/plans/rename-to-oyez.md`): done 11 December 2026, before
-      M6.1; the release's bundle identifier waits on the domain.
+- [x] **The rename in the code**: done 11 December 2026, before M6.1.
 - [ ] **The site's revamp**: the page at full volume (`landing-page/site-goes-loud`), after the
       studio's design system.

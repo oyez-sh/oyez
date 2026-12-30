@@ -87,6 +87,8 @@ fn on_platform(leave: Leave, cx: &mut App) {
             })
             .detach();
             cx.set_activation_policy(ActivationPolicy::Regular);
+            // Back in the Dock, its icon for the appearance the Mac may have changed to meanwhile.
+            crate::dock_icon::set(cx.window_appearance());
             unhide();
             cx.activate(true);
             let shown = cx.try_global::<Vaults>().and_then(|vaults| vaults.shown()?.workspace.clone());

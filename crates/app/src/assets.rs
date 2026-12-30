@@ -15,14 +15,18 @@ pub const FONTS: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/JetBrainsMono-SemiBoldItalic.ttf"),
 ];
 
-/// The app's icon, the box (decisions.md §2), as the bundle will carry it: every size, so macOS
-/// picks the right one wherever it draws it.
+/// The app's icon, the flag (decisions.md §2), as the bundle will carry it: every size, so macOS
+/// picks the right one wherever it draws it. Bone in the light appearance.
 pub const APP_ICON: &[u8] = include_bytes!("../icon/AppIcon.icns");
+/// The same flag in the dark appearance, night.
+pub const APP_ICON_DARK: &[u8] = include_bytes!("../icon/AppIcon-dark.icns");
 
-const ICONS: [(&str, &[u8]); 12] = [
+const ICONS: [(&str, &[u8]); 13] = [
     ("icons/sidebar.svg", include_bytes!("../assets/icons/sidebar.svg")),
     ("icons/plus.svg", include_bytes!("../assets/icons/plus.svg")),
     ("icons/settings.svg", include_bytes!("../assets/icons/settings.svg")),
+    // The ? beside settings (`oyez-send-feedback`).
+    ("icons/help.svg", include_bytes!("../assets/icons/help.svg")),
     ("icons/file.svg", include_bytes!("../assets/icons/file.svg")),
     // A tab's close (`oyez-tabs`), drawn heavier than the 1.2 px of the others.
     ("icons/close.svg", include_bytes!("../assets/icons/close.svg")),
@@ -90,15 +94,22 @@ mod tests {
     }
 
     #[test]
-    fn the_app_icon_holds_every_size_from_16_to_1024() {
+    fn each_app_icon_holds_every_size_from_16_to_1024() {
+        assert_ne!(APP_ICON, APP_ICON_DARK, "a dark appearance of its own");
+        for icon in [APP_ICON, APP_ICON_DARK] {
+            holds_every_size(icon);
+        }
+    }
+
+    fn holds_every_size(icon: &[u8]) {
         let be = |bytes: &[u8]| u32::from_be_bytes(bytes.try_into().unwrap()) as usize;
-        assert_eq!(&APP_ICON[..4], b"icns");
-        assert_eq!(be(&APP_ICON[4..8]), APP_ICON.len(), "whole");
+        assert_eq!(&icon[..4], b"icns");
+        assert_eq!(be(&icon[4..8]), icon.len(), "whole");
         let mut kinds = Vec::new();
         let mut at = 8;
-        while at < APP_ICON.len() {
-            kinds.push(std::str::from_utf8(&APP_ICON[at..at + 4]).unwrap());
-            at += be(&APP_ICON[at + 4..at + 8]);
+        while at < icon.len() {
+            kinds.push(std::str::from_utf8(&icon[at..at + 4]).unwrap());
+            at += be(&icon[at + 4..at + 8]);
         }
         // 16 and 32 pt, each drawn on its own pixel grid (icon/README.md), through 512 pt at 2x.
         // `iconutil` stores 16 and 32 px as PNG (`icp4`, `icp5`) or as ARGB (`ic04`, `ic05`),

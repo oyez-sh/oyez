@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::hooks::{Outcome, Ran};
+use crate::hooks::{FailedLine, Outcome, Ran};
 use crate::json::Json;
 use crate::state::{self, STATE_DIR, StateFileError};
 use crate::task::TaskId;
@@ -28,13 +28,16 @@ pub enum State {
     NotRun,
 }
 
-/// A hook, as its line says it: its name, how it stands, and what its tool said of a test run.
+/// A hook, as its line says it: its name, how it stands, what its tool said of a test run, and
+/// the line that failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Check {
     pub title: String,
     pub state: State,
     /// `41 passed`, `40 passed, 1 failed`.
     pub said: Option<String>,
+    /// Failed, its line (`Ran::failed_line`), unless it is the hook's name.
+    pub line: Option<FailedLine>,
 }
 
 impl Check {
@@ -70,7 +73,7 @@ pub struct Checks {
 impl Checks {
     /// A run starting: each hook waiting its turn.
     pub fn started(column: &str, at: SystemTime, titles: &[String]) -> Checks {
-        let check = |title: &String| Check { title: title.clone(), state: State::Waiting, said: None };
+        let check = |title: &String| Check { title: title.clone(), state: State::Waiting, said: None, line: None };
         let checks = titles.iter().map(check).collect();
         Checks { column: column.to_string(), at, checks, since: None, back_in: None }
     }
@@ -95,6 +98,7 @@ impl Checks {
             Some(failed) => said(failed),
             None => ran.iter().find_map(said),
         };
+        check.line = failed.and_then(|failed| failed.failed_line_beside(&check.title));
     }
 
     /// Retried from hook `at`: it and those after it wait their turn again, the task moved to
@@ -102,7 +106,7 @@ impl Checks {
     pub fn retrying(&mut self, at: usize) {
         self.back_in = None;
         for check in self.checks.iter_mut().skip(at) {
-            (check.state, check.said) = (State::Waiting, None);
+            (check.state, check.said, check.line) = (State::Waiting, None, None);
         }
     }
 
@@ -161,7 +165,7 @@ impl Checks {
     }
 
     /// Each hook's line, and whether it is a failure: `✓ cargo test · 41 passed`,
-    /// `× cargo test · 1 failed`, `git push · not run`.
+    /// `× cargo test · 1 failed`, `× push · line 2: git push`, `git push · not run`.
     pub fn lines(&self) -> Vec<(String, bool)> {
         self.checks
             .iter()
@@ -172,7 +176,11 @@ impl Checks {
                     State::Running => (format!("{} \u{b7} running", check.title), false),
                     State::NotRun => (format!("{} \u{b7} not run", check.title), false),
                     State::Passed => (with(format!("\u{2713} {}", check.title), said), false),
-                    State::Failed => (with(format!("\u{d7} {}", check.title), check.failed_said()), true),
+                    State::Failed => {
+                        let line = check.line.as_ref().map(FailedLine::said);
+                        let failed = with(format!("\u{d7} {}", check.title), line.as_deref());
+                        (with(failed, check.failed_said()), true)
+                    }
                 }
             })
             .collect()
@@ -188,6 +196,10 @@ impl Checks {
         let checks = self.checks.iter().map(|check| {
             let mut fields = vec![("title", Json::str(&check.title)), ("state", Json::str(state_name(check.state)))];
             fields.extend(check.said.as_deref().map(|said| ("said", Json::str(said))));
+            if let Some(line) = &check.line {
+                fields.push(("failed_line", Json::str(&line.text)));
+                fields.extend(line.number.map(|number| ("failed_at", Json::Int(number as i64))));
+            }
             Json::object(fields)
         });
         let at = self.at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
@@ -215,7 +227,11 @@ impl Checks {
         let check = |entry: &Json| {
             let state = entry.get("state").and_then(Json::as_str).and_then(state_named)?;
             let said = entry.get("said").and_then(Json::as_str).map(String::from);
-            Some(Check { title: entry.get("title")?.as_str()?.to_string(), state, said })
+            let line = entry.get("failed_line").and_then(Json::as_str).map(|text| FailedLine {
+                number: entry.get("failed_at").and_then(Json::as_i64).and_then(|number| usize::try_from(number).ok()),
+                text: text.to_string(),
+            });
+            Some(Check { title: entry.get("title")?.as_str()?.to_string(), state, said, line })
         };
         let checks = json.get("checks").and_then(Json::as_array).unwrap_or_default().iter().filter_map(check).collect();
         let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(at);
@@ -263,6 +279,22 @@ pub fn save(vault: &Path, task: &TaskId, checks: &Checks) -> Result<(), StateFil
     crate::fs::write_atomic(&path, format!("{}\n", checks.to_json()).as_bytes()).map_err(StateFileError::Io)
 }
 
+/// Forgets a task's checks (MCP `clear_checks`): its card says nothing of them, as before any ran.
+pub fn clear(vault: &Path, task: &TaskId) -> std::io::Result<()> {
+    match std::fs::remove_file(path(vault, task)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        gone => gone,
+    }
+}
+
+/// What an agent hears of a task's checks it cleared: how they ran, so it tells you.
+pub fn cleared(task: &TaskId, checks: &Checks, now: SystemTime) -> String {
+    let ago = crate::date::ago(now.duration_since(checks.at).unwrap_or_default());
+    let lines: Vec<String> = checks.lines().into_iter().map(|(line, _)| line).collect();
+    let (column, lines) = (&checks.column, lines.join(", "));
+    say!("cleared the checks of {task}, as they ran when the task landed in {column} {ago}: {lines}")
+}
+
 /// Every task's checks in a vault, by task, as an app that is not running them reads them: a run
 /// left half way (the app quit mid-hook) ran no further. One that cannot be read is left out: its
 /// card says nothing of checks, as before any ran.
@@ -292,8 +324,8 @@ mod tests {
     }
 
     fn ran(outcome: Outcome, tail: &str) -> Ran {
-        let step = Step { command: "x".into(), name: None, place: Place { dir: "/w".into(), repo: None } };
-        Ran { step, outcome, duration: Duration::ZERO, tail: tail.into() }
+        let step = Step { command: "cargo test".into(), name: None, place: Place { dir: "/w".into(), repo: None } };
+        Ran { step, outcome, duration: Duration::ZERO, tail: tail.into(), stopped_at: None }
     }
 
     fn titles(titles: &[&str]) -> Vec<String> {
@@ -372,6 +404,30 @@ mod tests {
         let mut one = Checks::started("done", at(0), &titles(&["a"]));
         one.ran(0, &[ran(Outcome::Ok, "")]);
         assert_eq!(one.card("done"), Some(Card::Said("\u{2713} 1 check".into())));
+    }
+
+    #[test]
+    fn a_failure_says_the_line_that_failed_and_keeps_it() {
+        let mut checks = Checks::started("done", at(0), &titles(&["push", "git push", "lint"]));
+        let failed = |cmd: &str, stopped_at| {
+            let ran = ran(Outcome::Failed(Some(1)), "");
+            Ran { step: Step { command: cmd.into(), ..ran.step }, stopped_at, ..ran }
+        };
+        checks.ran(0, &[failed("git fetch\ngit push --tags\n", Some(2))]);
+        checks.ran(1, &[failed("git push", Some(1))]);
+        checks.ran(2, &[failed("cargo clippy", None)]);
+        assert_eq!(
+            checks.lines(),
+            [
+                ("\u{d7} push \u{b7} line 2: git push --tags".to_string(), true),
+                ("\u{d7} git push".into(), true),
+                ("\u{d7} lint \u{b7} cargo clippy".into(), true),
+            ],
+            "a hook of one line by its command, not twice"
+        );
+        assert_eq!(checks.card("done"), Some(Card::Failed("\u{d7} push failed".into())), "its card, short");
+        let back = Checks::from_json(&Json::parse(&checks.to_json().to_string()).unwrap()).unwrap();
+        assert_eq!(back, checks, "kept");
     }
 
     #[test]
@@ -470,6 +526,29 @@ mod tests {
         assert!(all.contains_key(&readme), "read from its board's folder");
         assert_eq!(all.len(), 2, "the broken one left out");
         assert!(path(&dir, &task).is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_task_s_checks_cleared_are_gone_from_its_state_and_said_as_they_ran() {
+        let dir = std::env::temp_dir().join(format!("oyez-checks-clear-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let task = TaskId::parse("yaml-colours").unwrap();
+        assert!(clear(&dir, &task).is_ok(), "none kept: nothing to do");
+        let mut checks = Checks::started("done", at(0), &titles(&["check", "land on main"]));
+        checks.ran(0, &[ran(Outcome::Failed(Some(101)), FAILED)]);
+        checks.stopped();
+        save(&dir, &task, &checks).unwrap();
+        clear(&dir, &task).unwrap();
+        assert!(!path(&dir, &task).exists());
+        assert!(load_all(&dir).is_empty(), "read again, none");
+        let now = at(3 * 7 * 24 * 3600);
+        assert_eq!(
+            cleared(&task, &checks, now),
+            "cleared the checks of yaml-colours, as they ran when the task landed in done 3w ago: \
+             \u{d7} check \u{b7} cargo test \u{b7} 1 failed, land on main \u{b7} not run"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -39,11 +39,11 @@ users' oyez      `oyez 0.2 is out · update` (the signed feed), then the headlin
   board (a task just started has a branch that is only main as it was). The card's `## Spec`
   lists them, so the vault keeps the record. Which release shipped a task:
   `git tag --contains task/<id>`.
-- **Its change is the version, its notes and its samples:** `version` in `Cargo.toml`, the
-  `CHANGELOG.md` entry, and `cargo xtask release --samples` (below), which `cargo xtask release`
-  refuses to go without. Its agent drafts the notes from the tasks' titles and `## Implementation`,
-  not the commits: what a user would feel, grouped, nothing for refactors. You read and edit them
-  in the diff. No changelog line is written as a task lands.
+- **Its change is the version, its notes and its samples:** `version` in `Cargo.toml` (and
+  `Cargo.lock`, which follows it), the `CHANGELOG.md` entry, and `cargo xtask release --samples`
+  (below), which `cargo xtask release` refuses to go without. Its agent drafts the notes from the
+  tasks' titles and `## Implementation`, not the commits: what a user would feel, grouped, nothing
+  for refactors. You read and edit them in the diff. No changelog line is written as a task lands.
 - **Its headline is at most 140 characters** (`oyez-update-hover`): the update card under the
   status bar lists each release since yours by it, the banner says it, a board card cuts it at two
   lines, its notes page's description at a word.
@@ -88,7 +88,9 @@ users' oyez      `oyez 0.2 is out · update` (the signed feed), then the headlin
   last release's, what macOS keeps permissions by.
 - **After publishing** (`--published`): the cask's download URL and the latest download serve the
   DMG made, by its SHA-256 as Homebrew checks it; the live `oyez.sh/releases/latest.txt` verifies
-  with the app's keys and names this version, waited for up to 5 minutes while the site deploys.
+  with the app's keys and names this version, and `oyez.sh/latest` (where copies after 0.3.0 ask,
+  asked here without a version, so never counted) serves it byte for byte, waited for up to 5
+  minutes while the site deploys.
   A failure here cannot unpublish: the card goes back to review saying it, and the fix is a
   patch.
 

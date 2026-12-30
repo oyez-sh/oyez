@@ -71,6 +71,9 @@ pub struct VaultModel {
     agents: Entity<AgentsModel>,
     /// Each task's checks as they last ran (revamp item 7), this Mac's: read as the vault opens.
     checks: HashMap<TaskId, Checks>,
+    /// Whether the vault's checks have been read; those cleared before, not taken from that read.
+    checks_read: bool,
+    cleared_unread: HashSet<TaskId>,
     /// Checks that could not be read as the vault opened, and the last that could not be kept
     /// (said until one is).
     /// The names its tasks are written by, taken when first asked after a task came or went.
@@ -204,6 +207,8 @@ impl VaultModel {
             crossings: Crossings::default(),
             agents: cx.new(|_| AgentsModel::default()),
             checks: HashMap::new(),
+            checks_read: false,
+            cleared_unread: HashSet::new(),
             task_names: Default::default(),
             read_again: None,
             read_again_tries: 0,
@@ -224,10 +229,12 @@ impl VaultModel {
         cx.spawn(async move |this, cx| {
             let read = reading.await;
             let _ = this.update(cx, |model, cx| {
-                // Those set meanwhile are newer.
-                for (task, checks) in read {
+                // Those set meanwhile are newer; those cleared meanwhile, gone.
+                let cleared = std::mem::take(&mut model.cleared_unread);
+                for (task, checks) in read.into_iter().filter(|(task, _)| !cleared.contains(task)) {
                     model.checks.entry(task).or_insert(checks);
                 }
+                model.checks_read = true;
                 cx.emit(ChecksChanged(None));
                 cx.notify();
             });
@@ -261,6 +268,26 @@ impl VaultModel {
         cx.notify();
         // Not kept, its card says them until oyez quits: nothing of yours is lost, nothing to do.
         cx.background_executor().spawn(async move { oyez_core::checks::save(&root, &task, &kept) }).detach();
+    }
+
+    /// Forgets a task's checks (MCP `clear_checks`): its light goes at once, as before any ran;
+    /// what they were, and their file being deleted, off the UI thread, as the task returned runs
+    /// (dropped, it does not).
+    pub fn clear_checks(
+        &mut self,
+        task: &TaskId,
+        cx: &mut Context<Self>,
+    ) -> (Option<Checks>, Task<std::io::Result<()>>) {
+        if !self.checks_read {
+            self.cleared_unread.insert(task.clone());
+        }
+        let cleared = self.checks.remove(task);
+        if cleared.is_some() {
+            cx.emit(ChecksChanged(self.vault.board_of(task).map(String::from)));
+            cx.notify();
+        }
+        let (root, task) = (self.root.clone(), task.clone());
+        (cleared, cx.background_executor().spawn(async move { oyez_core::checks::clear(&root, &task) }))
     }
 
     pub(crate) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
@@ -1009,6 +1036,49 @@ pub mod tests {
             model.read_with(cx, |model, _| model.trouble().is_none())
         });
         assert!(cleared, "kept again: no longer said");
+    }
+
+    #[gpui::test]
+    fn a_task_s_checks_cleared_are_gone_at_once_and_from_disk_and_stay_gone(cx: &mut TestAppContext) {
+        use oyez_core::checks::{self, Checks};
+        let vault = TempDir::vault(&[
+            ("boards/b/one.md", "---\nstatus: done\n---\n# One\n"),
+            ("boards/b/two.md", "---\nstatus: done\n---\n# Two\n"),
+        ]);
+        let (one, two) = (TaskId::parse("one").unwrap(), TaskId::parse("two").unwrap());
+        let mut failed = Checks::started("done", std::time::SystemTime::UNIX_EPOCH, &["check".into()]);
+        failed.stopped();
+        checks::save(&vault.0, &one, &failed).unwrap();
+        checks::save(&vault.0, &two, &failed).unwrap();
+        let model = model(cx, &vault);
+        // Cleared before the vault's checks are read: that read does not bring it back.
+        // Its file deleted as the returned task runs: dropped, it is not.
+        let (early, deleting) = model.update(cx, |model, cx| model.clear_checks(&two, cx));
+        deleting.detach();
+        assert_eq!(early, None, "not read yet: nothing shown to clear");
+        let read = crate::test_support::until(|| {
+            cx.run_until_parked();
+            model.read_with(cx, |model, _| model.checks(&one).is_some())
+        });
+        assert!(read);
+        assert_eq!(model.read_with(cx, |model, _| model.checks(&two).cloned()), None, "not read back");
+        let changed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let heard = changed.clone();
+        cx.update(|cx| {
+            cx.subscribe(&model, move |_, event: &ChecksChanged, _| heard.borrow_mut().push(event.0.clone())).detach()
+        });
+        let (cleared, deleting) = model.update(cx, |model, cx| model.clear_checks(&one, cx));
+        deleting.detach();
+        assert_eq!(cleared, Some(failed), "as they ran, to say");
+        assert_eq!(model.read_with(cx, |model, _| model.checks(&one).cloned()), None, "at once");
+        cx.run_until_parked();
+        assert_eq!(changed.borrow().as_slice(), [Some("b".to_string())], "its board drawn again");
+        let gone = crate::test_support::until(|| {
+            cx.run_until_parked();
+            checks::load_all(&vault.0).is_empty()
+        });
+        assert!(gone, "and from disk, both: nothing writes them back");
+        assert_eq!(model.update(cx, |model, cx| model.clear_checks(&one, cx)).0, None, "twice is once");
     }
 
     #[gpui::test]

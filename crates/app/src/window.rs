@@ -620,18 +620,29 @@ pub fn agents_said(agents: &Entity<AgentsModel>, cx: &App) -> (Option<String>, O
     (working, (waiting > 0).then(|| format!("{waiting} waiting on you")))
 }
 
-/// `oyez hit a bug last time · show report`, in coral, once after a panic (`crate::crashes`).
+/// `oyez hit a bug last time · show report · report it`, in coral, once after a panic
+/// (`crate::crashes`).
 fn crash_notice(cx: &App) -> Option<gpui::AnyElement> {
     crate::crashes::notice(cx)?;
+    let link = |id: &'static str, words: &'static str| {
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .cursor_pointer()
+            .text_color(colour::YOU)
+            .hover(|link| link.text_color(colour::YOU_HOVER))
+            .child(words)
+    };
+    let dot = || div().text_color(colour::QUIET).child("\u{b7}");
     let notice = div()
-        .id("crash-notice")
         .debug_selector(|| "crash-notice".into())
         .flex()
         .gap(px(layout::STATUS_DOT_GAP))
-        .cursor_pointer()
-        .on_click(|_, _, cx| crate::crashes::dismiss(cx))
         .child("oyez hit a bug last time")
-        .child(div().text_color(colour::YOU).child("show report"));
+        .child(dot())
+        .child(link("crash-show-report", "show report").on_click(|_, _, cx| crate::crashes::dismiss(cx)))
+        .child(dot())
+        .child(link("crash-report-it", "report it").on_click(|_, _, cx| crate::crashes::report_it(cx)));
     Some(notice.into_any_element())
 }
 
@@ -799,8 +810,8 @@ fn repo_lines(workspace: &Entity<Workspace>, task: &TaskId, folder: &Folder) -> 
     lines
 }
 
-/// Where you are: on a board, its name and how many tasks; in a space, `board / task title` (the
-/// title renamed with a click), and on its file `board / board.yml`, the board a way back to it.
+/// Where you are: on a board, its name and how many tasks; in a space, `board / task title · column`
+/// (the title renamed with a click), and on its file `board / board.yml`, the board a way back to it.
 fn breadcrumb(
     workspace: &Entity<Workspace>,
     title: &Entity<crate::crumb_title::CrumbTitle>,
@@ -841,6 +852,22 @@ fn breadcrumb(
                 Some(_) => title.clone().into_any_element(),
                 None => div().debug_selector(|| "crumb-board-file".into()).child("board.yml").into_any_element(),
             };
+            // A task's column, after its title, as the board's header says it (`oyez-space-status`):
+            // a fact, never cut, so the title gives way first.
+            let vault = workspace.read(cx).model().read(cx).vault();
+            let column = here.task().and_then(|task| vault.find(task).ok()).map(|(board, task)| {
+                let column = board.column_of(task).to_string();
+                let selector = format!("crumb-column-{column}");
+                [
+                    div().flex_none().text_color(colour::QUIET).child("\u{b7}").into_any_element(),
+                    div()
+                        .debug_selector(move || selector)
+                        .flex_none()
+                        .text_color(colour::TEXT_SECONDARY)
+                        .child(SharedString::from(column))
+                        .into_any_element(),
+                ]
+            });
             let board_selector = format!("crumb-{board}");
             let (workspace, open) = (workspace.clone(), board.clone());
             div()
@@ -855,10 +882,12 @@ fn breadcrumb(
                         .cursor_pointer()
                         .text_color(colour::TEXT_SECONDARY)
                         .on_click(move |_, window, cx| workspace.update(cx, |w, cx| w.open_board(&open, window, cx)))
+                        .flex_none()
                         .child(SharedString::from(board)),
                 )
-                .child(div().text_color(colour::QUIET).child("/"))
+                .child(div().flex_none().text_color(colour::QUIET).child("/"))
                 .child(title)
+                .children(column.into_iter().flatten())
                 .into_any_element()
         }
     }
@@ -1467,6 +1496,61 @@ mod tests {
         });
         assert!(shown, "alpha / board.yml");
         assert!(bounds(cx, "crumb-alpha").is_some(), "its board, a way back");
+    }
+
+    #[gpui::test]
+    fn a_space_s_title_bar_says_its_task_s_column_and_follows_it(cx: &mut TestAppContext) {
+        // David, 30 December 2026 (`oyez-space-status`): `board / title · column`.
+        let vault = TempDir::vault(FILES);
+        let cx = open(cx, &vault);
+        let workspace = shown_workspace(cx);
+        workspace.update_in(cx, |w, window, cx| w.open_task(&TaskId::parse("one").unwrap(), window, cx));
+        redraw(cx);
+        let title = bounds(cx, "crumb-title-one").expect("the task's title");
+        let column = bounds(cx, "crumb-column-todo").expect("its column");
+        assert!(column.left() > title.right(), "after its title");
+        assert!((column.center().y - title.center().y).abs() < px(1.), "on its line");
+
+        crate::test_support::write(vault.0.join("boards/alpha/one.md"), "---\nstatus: done\n---\n# One\n");
+        let moved = crate::test_support::until(|| {
+            redraw(cx);
+            bounds(cx, "crumb-column-done").is_some()
+        });
+        assert!(moved, "moved by its file: its new column, at once");
+        assert!(bounds(cx, "crumb-column-todo").is_none());
+    }
+
+    #[gpui::test]
+    fn a_task_whose_status_names_no_column_says_no_status(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(&[
+            ("boards/alpha/bare.md", "---\ntitle: Bare\n---\n"),
+            ("boards/alpha/lost.md", "---\nstatus: lost\n---\n# Lost\n"),
+        ]);
+        let cx = open(cx, &vault);
+        let workspace = shown_workspace(cx);
+        for task in ["bare", "lost"] {
+            workspace.update_in(cx, |w, window, cx| w.open_task(&TaskId::parse(task).unwrap(), window, cx));
+            redraw(cx);
+            assert!(bounds(cx, "crumb-column-no status").is_some(), "{task}: where the board shows it");
+        }
+    }
+
+    #[gpui::test]
+    fn a_narrow_window_cuts_a_task_s_title_never_its_column(cx: &mut TestAppContext) {
+        let long = "Persist pane layout per task across restarts and vault switches, and more";
+        let file = format!("---\nstatus: review\n---\n# {long}\n");
+        let vault = TempDir::vault(&[("boards/alpha/long.md", file.as_str())]);
+        let cx = open(cx, &vault);
+        cx.simulate_resize(gpui::size(px(735.), px(600.)));
+        let workspace = shown_workspace(cx);
+        workspace.update_in(cx, |w, window, cx| w.open_task(&TaskId::parse("long").unwrap(), window, cx));
+        redraw(cx);
+        let column = bounds(cx, "crumb-column-review").expect("its column");
+        let title = bounds(cx, "crumb-title-long").expect("its title");
+        assert!(column.right() <= px(735.), "in the window: {column:?}");
+        assert!(title.right() < column.left(), "the title cut before it");
+        assert!(title.size.height < px(text::META * text::LINE_HEIGHT * 1.5), "on one line, cut: {title:?}");
+        assert!(column.size.width >= px(text::META * 0.55 * 6.), "review, whole: {column:?}");
     }
 
     #[gpui::test]
@@ -2421,7 +2505,7 @@ mod tests {
         crate::test_support::write(work.0.join("boards/team/x.md"), "---\nstatus: done\n---\n# X\n");
         assert!(until(cx, &|cx| bounds(cx, "stopped-elsewhere-x").is_some()), "said in the vault shown");
         let said = cx.update(|_, cx| crate::window::stopped_elsewhere_words(cx));
-        assert_eq!(said, [("work".to_string(), x.clone(), "tests failed".to_string())]);
+        assert_eq!(said, [("work".to_string(), x.clone(), "tests failed: exit 3".to_string())]);
         let at = bounds(cx, "stopped-elsewhere-x").unwrap().center();
         cx.simulate_click(at, Modifiers::default());
         let behind = |cx: &mut VisualTestContext| {
@@ -2449,12 +2533,38 @@ mod tests {
             })
         };
         assert!(until(cx, &|cx| bounds(cx, "crash-notice").is_some()), "said in the status bar");
-        let at = bounds(cx, "crash-notice").unwrap().center();
+        let at = bounds(cx, "crash-show-report").unwrap().center();
         cx.simulate_click(at, Modifiers::default());
         redraw(cx);
         assert!(bounds(cx, "crash-notice").is_none(), "said once");
         assert_eq!(oyez_core::crashes::unseen(&crashes.0), None, "not said at the next launch");
         assert!(report.exists(), "kept, to read");
+        assert_eq!(cx.opened_url(), None, "shown in Finder, not reported");
+    }
+
+    #[gpui::test]
+    fn a_panic_last_time_is_reported_as_a_new_issue_with_its_report(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let crashes = TempDir::new();
+        let said = oyez_core::crashes::report("index out of bounds", None, "0.4.0", "  0: main\n");
+        oyez_core::crashes::keep(&crashes.0, &said, std::time::SystemTime::now()).unwrap();
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::crashes::look(&crashes.0, cx));
+        let until = |cx: &mut VisualTestContext, done: &dyn Fn(&mut VisualTestContext) -> bool| {
+            crate::test_support::until(|| {
+                redraw(cx);
+                done(cx)
+            })
+        };
+        assert!(until(cx, &|cx| bounds(cx, "crash-report-it").is_some()), "beside show report");
+        let at = bounds(cx, "crash-report-it").unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        assert!(until(cx, &|cx| cx.opened_url().is_some()), "the browser, once the report is read");
+        let url = cx.opened_url().unwrap();
+        assert!(url.starts_with(oyez_core::feedback::ISSUES), "{url}");
+        assert!(url.contains("index%20out%20of%20bounds"), "its report: {url}");
+        assert!(bounds(cx, "crash-notice").is_none(), "said once");
+        assert_eq!(oyez_core::crashes::unseen(&crashes.0), None, "not said at the next launch");
     }
 
     #[gpui::test]
@@ -2833,6 +2943,47 @@ mod tests {
         shown_workspace(cx).update_in(cx, |w, window, cx| w.open_board("alpha", window, cx));
         redraw(cx);
         assert!(bounds(cx, "agents-none").is_some() && bounds(cx, "agents-connect-first").is_none());
+    }
+
+    #[gpui::test]
+    fn the_question_mark_beside_settings_opens_send_feedback_and_the_docs(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::feedback::init(cx));
+        let click = |cx: &mut VisualTestContext, selector: &'static str| {
+            let at = bounds(cx, selector).unwrap_or_else(|| panic!("{selector}")).center();
+            cx.simulate_click(at, Modifiers::default());
+            redraw(cx);
+        };
+        let settings = bounds(cx, "settings").expect("settings");
+        let help = bounds(cx, "help").expect("the ? in the sidebar's footer");
+        assert!(help.left() > settings.right() && help.top() == settings.top(), "beside settings");
+        assert!(bounds(cx, "help-menu").is_none(), "closed until asked");
+        click(cx, "help");
+        let menu = bounds(cx, "help-menu").expect("a click opens it");
+        assert!(menu.bottom() <= help.top(), "above it");
+        let sidebar = bounds(cx, "sidebar").unwrap();
+        let inset = gpui::px(layout::HELP_MENU_INSET);
+        assert_eq!((menu.left() - sidebar.left(), sidebar.right() - menu.right()), (inset, inset), "inset in it");
+        cx.simulate_keystrokes("escape");
+        redraw(cx);
+        assert!(bounds(cx, "help-menu").is_none(), "escape closes it");
+        click(cx, "help");
+        click(cx, "help");
+        assert!(bounds(cx, "help-menu").is_none(), "a click on it again closes it");
+        click(cx, "help");
+        cx.simulate_click(gpui::point(gpui::px(700.0), gpui::px(300.0)), Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "help-menu").is_none(), "a click anywhere else closes it");
+        click(cx, "help");
+        click(cx, "help-menu-docs");
+        assert_eq!(cx.opened_url().as_deref(), Some(crate::chrome::DOCS), "the docs, in the browser");
+        assert!(bounds(cx, "help-menu").is_none(), "a choice closes it");
+        click(cx, "help");
+        click(cx, "help-menu-feedback");
+        cx.run_until_parked();
+        let url = cx.opened_url().unwrap();
+        assert!(url.starts_with(oyez_core::feedback::ISSUES), "a new issue: {url}");
     }
 
     #[gpui::test]

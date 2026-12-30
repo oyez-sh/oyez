@@ -53,12 +53,13 @@ pub fn copies(
         .collect()
 }
 
-/// How a command ended: its exit code (`None`: a signal ended it), or why it never started; and
-/// how long it took.
+/// How a command ended: its exit code (`None`: a signal ended it), or why it never started; how
+/// long it took; and, failed, its line that failed (`hooks::failed_line`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ended {
     pub exit: Result<Option<i32>, String>,
     pub took: Duration,
+    pub line: Option<crate::hooks::FailedLine>,
 }
 
 /// What you said to a command you never trusted.
@@ -145,13 +146,17 @@ pub fn announced(ink: &Ink, copy: &Copy, hook: &Hook) -> String {
     said
 }
 
-/// How a command ended, as said under it (`▍ ✓ 0.2s`, a failure in coral), and whether it passed.
+/// How a command ended, as said under it (`▍ ✓ 0.2s`, a failure in coral: `▍ × failed at line 2:
+/// npm ci · exit 1 · 4.1s`, a line of a block), and whether it passed.
 pub fn ended_line(ink: &Ink, ended: &Ended) -> (String, bool) {
     let Ink { secondary, failed, reset, .. } = ink;
     let (bar, took) = (bar(ink), crate::date::clock(ended.took));
+    // A command of one line is just above: its line needs no saying.
+    let line = ended.line.as_ref().filter(|line| line.number.is_some());
+    let at = line.map(|line| format!("failed{} \u{b7} ", line.after_failed())).unwrap_or_default();
     let failure = match &ended.exit {
         Ok(Some(0)) => None,
-        Ok(Some(code)) => Some(format!("exit {code} \u{b7} {took}")),
+        Ok(Some(code)) => Some(format!("{at}exit {code} \u{b7} {took}")),
         Ok(None) => Some(format!("stopped by a signal \u{b7} {took}")),
         Err(why) => Some(say!("could not start: {why}")),
     };
@@ -351,7 +356,7 @@ mod tests {
     }
 
     fn ended(exit: i32, millis: u64) -> Ended {
-        Ended { exit: Ok(Some(exit)), took: Duration::from_millis(millis) }
+        Ended { exit: Ok(Some(exit)), took: Duration::from_millis(millis), line: None }
     }
 
     /// What `run` wrote, words only, and what it ran.
@@ -571,6 +576,19 @@ mod tests {
         let out = String::from_utf8(out).unwrap();
         assert!(out.starts_with(&format!("{}\u{258d}{}", ink.automation, ink.reset)), "{out:?}");
         assert!(out.contains(&format!("{}\u{d7} exit 1", ink.failed)), "{out:?}");
+    }
+
+    #[test]
+    fn a_failed_line_of_a_block_is_said_under_it() {
+        let ink = Ink::plain();
+        let stopped = |number| crate::hooks::FailedLine { number, text: "npm ci".into() };
+        let at_line = Ended { line: Some(stopped(Some(2))), ..ended(1, 4_100) };
+        assert_eq!(
+            ended_line(&ink, &at_line),
+            ("\u{258d} \u{d7} failed at line 2: npm ci \u{b7} exit 1 \u{b7} 4.1s\n".into(), false)
+        );
+        let one_line = Ended { line: Some(stopped(None)), ..ended(1, 4_100) };
+        assert_eq!(ended_line(&ink, &one_line).0, "\u{258d} \u{d7} exit 1 \u{b7} 4.1s\n", "its command is just above");
     }
 
     #[test]

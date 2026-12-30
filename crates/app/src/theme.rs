@@ -205,6 +205,8 @@ pub mod layout {
     /// Columns share the width, none narrower than this; past that the board scrolls sideways.
     pub const COLUMN_MIN_WIDTH: f32 = 220.0;
     pub const COLUMN_GAP: f32 = S32;
+    /// A card dragged this near the board's left or right edge scrolls it that way.
+    pub const EDGE_SCROLL_ZONE: f32 = S48;
     /// A column header: one 18 px line of meta text, then this, then a hairline.
     pub const COLUMN_HEADER_PAD_BOTTOM: f32 = S8;
     pub const COLUMN_HEADER_GAP: f32 = S8;
@@ -234,6 +236,11 @@ pub mod layout {
     pub const NEW_MENU_WIDTH: f32 = 200.0;
     pub const NEW_MENU_BELOW: f32 = 6.0;
     pub const NEW_MENU_LEFT: f32 = -S4;
+    /// The sidebar's ? menu (`oyez-send-feedback`): 12 px in from either edge of the sidebar, and
+    /// the space up to it from the footer.
+    pub const HELP_MENU_INSET: f32 = 12.0;
+    pub const HELP_MENU_WIDTH: f32 = SIDEBAR_WIDTH - 2.0 * HELP_MENU_INSET;
+    pub const HELP_MENU_ABOVE: f32 = NEW_MENU_BELOW;
     /// A shortcut hint (`oyez-tip-rules`'s `.tip`): its space from its control, height (its 18
     /// px line, padding and border), side padding, the gap between its name and keys, its shadow.
     pub const HINT_BELOW: f32 = 6.0;
@@ -287,6 +294,9 @@ pub mod layout {
     pub const COLUMN_LIST_PAD_TOP: f32 = S4;
     /// How far the selected row's grey reaches past its column on each side (`margin: 0 -8px`).
     pub const ROW_SELECTED_OUTSET: f32 = S8;
+    /// How far its ring reaches past its column: the grey and the hairline around it. What clips
+    /// the columns (the board's sideways scroll, a column's list) reaches this far past them.
+    pub const ROW_RING_REACH: f32 = ROW_SELECTED_OUTSET + HAIRLINE;
     // The diff pane (`oyez-review`, `oyez-review-comment`).
     /// A file's header: its padding (vertical, horizontal) and the gap between its parts.
     pub const DIFF_FILE_PAD: (f32, f32) = (10.0, S16);
@@ -763,6 +773,11 @@ pub mod motion {
     /// Finder is a removal then a write, perhaps reported apart. Its space, agents included,
     /// goes with it, so this errs long.
     pub const REMOVED_SETTLE: Duration = Duration::from_millis(2000);
+    /// How fast a card dragged to the board's very edge scrolls it, in pixels a second; slower
+    /// further in (`layout::EDGE_SCROLL_ZONE`). A feel dial.
+    pub const EDGE_SCROLL_SPEED: f32 = 1200.0;
+    /// The longest step of that scroll: a late frame does not jump the board.
+    pub const EDGE_SCROLL_STEP: Duration = Duration::from_millis(33);
     /// How often a board says its rows' ages again (`2m ago`).
     pub const AGES: Duration = Duration::from_secs(60);
 }

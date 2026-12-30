@@ -247,14 +247,22 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
   after `could not start:`.
   > the api folder it runs in is not there
 - `{} would not start: {}`
-  after `could not start:`: your login shell would not start.
+  after `could not start:`: the shell hooks run in (`/bin/zsh`) would not start.
   > zsh would not start: oyez is not allowed to write there
+- `{named} would not start: {}`
+  after `could not start:`, of a hook or a setup command: your login shell, asked its environment
+  before it runs, would not start.
+  > fish would not start: No such file or directory
+- `{named} did not say its environment within {} seconds`
+  as above: your login shell took longer than that.
+  > fish did not say its environment within 30 seconds
+- `{named} did not say its environment`
+  as above: it ended without saying it.
+  > fish did not say its environment
 - `The hooks {name} ran before oyez quit could not be shown again: move it again to run them.`
   status bar, at launch: a run of hooks that failed or was cut short as oyez quit comes back in
   its pane, its retry with it; this, when it cannot be read.
   > The hooks fix-auth ran before oyez quit could not be shown again: move it again to run them.
-- `this Mac has no shell to run hooks in`
-  after `could not start:`.
 - `it ran nowhere`
   after `could not start:`.
 - `its run stopped short: oyez has a bug`
@@ -298,9 +306,7 @@ In the task's pane, each line oyez writes after a violet bar (`oyez-setup`).
 - `could not start: {why}`
   `oyez setup`, coral, under a command.
   > could not start: zsh would not start: oyez is not allowed to write there
-- `this Mac has no shell to run it in`
-  after `could not start:`.
-- `{shell} would not start: {}`
+- `zsh would not start: {}`
   after `could not start:`.
   > /bin/zsh would not start: oyez is not allowed to write there
 - `not kept as trusted ({e}): it is asked about next time`
@@ -356,12 +362,9 @@ moved are brought up to date at launch.
 
 ### Settings › Agents, and at launch
 
-- `Your agents still report to Atelier: they could not be moved over.`
-  status bar, coral, with `open Settings` and `copy output`, at launch.
 - `Your agents may not report to oyez: they could not be brought up to date.`
-  as above: oyez moved, and the agents' hooks still name the old one.
-- `Your agents still report to Atelier: this oyez has no command line beside it to move them to. Install oyez again.`
-  status bar, coral, with `open Settings`, at launch.
+  status bar, coral, with `open Settings` and `copy output`, at launch: oyez moved, and the
+  agents' hooks still name the old one.
 - `This oyez has no command line beside it ({oyez}), so connected agents would report to nothing. Install oyez again, then connect.`
   Settings › Agents, coral, above the agents.
   > This oyez has no command line beside it (/Applications/oyez.app/Contents/MacOS/oyez), so connected agents would report to nothing. Install oyez again, then connect.
@@ -391,9 +394,6 @@ moved are brought up to date at launch.
 - `` Claude Code was not found where your shell looks, so its `{}` server stays in {}. Disconnect again once it is. ``
   as above, on disconnect.
   > Claude Code was not found where your shell looks, so its `oyez` server stays in ~/.claude.json. Disconnect again once it is.
-- `Atelier's {} could not be taken out of {folder}: {}. Remove it by hand.`
-  as above.
-  > Atelier's atelier.ts could not be taken out of ~/.pi/agent/extensions: oyez is not allowed to write there. Remove it by hand.
 - `{failed} And oyez's backup of it, {}, could not be put back: {e}.`
   as above, after the sentence it follows.
 - `{} could not be read: {}.`
@@ -461,6 +461,15 @@ what to do, often which tool to call.
   > no pane fabu in fix-auth: its panes are dore, mivo
 - `there is no file at {}`
   > there is no file at docs/plan.md
+- `cleared the checks of {task}, as they ran when the task landed in {column} {ago}: {lines}`
+  agent, `clear_checks`: how the run it cleared went, for it to tell you.
+  > cleared the checks of yaml-colours, as they ran when the task landed in done 2w ago: × check · 3 failed, land on main · not run
+- `cleared the checks of {task} until oyez quits: their file could not be deleted ({why}), so they come back when this vault opens again`
+  > cleared the checks of fix-auth until oyez quits: their file could not be deleted (oyez is not allowed to write there), so they come back when this vault opens again
+- `{task} has no checks: nothing to clear`
+  > fix-auth has no checks: nothing to clear
+- `the hooks of {task} are running: clear its checks once they end`
+  > the hooks of fix-auth are running: clear its checks once they end
 - `{} is running something: wait for it, or run in a new pane`
   > mivo is running something: wait for it, or run in a new pane
 - `{} runs are going in this space: wait for one to end, or close one`
@@ -683,10 +692,6 @@ for a column) is kept quietly or not at all.
   as above, for settings a newer oyez wrote: never written over.
 - `Settings could not be saved: {why}.`
   Settings, coral.
-- `Atelier's settings were not brought over to oyez: {e}.`
-  status bar, coral, at launch.
-- `The {name} vault's spaces were not brought over from Atelier: {e}.`
-  status bar, coral, at launch.
 - `Panes start without oyez's shell integration: USER, HOME or SHELL is not set.`
   status bar, coral, at launch.
 - `Panes start without oyez's shell integration: its scripts could not be written ({why}).`

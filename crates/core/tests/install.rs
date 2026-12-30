@@ -179,7 +179,9 @@ fn what_an_update_cut_short_left_beside_the_copy_is_cleared_first() {
 }
 
 /// The whole of it against a real release, as a copy updating itself does: downloaded from GitHub,
-/// its SHA-256 as GitHub says it, signed by oyez's team, accepted by Gatekeeper, put in place.
+/// its SHA-256 as GitHub says it, signed by oyez's team, accepted by Gatekeeper, put in place. It
+/// downloads from the address the feed names, `xd4v/oyez`'s, which GitHub redirects to
+/// `oyez-sh/oyez` since the move: what a copy up to 0.3.0 does (decisions.md §14).
 /// Needs the network: `cargo test -p oyez-core --test install -- --ignored`.
 #[test]
 #[ignore]
@@ -189,7 +191,8 @@ fn a_real_release_is_downloaded_checked_and_put_in_place() {
     fs::create_dir_all(app.join("Contents")).unwrap();
     let (release, sum) = oyez_core::updates::TRY_WITH;
     let dmg = oyez_core::updates::Dmg::of(release, sum);
-    let updated = oyez_core::install::update(&dmg, version(release), &app, &dir.0.join("cache"), release);
+    assert!(dmg.url.starts_with("https://github.com/xd4v/oyez/releases/download/"), "{}", dmg.url);
+    let updated = oyez_core::install::update(&dmg, version(release), &app, &dir.0.join("cache"));
     assert_eq!(updated, Ok(()));
     assert_eq!(version_of(&app), Some(version(release)));
     assert!(!dir.0.join(format!("cache/oyez-{release}.dmg")).exists(), "the download goes");
