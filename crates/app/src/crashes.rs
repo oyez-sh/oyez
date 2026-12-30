@@ -50,18 +50,33 @@ pub fn notice(cx: &App) -> Option<PathBuf> {
 
 /// Said: shown in Finder, and not said again.
 pub fn dismiss(cx: &mut App) {
-    let Some(report) = notice(cx) else { return };
+    let Some(report) = said(cx) else { return };
     // A test's platform has no Finder.
-    #[cfg(not(test))]
-    cx.reveal_path(&report);
+    if cfg!(not(test)) {
+        cx.reveal_path(&report);
+    }
+}
+
+/// Said: reported as a new issue on GitHub, and not said again.
+pub fn report_it(cx: &mut App) {
+    if let Some(report) = said(cx) {
+        crate::feedback::report(report, cx);
+    }
+}
+
+/// The report said, gone from the status bar and not said at the next launch.
+fn said(cx: &mut App) -> Option<PathBuf> {
+    let report = notice(cx)?;
     cx.set_global(Notice(None));
     cx.refresh_windows();
     // Marked said off the UI thread; failing, it is said again next launch, which is the safe side.
+    let marked = report.clone();
     cx.background_executor()
         .spawn(async move {
-            let _ = oyez_core::crashes::seen(&report);
+            let _ = oyez_core::crashes::seen(&marked);
         })
         .detach();
+    Some(report)
 }
 
 #[cfg(test)]

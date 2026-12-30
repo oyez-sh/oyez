@@ -250,7 +250,7 @@ Said plainly, on purpose. Each is true of the product (§1, §3, §11, §6).
 - It doesn't need an account. Open it and point it at a folder.
 - No tracking. Once a day, the update check sends the version you run, and nothing else: no ID,
   so no two checks can be tied together. Your work leaves your Mac only through your own git
-  remote (§12; §14: even a crash report stays on it).
+  remote (§12; §14: even a crash report stays on it, until you report it on GitHub yourself).
 
 ---
 
