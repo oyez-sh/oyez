@@ -41,7 +41,8 @@ Two families, both free under the OFL, loaded from Google Fonts:
 - **The box** (`oyez-box-bone.svg`, `oyez-box-night.svg`) is the primary logo: the wordmark knocked out of a solid slab. Padding is fixed: half the letter height at the sides, about a third above and below. Never rounded, outlined, rotated (stickers aside), recoloured, or set on a busy image.
 - **The wordmark** (`oyez-wordmark-bone.svg`, `oyez-wordmark-night.svg`) is for places the box can't sit, such as over a full-bleed screenshot or in motion. It is custom-drawn, not a font, so never retype it. Its full stop is always the wordmark's own colour, never a meaning colour.
 - **O.** (`oyez-monogram-bone.svg`) is for avatars and tiny spaces.
-- **App icon** (`oyez-app-icon-1024.svg`, and `oyez-app-icon-dark-1024.svg` for the dark appearance) is a crier's flag on its pole, folded once, with `OYEZ.` on it: night on a bone body, bone on night in the dark. Drawn on Apple's macOS icon grid; the 16, 32 and 64 px sizes (`oyez-app-icon-16.svg` and the rest) are drawn on their own grids, the 16 and 32 the flag alone. It never changes with agent state; the Dock badge counts the agents waiting.
+- **App icon** (`oyez-app-icon-1024.svg`, and `oyez-app-icon-dark-1024.svg` for the dark appearance) is a flag on its pole, folded once, with `OYEZ.` on it: night on a bone body, bone on night in the dark. Drawn on Apple's macOS icon grid; the 16, 32 and 64 px sizes (`oyez-app-icon-16.svg` and the rest) are drawn on their own grids, the 16 and 32 the flag alone. It never changes with agent state; the Dock badge counts the agents waiting.
+- **The flag** (`assets/Flag/`) is the app icon's flag, waving, for the website: an animated SVG with a still for reduced motion, and video and GIF for where SVG cannot go.
 - Minimum sizes: the box at 64px wide on screen, the wordmark at 48px wide, the O. at 16px.
 
 ## Writing the name
