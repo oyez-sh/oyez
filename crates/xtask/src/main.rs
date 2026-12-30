@@ -90,14 +90,18 @@ fn make(release: bool) -> Result<PathBuf, String> {
     let bundled = out.join(format!("{}.app", bundle::NAME));
     let plist = bundle::info_plist(bundle::IDENTIFIER, env!("CARGO_PKG_VERSION"));
     // A keychain `security` cannot read has no identity to sign with: ad hoc, said.
-    let found = Command::new("security").args(["find-identity", "-v", "-p", "codesigning"]).output();
-    let found = found.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
-    let identity = bundle::local_identity(&found);
+    let identity = bundle::local_identity(&signing_identities().unwrap_or_default());
     let said = bundle::signed_for_this_mac(identity.as_ref(), |signing| {
         bundle::make(&bundled, &[&app, &oyez], &[&icon, &licences], &plist, signing)
     })?;
     println!("{said}");
     Ok(bundled)
+}
+
+/// The keychain's signing identities, as `security find-identity -v -p codesigning` says them.
+fn signing_identities() -> Result<String, String> {
+    let found = Command::new("security").args(["find-identity", "-v", "-p", "codesigning"]).output();
+    found.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).map_err(|e| format!("security: {e}"))
 }
 
 /// `cargo xtask install`: the release bundle, made and copied into /Applications, where macOS
@@ -276,9 +280,7 @@ fn made_here(out: &Path, commit: &str, version: &str) -> Option<String> {
 /// Builds, signs, notarizes and staples the app and its DMG into `target/universal/release/`,
 /// each step said with its time: the DMG's SHA-256.
 fn build_release(root: &Path, version: &str, entry: &release::Entry) -> Result<String, String> {
-    let found = Command::new("security").args(["find-identity", "-v", "-p", "codesigning"]).output();
-    let found = found.map_err(|e| format!("security: {e}"))?;
-    let identity = release::developer_id(&String::from_utf8_lossy(&found.stdout))?;
+    let identity = release::developer_id(&signing_identities()?)?;
     release::notary_ready()?;
     println!("release: oyez {version}, \"{}\", signed as {}", entry.headline, identity.name);
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());

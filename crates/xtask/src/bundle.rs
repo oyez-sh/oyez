@@ -299,10 +299,10 @@ mod tests {
         let identity = Identity { sha1: "0123ABCD".into(), name: "oyez Dev".into() };
         let mut tried = Vec::new();
         let said = signed_for_this_mac(Some(&identity), |signing| {
-            tried.push(format!("{signing:?}"));
+            tried.push(signing == Signing::Local("0123ABCD"));
             Ok(())
         });
-        assert_eq!(tried, ["Local(\"0123ABCD\")"]);
+        assert_eq!(tried, [true], "once, with the identity");
         assert_eq!(said.unwrap(), "signed as oyez Dev, so macOS keeps what you allowed oyez");
     }
 
