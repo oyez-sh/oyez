@@ -1705,7 +1705,7 @@ impl SpaceView {
             terminal.set_handle(Some(handle), cx);
             terminal.set_handles(handles);
             if let Some(tasks) = tasks {
-                terminal.set_tasks(tasks);
+                terminal.set_tasks(tasks, cx);
             }
             terminal
         });

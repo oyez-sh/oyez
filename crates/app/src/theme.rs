@@ -732,6 +732,7 @@ pub mod terminal {
         foreground: TEXT_HEX,
         background: GROUND_HEX,
         dim_foreground: TEXT_SECONDARY_HEX,
+        link: oyez_core::ink::YOU,
     };
 }
 

@@ -17,6 +17,7 @@ const PALETTE: Palette = Palette {
     foreground: 0xe6e6ea,
     background: 0x0e0f13,
     dim_foreground: 0x8b8d98,
+    link: 0x7c9cff,
 };
 
 fn options(program: &str, args: &[&str]) -> Options {
@@ -620,6 +621,27 @@ fn a_session_with_no_program_shows_what_it_is_fed_from_any_thread_and_takes_no_i
     assert_eq!(session.tail_text(3), "before\none\ntwo");
     assert!(!session.write(b"typed".as_slice()), "nothing reads what is typed");
     assert_eq!(session.exit_code(), None, "it never ends on its own");
+}
+
+#[test]
+fn the_tasks_a_session_is_told_light_up_on_every_row_at_once() {
+    let mut options = options("/bin/sh", &[]);
+    options.program = None;
+    let session = Session::fed(options);
+    session.feeder().expect("fed").feed(b"on task/fix-auth");
+    let link = |frame: &oyez_terminal::screen::Frame| {
+        frame
+            .rows
+            .iter()
+            .flat_map(|(_, runs)| runs)
+            .find(|run| run.foreground == PALETTE.link)
+            .map(|run| run.text.clone())
+    };
+    assert_eq!(link(&session.frame()), None, "no tasks known yet");
+    session.set_names(Some(std::sync::Arc::new(|written: &str| written == "task/fix-auth")));
+    let frame = session.frame();
+    assert!(frame.full, "every row read again");
+    assert_eq!(link(&frame).as_deref(), Some("task/fix-auth"));
 }
 
 /// Waits for the program to end, for up to five seconds.
