@@ -41,6 +41,9 @@ pub struct RowView {
     /// The `# heading`, or the id when there is none.
     pub title: String,
     pub state: RowState,
+    /// Its agents' dots when it has several, stacked where its one dot sits (`TaskAgents::dots`);
+    /// empty with one agent or none, its dot `state`.
+    pub agents: Vec<Lit>,
     pub assignee: Option<String>,
     /// Its quiet meta line: `<id>`, what its code changed, `bell`, and when it last changed while
     /// nothing is doing (`small-task · +2 −2 · 13m ago`).
@@ -135,6 +138,7 @@ pub fn columns(
             id: task.id.clone(),
             title: task.title.clone().unwrap_or_else(|| task.id.to_string()),
             state,
+            agents: working.dots(),
             assignee: task.assignee.clone(),
             meta: {
                 let bell = rang.contains(&task.id).then_some("bell");
@@ -373,9 +377,11 @@ mod tests {
         let drag = row("drag-cards");
         assert_eq!((drag.state, drag.meta.as_str()), (RowState::Working, "drag-cards"));
         assert_eq!(drag.doing, doing("2 agents, 1 needs you", "12m"), "its agents, and since when: no age");
+        assert_eq!(drag.agents, [Lit::Waiting, Lit::Working], "a dot each, waiting on you first");
         let layout = row("pane-layout");
         assert_eq!((layout.state, layout.meta.as_str()), (RowState::Waiting, "pane-layout"));
         assert_eq!(layout.doing, doing("done", "6m"), "a turn over is blue until seen, and says so");
+        assert!(layout.agents.is_empty(), "one agent: its one dot");
         let quiet = row("quiet");
         assert_eq!(
             (quiet.state, quiet.meta.as_str(), quiet.doing.clone()),

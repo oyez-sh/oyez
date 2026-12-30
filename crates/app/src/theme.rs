@@ -181,7 +181,8 @@ pub mod layout {
     /// `gap: 8px`); and the lock's size.
     pub const STATUS_LINK_GAP: f32 = S8;
     pub const LINK_LOCK: f32 = 12.0;
-    /// Between dots side by side (a board's agents in the sidebar, `gap: 4px`).
+    /// Between dots side by side (a board's agents in the sidebar, `gap: 4px`), and stacked (a
+    /// card's agents, `oyez-board`): the same gap, turned.
     pub const DOT_GAP: f32 = S4;
     /// Between a sidebar entry's name and its dots.
     pub const SIDEBAR_ITEM_GAP: f32 = S8;

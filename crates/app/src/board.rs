@@ -15,6 +15,7 @@ use gpui::{
     prelude::FluentBuilder, px, relative,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
+use oyez_core::agents::Lit;
 use oyez_core::board_view::{self, ColumnView, RowState, RowView, Side};
 use oyez_core::selection::{self, Arrow};
 use oyez_core::task::TaskId;
@@ -1289,14 +1290,7 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
                 .flex()
                 .items_center()
                 .gap(px(layout::ROW_COLUMN_GAP))
-                .child({
-                    let selector = format!("row-dot-{id}-{}", format!("{:?}", row.state).to_lowercase());
-                    div().debug_selector(move || selector).child(dot(
-                        state,
-                        SharedString::from(format!("dot-{id}")),
-                        reduce_motion,
-                    ))
-                })
+                .child(row_dots(row, state, reduce_motion))
                 .child(
                     row_title(StyledText::new(SharedString::from(row.title.clone())))
                         .debug_selector(move || title_selector)
@@ -1306,6 +1300,25 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
                 .children(avatar.map(|avatar| avatar_circle(avatar, &id))),
         )
         .children(meta)
+}
+
+/// A row's dot, or with several agents a dot each (`RowView::agents`), stacked down from where its
+/// one dot sits: one dot tall in the row's layout, the rest below it, so the card is as tall as
+/// with one. Breathing dots share one clock, so they rise and fall together.
+fn row_dots(row: &RowView, state: DotState, reduce_motion: bool) -> AnyElement {
+    let id = &row.id;
+    if row.agents.len() < 2 {
+        let selector = format!("row-dot-{id}-{}", format!("{:?}", row.state).to_lowercase());
+        let dot = dot(state, SharedString::from(format!("dot-{id}")), reduce_motion);
+        return div().debug_selector(move || selector).child(dot).into_any_element();
+    }
+    let dots = row.agents.iter().enumerate().map(|(index, lit)| {
+        let word = if *lit == Lit::Waiting { "waiting" } else { "working" };
+        let selector = format!("row-dots-{id}-{index}-{word}");
+        let dot = dot(DotState::from(*lit), SharedString::from(format!("dot-{id}-{index}")), reduce_motion);
+        div().flex_none().debug_selector(move || selector).child(dot)
+    });
+    div().flex_none().h(px(layout::DOT)).flex().flex_col().gap(px(layout::DOT_GAP)).children(dots).into_any_element()
 }
 
 /// A task's title on its row: two lines at most, the second cut with `…`. GPUI's clamp alone
@@ -1693,6 +1706,52 @@ mod tests {
     fn drawn(cx: &mut VisualTestContext) {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[gpui::test]
+    fn a_card_stacks_a_dot_per_agent_waiting_on_you_on_top_its_height_unchanged(cx: &mut TestAppContext) {
+        use oyez_core::agents::Report;
+        let files: Vec<(String, String)> =
+            std::iter::once(("boards/b/board.yml".into(), "columns: [todo, done]\n".into()))
+                .chain((0..=6).map(|n| (format!("boards/b/t{n}.md"), format!("---\nstatus: todo\n---\n# Task {n}\n"))))
+                .collect();
+        let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let vault = TempDir::vault(&files);
+        let (view, cx) = board(cx, &vault, 900.);
+        let model = view.read_with(cx, |view, _| view.model.clone());
+        let agents = cx.update(|_, cx| model.read(cx).agents().clone());
+        // Task n has n agents, the first waiting on you, the rest working.
+        agents.update(cx, |agents, cx| {
+            for n in 1..=6 {
+                let task = TaskId::parse(&format!("t{n}")).unwrap();
+                for pane in 0..n {
+                    let pane = oyez_core::space::PaneId(pane);
+                    agents.opened(&task, pane);
+                    let report = if pane.0 == 0 { Report::NeedsYou } else { Report::Working };
+                    agents.report(&task, pane, report, SystemTime::now(), cx).unwrap();
+                }
+            }
+        });
+        drawn(cx);
+        let height = bounds(cx, "row-t0").size.height;
+        for n in 1..=6 {
+            let row: &'static str = Box::leak(format!("row-t{n}").into_boxed_str());
+            assert_eq!(bounds(cx, row).size.height, height, "{n} agents: as tall as a card with none");
+        }
+        let dot = |cx: &mut VisualTestContext, name: String| cx.debug_bounds(Box::leak(name.into_boxed_str()));
+        assert!(dot(cx, "row-dots-t1-0-waiting".into()).is_none(), "one agent: its one dot");
+        let three = ["waiting", "working", "working"];
+        let stack: Vec<_> =
+            three.iter().enumerate().map(|(i, lit)| dot(cx, format!("row-dots-t3-{i}-{lit}"))).collect();
+        assert!(stack.iter().all(Option::is_some), "blue over two lime: {stack:?}");
+        let (top, under) = (stack[0].unwrap(), stack[1].unwrap());
+        assert_eq!(under.origin.y - top.bottom(), px(layout::DOT_GAP), "the sidebar's gap, turned");
+        assert_eq!(top.origin.x, under.origin.x, "stacked");
+        let single = dot(cx, "row-dot-t1-waiting".into()).expect("one agent: its one dot");
+        let (one, three) = (bounds(cx, "row-t1"), bounds(cx, "row-t3"));
+        assert_eq!(single.origin.y - one.origin.y, top.origin.y - three.origin.y, "the top one where one dot sits");
+        assert!(dot(cx, "row-dots-t6-2-working".into()).is_some(), "six: the first 3");
+        assert!(dot(cx, "row-dots-t6-3-working".into()).is_none(), "the rest not shown");
     }
 
     #[gpui::test]

@@ -379,6 +379,9 @@ impl Agent {
     }
 }
 
+/// The most dots a card shows, one per agent (David, 30 December 2026: 4 was too many).
+pub const CARD_DOTS: usize = 3;
+
 /// A task's agents, counted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TaskAgents {
@@ -400,6 +403,18 @@ impl TaskAgents {
             _ if self.needs_you + self.done > 0 => Some(Lit::Waiting),
             _ => None,
         }
+    }
+
+    /// Its card's dots when it has several agents: one each, waiting on you first, the first
+    /// `CARD_DOTS` only (the meta line keeps the count). None with one agent or none: its one dot
+    /// says it (decisions.md §7, `oyez-board`).
+    pub fn dots(&self) -> Vec<Lit> {
+        let waiting = self.needs_you + self.done;
+        if waiting + self.working < 2 {
+            return Vec::new();
+        }
+        let lit = std::iter::repeat_n(Lit::Waiting, waiting).chain(std::iter::repeat_n(Lit::Working, self.working));
+        lit.take(CARD_DOTS).collect()
     }
 
     /// What its meta line says of its agents: `thinking`, `needs you`, `done`, or for several
@@ -712,6 +727,20 @@ mod tests {
 
     fn at(seconds: u64) -> SystemTime {
         SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn a_card_s_dots_are_its_agents_waiting_on_you_first_and_3_at_most() {
+        let agents = |working, needs_you, done| TaskAgents { working, needs_you, done, ..TaskAgents::default() };
+        let (w, y) = (Lit::Working, Lit::Waiting);
+        assert_eq!(agents(0, 0, 0).dots(), [], "none: its one dot says the column");
+        assert_eq!(agents(1, 0, 0).dots(), [], "one: its one dot, as before");
+        assert_eq!(agents(0, 1, 0).dots(), []);
+        assert_eq!(agents(2, 1, 0).dots(), [y, w, w], "blue over two lime");
+        assert_eq!(agents(1, 0, 1).dots(), [y, w], "a turn over not seen waits on you too");
+        assert_eq!(agents(2, 2, 0).dots(), [y, y, w]);
+        assert_eq!(agents(5, 1, 0).dots(), [y, w, w], "six: the first 3, the one waiting on you among them");
+        assert_eq!(agents(0, 4, 0).dots(), [y, y, y]);
     }
 
     #[test]
