@@ -57,6 +57,7 @@ fn its_info_plist_is_one_macos_reads() {
     assert_eq!(read("CFBundlePackageType"), "APPL");
     assert_eq!(read("LSMinimumSystemVersion"), "10.15.7");
     assert_eq!(read("NSHighResolutionCapable"), "true");
+    assert_eq!(read("NSPhotoLibraryUsageDescription"), "A program in an oyez pane wants to read your Photos library.");
     std::fs::write(&plist, bundle::info_plist(release::IDENTIFIER, "0.1.0")).unwrap();
     assert_eq!(read("CFBundleIdentifier"), "sh.oyez.app", "the release's, for good");
 }

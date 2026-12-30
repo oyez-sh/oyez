@@ -89,7 +89,14 @@ fn make(release: bool) -> Result<PathBuf, String> {
     licences::write(&root, &licences)?;
     let bundled = out.join(format!("{}.app", bundle::NAME));
     let plist = bundle::info_plist(bundle::IDENTIFIER, env!("CARGO_PKG_VERSION"));
-    bundle::make(&bundled, &[&app, &oyez], &[&icon, &licences], &plist, bundle::Signing::AdHoc)?;
+    // A keychain `security` cannot read has no identity to sign with: ad hoc, said.
+    let found = Command::new("security").args(["find-identity", "-v", "-p", "codesigning"]).output();
+    let found = found.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
+    let identity = bundle::local_identity(&found);
+    let said = bundle::signed_for_this_mac(identity.as_ref(), |signing| {
+        bundle::make(&bundled, &[&app, &oyez], &[&icon, &licences], &plist, signing)
+    })?;
+    println!("{said}");
     Ok(bundled)
 }
 
