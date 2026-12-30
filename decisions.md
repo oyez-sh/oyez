@@ -801,5 +801,7 @@ All in this folder, as HTML, and nothing else: no image of a mockup is committed
 | `oyez-set-up-welcome` | the first task's shell: the banner, the agents to connect, the one to start and its prompt |
 | `oyez-type-and-colour` | the type and colour sheet |
 | `oyez-messages` | not a screen: every line the status bar says, drawn as it reads, with what makes it, its actions, how it goes and where its words are, and marks for the review (task `messages-review`, 30 December 2026) |
+| `oyez-trouble-card` | a draft (David, 30 December 2026): what needs you as a card at the window's bottom right, coral only in its mark, the status bar trimmed to the agents, states and notes |
+| `oyez-messages-cards` | not a screen: every line of `oyez-messages` in its place with cards: what becomes a card, and what the bar keeps, by shape |
 
 Earlier explorations, superseded by the above: `~/mockups/control-center/kanban.html` (first interactive prototype).
