@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oyez · what's new, after an update</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+body{margin:0;background:var(--ground);font-family:'JetBrains Mono',ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+a{color:var(--you);text-decoration:none}a:hover{color:var(--you-hover)}
+button{font:inherit}
+@keyframes breathe{0%,100%{opacity:.3}50%{opacity:1}}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;display:inline-block}
+.idle{box-shadow:inset 0 0 0 1px var(--idle-ring)}
+.thinking{background:var(--agent);animation:breathe 2.4s ease-in-out infinite}
+.waiting{background:var(--you)}
+.done{background:var(--quiet)}
+.tl{width:12px;height:12px;border-radius:50%;display:inline-block}.ic{all:unset;cursor:pointer;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:4px;color:var(--text-secondary)}.ic:hover{background:var(--hover);color:var(--text)}
+.ct{grid-column:2;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cm{grid-column:2;font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cm .w{color:var(--text)}
+.card{padding:12px 0;border-bottom:1px solid var(--hairline);display:grid;grid-template-columns:6px minmax(0,1fr);column-gap:10px;row-gap:4px;align-items:start;font-size:12px}
+.card>.dot{grid-column:1;margin-top:6px}
+.col{display:flex;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--hairline)}
+.col h2{margin:0;display:flex;gap:8px;font-size:12px;font-weight:400;line-height:18px;color:var(--text-secondary)}
+/* the status bar as the app draws it: 8 px by 48 px, a gap of 16, one line */
+.window{display:flex;flex-direction:column;background:var(--ground);border:1px solid var(--hairline);color:var(--text);font-size:14px;line-height:1.5}
+.bar{position:relative;display:flex;align-items:center;gap:4px 16px;padding:8px 48px;font-size:12px;line-height:18px;white-space:nowrap;box-sizing:border-box}
+.c{display:inline-flex;align-items:center;gap:8px}
+.bar>.c,.bar>.sep{flex:none}
+.sep{color:var(--quiet)}
+.fail{display:inline-flex;align-items:center;gap:8px;color:var(--failed)}
+.right{margin-left:auto;min-width:0;display:inline-flex;align-items:center;gap:16px;color:var(--text-secondary)}
+.upd{display:inline-flex;gap:8px;padding:0 4px;border-radius:4px}
+/* the banner: one link and its close, in the update notice's place */
+.new{min-width:0;display:inline-flex;align-items:center;gap:4px;color:var(--text-secondary)}
+.new .go{all:unset;cursor:pointer;min-width:0;display:inline-flex;align-items:center;gap:8px;padding:0 4px;border-radius:4px}
+.new .go:hover,.new .go.on{background:var(--hover)}
+.new .go:hover .h,.new .go.on .h{color:var(--text)}
+.new .h{min-width:24ch;overflow:hidden;text-overflow:ellipsis}
+.new .arrow{color:var(--you)}
+.new .x{all:unset;cursor:pointer;display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;border-radius:4px;color:var(--text-secondary)}
+.new .x:hover,.new .x.on{background:var(--hover);color:var(--text)}
+/* the card above it, as oyez-update-hover's */
+.mi{all:unset;cursor:pointer;display:flex;gap:12px;align-items:baseline;padding:6px 10px;border-radius:4px;font-size:14px;color:var(--text);white-space:normal}.mi:hover,.mi.on{background:var(--hover)}.mi>span:last-child{margin-left:auto;font-size:12px;color:var(--text-secondary)}
+.mi b{font-weight:400;flex:none;color:var(--text-secondary)}
+.sheet{position:absolute;right:44px;bottom:calc(100% + 4px);width:640px;box-sizing:border-box;padding:4px;background:var(--sheet);border:1px solid var(--hairline);border-radius:6px;display:flex;flex-direction:column;line-height:1.5}
+.sheet .hd{padding:6px 10px 2px;font-size:12px;color:var(--text-secondary)}
+.cap{margin:0 0 8px;color:var(--text-secondary)}
+.cap b{font-weight:var(--regular);color:var(--text)}
+.lg{border-collapse:collapse;width:100%;max-width:1240px}
+.lg td{padding:10px 24px 10px 0;border-bottom:1px solid var(--hairline);vertical-align:top}
+.lg td:first-child{color:var(--text);white-space:nowrap}
+.lg .t{color:var(--text)}
+h2.s{margin:56px 0 4px;font-size:14px;font-weight:var(--regular);color:var(--text)}
+@media (prefers-reduced-motion:reduce){.thinking{animation:none}}
+</style>
+</head>
+<body>
+<div style="min-height: 900px; box-sizing: border-box; padding: 48px; background: var(--ground); color: var(--text-secondary); font-size: 12px; line-height: 1.6">
+<p style="margin: 0 0 4px; font-size: 14px; color: var(--text)">what's new, after an update</p>
+<p style="margin: 0 0 32px; max-width: 720px">The first launch of a new version says its headline once, in the status bar, where <span style="color: var(--text)">oyez 0.4 is out · update</span> and <span style="color: var(--text)">oyez 0.4 installed · restart</span> said it was coming: <span style="color: var(--text)">new in 0.4 · its headline ↗</span>, then a close. A click opens the release's page on oyez.sh; the pointer on it shows every release since the one you had. Clicked, closed or quit, it never comes back for that version. It moves nothing, takes no key and asks nothing.</p>
+
+<p class="cap">the first launch of 0.4, at the default window (1440 by 900): the agents at the left, as always; the banner at the right, in the quiet tone, its headline cut where the bar ends</p>
+<div class="window" style="width: 1440px; height: 900px; margin-bottom: 40px">
+<header style="height: 40px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--hairline); font-size: 12px"><span aria-hidden="true" style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="width: 4px"></span><span style="display: flex; gap: 4px"><button type="button" class="ic" aria-label="Hide sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11"></path></svg></button><button type="button" class="ic" aria-label="New task"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></span><span style="display: flex; gap: 12px; margin-left: 4px"><span>native-app</span><span style="color: var(--text-secondary)">9 tasks</span></span></header>
+<div style="flex: 1; min-height: 0; display: flex">
+
+<aside style="width: 200px; flex: none; box-sizing: border-box; border-right: 1px solid var(--hairline); display: flex; flex-direction: column">
+<div style="padding: 12px 16px 0"><span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 12px; color: var(--text-secondary)">personal<svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6l5 5 5-5"></path></svg></span></div>
+<nav style="flex: 1; padding: 8px 16px 20px; display: flex; flex-direction: column">
+<a href="oyez-board.html" style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; background: var(--selected); color: var(--text)">native-app<span style="margin-left: auto; display: flex; gap: 4px"><span class="dot thinking"></span><span class="dot thinking"></span><span class="dot waiting"></span></span></a>
+<a href="#" style="padding: 6px 8px; color: var(--text-secondary)">website</a>
+<a href="#" style="padding: 6px 8px; color: var(--text-secondary)">infra</a>
+</nav>
+<div style="border-top: 1px solid var(--hairline); padding: 3px 16px; display: flex"><button type="button" class="ic" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M2 5h7M12 5h2M2 11h2M7 11h7"></path><circle cx="10.5" cy="5" r="1.5"></circle><circle cx="5.5" cy="11" r="1.5"></circle></svg></button></div>
+</aside>
+
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<main style="flex: 1; min-height: 0; box-sizing: border-box; padding: 24px 48px 48px">
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; align-items: start">
+<section>
+<div class="col"><h2>todo<span>3</span></h2></div>
+<article class="card"><span class="dot idle"></span><span class="ct">Persist pane layout per task across restarts</span><span class="cm">pane-layout · 2h ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct">Keyboard reorder of columns</span><span class="cm">column-reorder · 1d ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct">Empty state for a board with no columns</span><span class="cm">empty-columns · 2d ago</span></article>
+</section>
+<section>
+<div class="col"><h2>ongoing<span>3</span></h2></div>
+<article class="card"><span class="dot thinking"></span><span class="ct">Drag tasks between columns</span><span class="cm">drag-cards · <span class="w">editing</span> 4s</span></article>
+<article class="card"><span class="dot thinking"></span><span class="ct">Scroll a wide board sideways</span><span class="cm">wide-board · <span class="w">testing</span> 16s</span></article>
+<article class="card"><span class="dot waiting"></span><span class="ct">Write tests for DragState</span><span class="cm">drag-tests · <span style="color: var(--you)">needs permission</span></span></article>
+</section>
+<section>
+<div class="col"><h2>review<span>1</span></h2></div>
+<article class="card"><span class="dot idle"></span><span class="ct">Cut a long title before its column</span><span class="cm">title-cut · +46 −9 · 3h ago</span></article>
+</section>
+<section>
+<div class="col"><h2>done<span>2</span></h2></div>
+<article class="card" style="padding: 10px 0"><span class="dot done"></span><span class="ct" style="color: var(--text-secondary); font-weight: 400">Reorder boards in the sidebar</span></article>
+<article class="card" style="padding: 10px 0"><span class="dot done"></span><span class="ct" style="color: var(--text-secondary); font-weight: 400">Tabs in panes</span></article>
+</section>
+</div>
+</main>
+
+<footer class="bar" style="border-top: 1px solid var(--hairline); flex: none">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span class="new"><a href="#" class="go" title="oyez.sh/docs/releases/0.4.0"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+</footer>
+</div>
+
+</div>
+</div>
+
+<h2 class="s">one release since yours</h2>
+<p class="cap" style="margin-top: 16px">at rest (the bar is 1240, beside the sidebar): the headline is as long as the release made it (140 characters at most, §14), so the bar cuts it with …; <b>new in 0.4</b>, the <b>↗</b> and the close stay whole</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+</footer></div>
+
+<p class="cap">the pointer on it: the headline in the primary tone on the hover ground, and above it the card <a href="oyez-update-hover.html">oyez-update-hover</a> draws, the headline whole; a click anywhere on either opens the page in the browser, and the banner is gone</p>
+<div class="window" style="width: 1240px; margin: 104px 0 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span class="new"><a href="#" class="go on"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+<div role="dialog" aria-label="What is new" class="sheet">
+<span class="hd">new since 0.3.0</span>
+<a href="#" class="mi"><b>0.4.0</b>oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.<span>↗</span></a>
+</div>
+</footer></div>
+
+<p class="cap">the pointer on the close: only the close lights; a click and it is gone for good, the page not opened. Nothing replaces it, and the bar's right is empty again</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x on" aria-label="Close what's new">×</button></span></span>
+</footer></div>
+
+<h2 class="s">releases skipped</h2>
+<p class="cap" style="margin-top: 16px">your last launch was 0.1, so 0.2, 0.3 and 0.4 are new: the newest headline, then <b>and 2 more since 0.1</b>. The count is never cut, the headline is: the trend is the story</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span><span style="flex: none">and 2 more since 0.1</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+</footer></div>
+
+<p class="cap">the pointer on it: each release since yours, newest first, its version in grey; a row opens its own page, the banner a click opens the newest's. The card stays while the pointer goes onto it</p>
+<div class="window" style="width: 1240px; margin: 216px 0 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span class="new"><a href="#" class="go on"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span><span style="flex: none">and 2 more since 0.1</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+<div role="dialog" aria-label="What is new" class="sheet">
+<span class="hd">new since 0.1.0</span>
+<a href="#" class="mi"><b>0.4.0</b>oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.<span>↗</span></a>
+<a href="#" class="mi on"><b>0.3.0</b>Every pane has a name you can say, search finds what agents drew over, and your board's hooks run where you can watch.<span>↗</span></a>
+<a href="#" class="mi"><b>0.2.0</b>Update oyez in one click, nothing to download or drag. And ask an agent to start a task.<span>↗</span></a>
+</div>
+</footer></div>
+
+<h2 class="s">beside the rest of the bar</h2>
+<p class="cap" style="margin-top: 16px">in a space: the branch keeps its place, the banner after it, cut shorter</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span style="flex: none">task/drag-cards · 2 ahead</span><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span></span>
+</footer></div>
+
+<p class="cap">0.5 came out while 0.4 was new: the update notice comes first, it is yours to act on; the banner after it, shorter still</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span style="flex: none">task/drag-cards · 2 ahead</span><span class="new"><a href="#" class="go"><span style="flex: none">new in 0.4</span><span class="sep" aria-hidden="true">·</span><span class="h">oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><span class="arrow" aria-hidden="true">↗</span></a><button type="button" class="x" aria-label="Close what's new">×</button></span><span class="upd" style="flex: none"><span>oyez 0.5 is out</span><span class="sep" aria-hidden="true">·</span><a href="#">update</a></span></span>
+</footer></div>
+
+<p class="cap">full: a failure, the agents, the branch 9 behind main. Less than <b>new in 0.4 ·</b> and 24 characters of headline would fit, so the banner waits, whole: it comes back once there is room, and its launch does not count as seen</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="fail">This task's copy of oyez could not be made.<span class="sep" aria-hidden="true">·</span><a href="#">try again</a><span class="sep" aria-hidden="true">·</span><a href="#">copy output</a></span>
+<span class="right"><span>task/drag-cards · 9 behind main</span></span>
+</footer></div>
+
+<p class="cap">narrow (a window on half a 13-inch screen, 735: the bar is 535), on a board: the agents leave too little room, so the banner waits for a wider window or the next launch</p>
+<div class="window" style="width: 535px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+</footer></div>
+
+<div class="draft" data-draft="the other place: a line of its own above the status bar">
+<p class="cap">the other place, drawn to compare: a line of its own above the status bar, the headline whole. Not proposed: it takes 34 px from every pane while it shows, so each terminal and agent is resized when it comes and again when it goes, and the window's one line for what is off becomes two</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 48px; border-top: 1px solid var(--hairline); font-size: 12px; line-height: 18px; color: var(--text-secondary); white-space: nowrap"><span>new in 0.4</span><span class="sep" aria-hidden="true">·</span><span>oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.</span><a href="#">↗</a><span style="margin-left: auto">×</span></div>
+<footer class="bar" style="border-top: 1px solid var(--hairline)">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>1 waiting on you</a>
+</footer></div>
+</div>
+
+<h2 class="s">the order, with the banner in it</h2>
+<p style="margin: 0 0 16px; max-width: 720px"><a href="oyez-space-status.html">oyez-space-status</a>'s order, one row added: what stays longest first, the last giving way first. The banner is the one row cut before it gives way, as a link address is: its headline is long by nature, and whole under the pointer.</p>
+<table class="lg">
+<tr><td>1 to 6</td><td>a failure, the agents, what you point at, the branch's state, sync notes, the branch's name: as drawn there.</td></tr>
+<tr><td>7 · the crash report</td><td><span class="t">oyez hit a bug last time · show report · report it</span>: as drawn there.</td></tr>
+<tr><td>8 · the update notice</td><td><span class="t">oyez 0.5 is out · update</span>: it is something you can do, so it keeps its place before what is only news. Gone, it is still out tomorrow.</td></tr>
+<tr><td>9 · what's new</td><td><span class="t">new in 0.4 · its headline ↗ and 2 more since 0.1 ×</span>. The headline is cut with … first, down to 24 characters; below that the whole banner waits, and comes back once there is room.</td></tr>
+</table>
+
+<h2 class="s">settled in the drawing</h2>
+<table class="lg" style="margin-top: 16px">
+<tr><td>where</td><td>the status bar's right, where <span class="t">oyez 0.4 is out · update</span> and <span class="t">oyez 0.4 installed · restart</span> stood before the restart: the same place says the update's whole story. Never above the bar: no pane moves.</td></tr>
+<tr><td>words</td><td><span class="t">new in 0.4 · </span>the release's title, as the releases board, the site and the feed write it, then <span class="t">↗</span>; when releases were skipped, <span class="t">and 2 more since 0.1</span>, the version you last launched. The version said short, as the update notice says it.</td></tr>
+<tr><td>tone</td><td>secondary grey, the status bar's 12 px, one weight; the <span class="t">↗</span> blue, the one thing to click. Under the pointer the headline takes the primary tone on the hover ground. No dot (it is not an agent), no lime, no coral, no Archivo, no capitals but the headline's own.</td></tr>
+<tr><td>a click</td><td>on the banner or a row of its card: the release's page on <span class="t">oyez.sh/docs/releases/0.4.0</span>, in the browser; the banner is gone.</td></tr>
+<tr><td>the close</td><td><span class="t">×</span>, a cell of the bar's line height: gone, the page not opened. Gone means for that version, written to <span class="t">updates.json</span>.</td></tr>
+<tr><td>the card</td><td>always, even for one release: it is where a cut headline is read whole. As <a href="oyez-update-hover.html">oyez-update-hover</a> draws it, titled <span class="t">new since 0.3.0</span>, the version you last launched.</td></tr>
+<tr><td>how long</td><td><span class="t">the launch it first shows in</span>: oyez quit, it is gone, as if closed. A launch it only waited in (the bar full the whole time) does not count, so it shows at the next. Not a timer: a timer would make it vanish while you read the bar.</td></tr>
+<tr><td>keys</td><td>none: it never takes the keyboard. Escape stays the pane's and the sheet's.</td></tr>
+<tr><td>never</td><td>on the very first launch (the welcome's), after a downgrade, or for a build without a headline.</td></tr>
+<tr><td>the page</td><td>each release already has one (<a href="https://oyez.sh/docs/releases/0.3.0">oyez.sh/docs/releases/0.3.0</a>): the headline, then what changed. Nothing for the site to add before this ships.</td></tr>
+</table>
+</div>
+</body>
+</html>
