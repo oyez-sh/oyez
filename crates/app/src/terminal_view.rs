@@ -2739,6 +2739,32 @@ mod tests {
         assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("see /tmp/b.txt")), "{}", screen(&view, cx));
     }
 
+    /// A pane under a layer that takes the pointer, as a sheet's backdrop does.
+    struct Covered(Entity<TerminalView>);
+
+    impl Render for Covered {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let cover = div().absolute().top_0().left_0().size_full().occlude();
+            div().relative().size_full().child(self.0.clone()).child(cover)
+        }
+    }
+
+    #[gpui::test]
+    fn files_dropped_on_what_covers_a_pane_never_reach_it(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let program = Some(("/bin/sh".to_string(), vec!["-c".to_string(), "printf 'ready'; exec cat".to_string()]));
+        let (covered, cx) = cx.add_window_view(|window, cx| {
+            Covered(cx.new(|cx| TerminalView::new(program, None, HashMap::new(), window, cx)))
+        });
+        let view = covered.read_with(cx, |covered, _| covered.0.clone());
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("ready")), "{}", screen(&view, cx));
+        crate::test_support::drop_files(&["/tmp/dropped.txt"], point(px(60.), px(80.)), cx);
+        // Typed after anything the drop typed: once it shows, the drop's would have.
+        view.update(cx, |view, _| view.paste_text("after"));
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("after")), "{}", screen(&view, cx));
+        assert!(!screen(&view, cx).contains("dropped"), "{}", screen(&view, cx));
+    }
+
     #[gpui::test]
     fn the_pane_files_are_dropped_on_takes_the_keyboard(cx: &mut TestAppContext) {
         let (view, cx) = pane("printf 'ready'; exec cat", "ready", cx);
