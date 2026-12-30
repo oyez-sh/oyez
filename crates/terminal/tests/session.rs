@@ -9,6 +9,11 @@ use oyez_terminal::screen::{CellPoint, Palette, Run, SelectionKind};
 use oyez_terminal::session::{Options, Session, hang_up_sessions, working_directory};
 use oyez_terminal::size::GridSize;
 
+/// How long a test waits for what a real process does before it fails: real time, as the app's
+/// tests (`test_support::HANG`). On a loaded Mac a process is only slower: 5 s failed checks run
+/// three at once (`lighter-checks`).
+const HANG: Duration = Duration::from_secs(30);
+
 const PALETTE: Palette = Palette {
     ansi: [
         0x000000, 0xaa0000, 0x00aa00, 0xaaaa00, 0x0000aa, 0xaa00aa, 0x00aaaa, 0xaaaaaa, 0x555555, 0xff5555, 0x55ff55,
@@ -51,7 +56,7 @@ impl Screen {
 
 /// Takes frames until `done` holds for the screen, for up to five seconds.
 fn wait_for(session: &Session, screen: &mut Screen, done: impl Fn(&Screen) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while Instant::now() < deadline {
         let frame = session.frame();
         if frame.full {
@@ -75,7 +80,7 @@ fn a_shell_s_folder_follows_its_cd() {
     let pid = session.pid().expect("a running shell has a process");
     assert_eq!(working_directory(pid), Some(start));
     assert!(session.write(b"cd /usr\r".as_slice()));
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while working_directory(pid) != Some(PathBuf::from("/usr")) && Instant::now() < deadline {
         sleep(Duration::from_millis(10));
     }
@@ -94,7 +99,7 @@ fn a_pane_s_folder_is_its_foreground_program_s() {
     assert_eq!(session.folder(), Some(shell_folder.clone()), "at the prompt, the shell's");
     // A foreground job elsewhere: what it prints is relative to its folder, not the shell's.
     assert!(session.write(b"(cd /usr && exec sleep 10)\r".as_slice()));
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while session.folder() != Some(PathBuf::from("/usr")) && Instant::now() < deadline {
         sleep(Duration::from_millis(10));
     }
@@ -106,7 +111,7 @@ fn shell_integration_marks_become_commands() {
     let script = "printf '\\033]7;file://mac/tmp/my%%20dir\\007\\033]133;C;cmdline_url=make%%20it\\007'; \
                   sleep 0.2; printf 'built\\033]133;D;3\\033\\\\'; sleep 5";
     let session = Session::spawn(options("/bin/sh", &["-c", script])).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     let mut commands = Vec::new();
     while commands.is_empty() && Instant::now() < deadline {
         commands = session.take_commands();
@@ -131,7 +136,7 @@ fn shell_integration_marks_become_commands() {
 fn a_running_command_and_its_last_output_are_known() {
     let script = "printf '\\033]133;C;cmdline_url=cargo%%20test\\007first'; sleep 0.3; printf 'second'; sleep 5";
     let session = Session::spawn(options("/bin/sh", &["-c", script])).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     let mut running = None;
     while running.is_none() && Instant::now() < deadline {
         running = session.running();
@@ -345,7 +350,7 @@ fn pi_is_told_a_pane_draws_kitty_images_and_opens_hyperlinks() {
 #[test]
 fn the_exit_code_is_reported() {
     let session = Session::spawn(options("/bin/sh", &["-c", "exit 3"])).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while session.exit_code().is_none() && Instant::now() < deadline {
         sleep(Duration::from_millis(10));
     }
@@ -379,7 +384,7 @@ fn nothing_a_program_prints_comes_back_as_typing() {
 #[test]
 fn the_title_a_program_sets_is_kept() {
     let session = Session::spawn(options("/bin/sh", &["-c", "printf '\\033]0;building\\007'; sleep 5"])).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while session.title().is_none() && Instant::now() < deadline {
         let _ = session.frame();
         sleep(Duration::from_millis(10));
@@ -390,7 +395,7 @@ fn the_title_a_program_sets_is_kept() {
 #[test]
 fn the_bell_is_reported_once() {
     let session = Session::spawn(options("/bin/sh", &["-c", "printf '\\a'; sleep 5"])).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while !session.take_bell() {
         assert!(Instant::now() < deadline, "the bell never rang");
         sleep(Duration::from_millis(10));
@@ -448,7 +453,7 @@ fn stopping_the_foreground_job_ends_it_and_never_the_shell() {
     assert!(!session.stop_foreground(), "at its prompt the shell is the job: never stopped");
     // A job that ignores Ctrl-C: insisting stops it anyway.
     assert!(session.write(b"sh -c \"trap '' INT; sleep 30; echo slept\"\r".as_slice()));
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while !session.stop_foreground() && Instant::now() < deadline {
         sleep(Duration::from_millis(10));
     }
@@ -483,7 +488,7 @@ fn a_session_let_go_ends_login_its_shell_and_what_runs_in_it() {
     let session = Session::spawn(options("/usr/bin/login", &args)).unwrap();
     let login = session.pid().unwrap();
     let mut screen = Screen::default();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while children(login).is_empty() && Instant::now() < deadline {
         sleep(Duration::from_millis(20));
     }
@@ -498,7 +503,7 @@ fn a_session_let_go_ends_login_its_shell_and_what_runs_in_it() {
         sleep(Duration::from_millis(20));
     };
     drop(session);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while [login, shell, job].iter().any(|pid| alive(*pid)) && Instant::now() < deadline {
         sleep(Duration::from_millis(20));
     }
@@ -527,7 +532,7 @@ fn a_session_let_go_hangs_up_all_that_runs_on_its_terminal_as_a_closed_window_do
     };
     let (left, kept) = (pid("left "), pid("kept "));
     drop(session);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while alive(left) && Instant::now() < deadline {
         sleep(Duration::from_millis(20));
     }
@@ -546,7 +551,7 @@ fn quitting_hangs_up_what_a_pane_left_in_the_background() {
     let script = "(set -m; sleep 600 & echo \"left $!\"); exec sleep 600";
     let session = Session::spawn(options("/bin/sh", &["-c", script])).unwrap();
     let program = session.pid().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     let left = loop {
         let text = session.tail_text(5);
         if let Some(pid) = text.lines().find_map(|line| line.trim().strip_prefix("left ")) {
@@ -576,7 +581,7 @@ fn a_session_let_go_as_soon_as_it_starts_ends_login() {
     let login = session.pid().unwrap();
     sleep(Duration::from_millis(30));
     drop(session);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while alive(login) && Instant::now() < deadline {
         sleep(Duration::from_millis(20));
     }
@@ -598,7 +603,7 @@ fn a_program_that_ends_lets_go_of_its_terminal_while_its_pane_stays() {
     let tty = screen.text().lines().find(|line| line.starts_with("/dev/ttys")).unwrap().trim().to_string();
     assert!(std::path::Path::new(&tty).exists());
     session.write(b"\n".to_vec());
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while std::path::Path::new(&tty).exists() && Instant::now() < deadline {
         sleep(Duration::from_millis(10));
     }
@@ -624,7 +629,7 @@ fn a_session_with_no_program_shows_what_it_is_fed_from_any_thread_and_takes_no_i
 
 /// Waits for the program to end, for up to five seconds.
 fn ended(session: &Session) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while session.exit_code().is_none() && Instant::now() < deadline {
         sleep(Duration::from_millis(10));
     }
@@ -668,7 +673,7 @@ fn clearing_a_pane_forgets_what_it_drew_over_and_keeps_none_of_what_it_clears() 
     let script = r"echo out 1; echo out 2; printf 'secret answer'; sleep 0.7; printf '\r\033[Kworking'; sleep 0.2; printf .; sleep 1.5; printf '!'; sleep 5";
     let session = Session::spawn(options("/bin/sh", &["-c", script])).unwrap();
     let kept = |session: &Session| session.reader().earlier().into_iter().map(|line| line.text).collect::<Vec<_>>();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     while !kept(&session).contains(&"secret answer".to_string()) && Instant::now() < deadline {
         sleep(Duration::from_millis(10));
     }
