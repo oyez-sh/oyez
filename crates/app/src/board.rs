@@ -1475,8 +1475,7 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
     // (`meta_line::fit`); the GPUI cut, only past what the face's advance says fits.
     let meta = (!face.quiet).then(|| {
         let last_width = row.last.as_ref().map_or(0, |last| last.text().chars().count());
-        let parts: Vec<&str> = row.parts.iter().map(String::as_str).collect();
-        let quiet = meta_line::fit(&parts, last_width, meta_chars(face.width));
+        let quiet = meta_line::fit(&row.parts, last_width, meta_chars(face.width));
         div()
             .debug_selector(move || meta_selector)
             .pl(px(layout::DOT + layout::ROW_COLUMN_GAP))

@@ -120,8 +120,9 @@ pub fn columns(
         let working = agents.of_task(&task.id);
 
         // What is doing in it, most yours first: an agent waiting on you or a turn over not seen,
-        // or several agents, say themselves; else a command running (`testing` for a test run);
-        // else an agent at work thinks. Nothing doing: when it last changed.
+        // or several agents, say themselves (one, only for how long: its dot says it); else a
+        // command running (`testing` for a test run); else an agent at work, for how long.
+        // Nothing doing: when it last changed.
         let for_how_long = |since: SystemTime| date::short(now.duration_since(since).unwrap_or_default());
         let agents_say = |since: Option<SystemTime>| {
             let (word, time) = (working.words(), since.map(for_how_long).unwrap_or_default());
@@ -153,6 +154,7 @@ pub fn columns(
                     Some(repo) => say!("in {repo} \u{b7} {ago}"),
                     None => ago,
                 };
+                // As the status bar says it: one message, `{title} failed` (`docs/messages.md`).
                 let title = hook;
                 (None, Some(Last::Failed { what: say!("{title} failed"), context }))
             }

@@ -144,7 +144,7 @@ impl Checks {
         Some((running.title.as_str(), self.since.unwrap_or(self.at)))
     }
 
-    /// What a card in `column` says of them: `✓ 2 checks`, `× cargo test failed`, the hook
+    /// What a card in `column` says of them: `✓ 2 checks`, the hook that failed, the hook
     /// running; nothing for a run of another column (but the one a failure took the task back
     /// to), or of none, or while none runs yet (one waiting on its confirmation).
     pub fn card(&self, column: &str) -> Option<Card> {

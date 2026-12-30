@@ -12,8 +12,8 @@ const ID_LEAST: usize = 3;
 /// Its quiet parts as they fit in `chars` before a last part `last` characters wide (0: none),
 /// with the separator before it: the id cut with `…` first, then the parts after it gone from
 /// the left, then the id. A part gone takes its separator with it.
-pub fn fit(parts: &[&str], last: usize, chars: usize) -> String {
-    let mut parts: Vec<String> = parts.iter().map(|part| part.to_string()).collect();
+pub fn fit(parts: &[impl AsRef<str>], last: usize, chars: usize) -> String {
+    let mut parts: Vec<String> = parts.iter().map(|part| part.as_ref().to_string()).collect();
     let mut id = !parts.is_empty();
     let before_last = |parts: &[String]| match (parts.is_empty(), last) {
         (true, _) => String::new(),
@@ -96,6 +96,6 @@ mod tests {
     #[test]
     fn a_last_part_wider_than_the_line_leaves_nothing_before_it() {
         assert_eq!(fit(&["app-follows-repo"], 30, 28), "");
-        assert_eq!(fit(&[], 6, 28), "");
+        assert_eq!(fit(&[] as &[&str], 6, 28), "");
     }
 }
