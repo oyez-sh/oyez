@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oyez · a space says its task's column</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+body{margin:0;background:var(--ground);font-family:'JetBrains Mono',ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+a{color:var(--you);text-decoration:none}a:hover{color:var(--you-hover)}
+@keyframes breathe{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes blink{50%{opacity:0}}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;display:inline-block}
+.thinking{background:var(--agent);animation:breathe 2.4s ease-in-out infinite}
+.waiting{background:var(--you)}
+.failed{background:var(--failed)}
+.caret{display:inline-block;width:7px;height:14px;vertical-align:-2px;animation:blink 1.1s steps(1) infinite}
+.term{margin:0;padding:16px;font:inherit;font-size:12px;line-height:1.7;color:var(--text);white-space:pre-wrap;overflow:hidden}
+.m{color:var(--text-secondary)}
+.tl{width:12px;height:12px;border-radius:50%;display:inline-block}.ic{all:unset;cursor:pointer;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:4px;color:var(--text-secondary)}.ic:hover{background:var(--hover);color:var(--text)}
+.tabs{display:flex;align-items:stretch;height:34px;flex:none;background:var(--strip);border-bottom:1px solid var(--hairline);font-size:12px;color:var(--text-secondary)}
+.tab{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;padding:0 14px;border-right:1px solid var(--hairline);position:relative;white-space:nowrap}
+.tab[aria-selected=true]{color:var(--text);background:var(--ground)}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--ground)}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:12px;height:18px;padding:0 5px;border:1px solid var(--border);border-radius:4px;font-size:11px;color:var(--text)}
+.hold{text-decoration:underline 1px var(--you);text-underline-offset:4px;cursor:pointer}
+/* the status bar as the app draws it: 8 px by 48 px, a gap of 16, one line */
+.window{display:flex;flex-direction:column;background:var(--ground);border:1px solid var(--hairline);color:var(--text);font-size:14px;line-height:1.5}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;padding:8px 48px;font-size:12px;line-height:18px;white-space:nowrap;box-sizing:border-box}
+.c{display:inline-flex;align-items:center;gap:8px}
+.sep{color:var(--quiet)}
+.fail{display:inline-flex;align-items:center;gap:8px;color:var(--failed)}
+.right{margin-left:auto;min-width:0;display:inline-flex;align-items:center;gap:16px;color:var(--text-secondary)}
+.upd{display:inline-flex;gap:8px;padding:0 4px;border-radius:4px}
+.goes{margin-left:auto;min-width:0;display:inline-flex;align-items:center;gap:8px;color:var(--text-secondary)}.goes b{font-weight:var(--regular);color:var(--text)}
+.cap{margin:0 0 8px;color:var(--text-secondary)}
+.cap b{font-weight:var(--regular);color:var(--text)}
+.lg{border-collapse:collapse;width:100%;max-width:1240px}
+.lg td{padding:10px 24px 10px 0;border-bottom:1px solid var(--hairline);vertical-align:top}
+.lg td:first-child{color:var(--text);white-space:nowrap}
+.lg .t{color:var(--text)}
+h2{margin:56px 0 4px;font-size:14px;font-weight:var(--regular);color:var(--text)}
+@media (prefers-reduced-motion:reduce){.thinking,.caret{animation:none}}
+</style>
+</head>
+<body>
+<div style="min-height: 900px; box-sizing: border-box; padding: 48px; background: var(--ground); color: var(--text-secondary); font-size: 12px; line-height: 1.6">
+<p style="margin: 0 0 4px; font-size: 14px; color: var(--text)">a space says its task's column</p>
+<p style="margin: 0 0 32px; max-width: 720px">In a space, the title bar says the task's column beside its title, as the board's breadcrumb says <span style="color: var(--text)">· 9 tasks</span> beside its view: <span style="color: var(--text)">native-app / Drag tasks between columns · ongoing</span>, the column in grey, a fact. The status bar keeps to agents and what is off, and stays one line: when it is full, what matters least gives way first, whole. The agents line never goes, and a failure is never cut: when it does not fit beside the agents, it takes the lines it needs, above them.</p>
+
+<p class="cap">calm, at the default window (1440 by 900): the column in the title bar; the agents and the branch in the status bar</p>
+<div class="window" style="width: 1440px; height: 900px; margin-bottom: 40px">
+<header style="height: 40px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--hairline); font-size: 12px"><span aria-hidden="true" style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="width: 4px"></span><span style="display: flex; gap: 4px"><button type="button" class="ic" aria-label="Hide sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11"></path></svg></button><button type="button" class="ic" aria-label="New task"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></span><span style="display: flex; gap: 12px; margin-left: 4px"><a href="oyez-board.html" style="color: var(--text-secondary)">native-app</a><span aria-hidden="true" style="color: var(--quiet)">/</span><span>Drag tasks between columns</span><span aria-hidden="true" style="color: var(--quiet)">·</span><span style="color: var(--text-secondary)">ongoing</span></span></header>
+<div style="flex: 1; min-height: 0; display: flex">
+
+<aside style="width: 200px; flex: none; box-sizing: border-box; border-right: 1px solid var(--hairline); display: flex; flex-direction: column">
+<div style="padding: 12px 16px 0"><span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 12px; color: var(--text-secondary)">personal<svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6l5 5 5-5"></path></svg></span></div>
+<nav style="flex: 1; padding: 8px 16px 20px; display: flex; flex-direction: column">
+<a href="oyez-board.html" style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; background: var(--selected); color: var(--text)">native-app<span style="margin-left: auto; display: flex; gap: 4px"><span class="dot thinking"></span><span class="dot thinking"></span><span class="dot waiting"></span><span class="dot waiting"></span></span></a>
+<a href="#" style="padding: 6px 8px; color: var(--text-secondary)">website</a>
+<a href="#" style="padding: 6px 8px; color: var(--text-secondary)">infra</a>
+</nav>
+<div style="border-top: 1px solid var(--hairline); padding: 3px 16px; display: flex"><button type="button" class="ic" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M2 5h7M12 5h2M2 11h2M7 11h7"></path><circle cx="10.5" cy="5" r="1.5"></circle><circle cx="5.5" cy="11" r="1.5"></circle></svg></button></div>
+</aside>
+
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--hairline)">
+<div style="display: grid; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); gap: 1px; min-height: 0">
+<section style="display: flex; flex-direction: column; background: var(--ground); min-height: 0">
+<div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true"><span class="dot thinking"></span>Claude Opus 5.5 high</button><button type="button" role="tab" class="tab" aria-selected="false">zsh</button><span style="margin-left: auto; padding: 0 16px; display: flex; align-items: center">thinking</span></div>
+<pre class="term" style="flex: 1; min-height: 0"><span class="m">$</span> claude "Drag tasks between columns"
+
+<span class="m">read</span>   src/board/mod.rs
+<span class="m">read</span>   src/board/column.rs
+
+<span class="m">edit</span>   src/board/drag.rs  <span class="m">+38 −2</span>
+       pub struct DragState {
+           task: TaskId,
+           origin: ColumnId,
+           hover: Option&lt;ColumnId&gt;,
+       }
+
+<span class="m">run</span>    cargo check  <span class="m">ok · 3.4s</span>
+
+<span style="color: var(--agent)">thinking</span> <span class="m">· drop-target highlight</span> <span class="caret" style="background: var(--agent)"></span></pre>
+</section>
+<section style="display: flex; flex-direction: column; background: var(--ground); min-height: 0">
+<div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true"><span class="dot waiting"></span>Claude Haiku 5.5</button><span style="margin-left: auto; padding: 0 16px; display: flex; align-items: center">needs permission</span></div>
+<pre class="term" style="flex: 1; min-height: 0"><span class="m">$</span> claude --model haiku "Write tests for DragState"
+
+<span class="m">write</span>  tests/board/drag_test.rs  <span class="m">+64</span>
+
+Allow Bash: cargo test board::drag ?
+<span style="color: var(--you)">›</span> 1. Yes
+  2. Yes, and don't ask again for cargo test
+  3. No, tell Claude what to do differently</pre>
+</section>
+</div>
+<section style="display: flex; flex-direction: column; background: var(--ground); min-height: 0">
+<div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true">drag-cards.md</button><button type="button" role="tab" class="tab" aria-selected="false">zsh</button></div>
+<pre class="term"><span class="m">---
+id: drag-cards
+status: ongoing
+branch: task/drag-cards
+---</span>
+
+## Spec
+Drag a task to another column to change its
+status. Escape cancels. Order within a column
+is kept.
+
+## Implementation
+
+## Open questions
+</pre>
+</section>
+</div>
+
+<footer class="bar" style="border-top: 1px solid var(--hairline); flex: none">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>2 waiting on you</a>
+<span class="right"><span>task/drag-cards · 2 ahead</span></span>
+</footer>
+</div>
+
+</div>
+</div>
+
+<p class="cap">calm, with a release out: everything fits</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>2 waiting on you</a>
+<span class="right"><span>task/drag-cards · 2 ahead</span><span class="upd"><span>oyez 0.4 is out</span><span class="sep" aria-hidden="true">·</span><a href="#">update</a></span></span>
+</footer></div>
+
+<p class="cap">full, at the default width (the bar is 1240, beside the sidebar): a failure, the agents, the branch 9 behind main. <b>oyez 0.4 is out</b> waits: it comes back once there is room</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>2 waiting on you</a>
+<span class="fail">This task's copy of oyez could not be made.<span class="sep" aria-hidden="true">·</span><a href="#">try again</a><span class="sep" aria-hidden="true">·</span><a href="#">copy output</a></span>
+<span class="right"><span>task/drag-cards · 9 behind main</span></span>
+</footer></div>
+
+<p class="cap">calm, narrow (a window on half a 13-inch screen, 735: the bar is 535): the branch's name gave way, its state stays</p>
+<div class="window" style="width: 535px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>2 waiting on you</a>
+<span class="right"><span>9 behind main</span></span>
+</footer></div>
+
+<p class="cap">full, narrow: the failure does not fit beside the agents, so it takes the lines it needs above them, whole, its actions after its words; the branch and the update notice gave way</p>
+<div class="window" style="width: 535px; margin-bottom: 40px"><footer class="bar" style="flex-direction: column; align-items: flex-start">
+<span class="fail" style="flex-direction: column; align-items: flex-start; gap: 4px">This task's copy of oyez could not be made.<span style="display: inline-flex; gap: 8px"><a href="#">try again</a><span class="sep" aria-hidden="true">·</span><a href="#">copy output</a></span></span>
+<span style="display: flex; align-items: center; gap: 16px; align-self: stretch"><span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>2 waiting on you</a></span>
+</footer></div>
+
+<p class="cap">⌘ held over a link: where it goes takes the bar's right, the branch with it; it comes back when ⌘ is let go. Narrower, it is cut in the middle as <a href="oyez-link-address.html">oyez-link-address</a> draws</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>2 waiting on you</a>
+<span class="goes">open <span><b>github.com</b>/alacritty/alacritty/releases/tag/v0.15.0</span></span>
+</footer></div>
+
+<div class="draft" data-draft="a stopped move keeps the agents beside it (today it takes their place, oyez-check-failed)">
+<p class="cap">a move a hook stopped: today it takes the agents' place; under this order the agents stay beside it</p>
+<div class="window" style="width: 1240px; margin-bottom: 40px"><footer class="bar">
+<span class="c"><span class="dot thinking"></span>2 agents working</span><span class="sep" aria-hidden="true">·</span><a href="#" class="c"><span class="dot waiting"></span>2 waiting on you</a>
+<span class="c"><span class="dot failed"></span>Not moved to done: <span style="color: var(--failed)">cargo test failed</span></span><span style="color: var(--text-secondary)">back in review · nothing else ran</span>
+<span class="right"><a href="#" class="c">retry <span class="k" style="color: var(--you)">⌘↵</span></a><a href="#" style="color: var(--text-secondary)">move anyway</a></span>
+</footer></div>
+</div>
+
+<h2>the order</h2>
+<p style="margin: 0 0 16px; max-width: 720px">What stays longest first. When the line is full, the last gives way first, whole, never cut in half: it waits, and comes back once there is room (a note's few seconds do not run while it waits).</p>
+<table class="lg">
+<tr><td>1 · a failure</td><td>coral, at the left: a move, a write, a copy or folder not made, a hook stopped, a vault file not read, a vault not shown whose move stopped. <span class="t">Never cut, never hidden</span>: beside the agents when it fits, else on the lines it needs above them. Its actions (<span class="t">try again</span>, <span class="t">copy output</span>, <span class="t">retry</span>) stay with it.</td></tr>
+<tr><td>2 · the agents</td><td><span class="t"><span class="dot thinking" style="vertical-align: 1px"></span> 2 agents working · <span class="dot waiting" style="vertical-align: 1px"></span> 2 waiting on you</span>, or <span class="t">no agents connected · connect</span>. <span class="t">Never hidden</span>, never shortened: the loop's line.</td></tr>
+<tr><td>3 · what you point at</td><td>⌘ held over a link: <span class="t">open github.com/…</span> takes the whole right while it is held; cut in the middle, its host and its end kept. What ⌘L copied, the same, for its seconds.</td></tr>
+<tr><td>4 · the branch's state</td><td><span class="t">9 behind main</span>, <span class="t">2 ahead</span>; per repo when there are several (<span class="t">api: 2 ahead</span>).</td></tr>
+<tr><td>5 · sync notes</td><td>grey: <span class="t">3 changes not pushed · offline</span>, <span class="t">pulled 2 changes</span>, a clash kept yours.</td></tr>
+<tr><td>6 · the branch's name</td><td><span class="t">task/drag-cards</span>: the task's id, which the title bar already names, so it goes before its state.</td></tr>
+<tr><td>7 · the crash report</td><td><span class="t">oyez hit a bug last time · show report · report it</span>: it keeps until you answer it, so waiting loses nothing.</td></tr>
+<tr><td>8 · the update notice</td><td><span class="t">oyez 0.4 is out · update</span>: the first to go; it is still out tomorrow.</td></tr>
+</table>
+
+<h2>settled in the drawing</h2>
+<table class="lg" style="margin-top: 16px">
+<tr><td>where</td><td>the title bar, after the task's title and a quiet <span class="t">·</span>; in a space only.</td></tr>
+<tr><td>tone</td><td>secondary grey, as the board's name before it: a fact, not a control.</td></tr>
+<tr><td>a click</td><td>does nothing: it is a reminder. Moving stays ⌥← ⌥→, the agent, or the board.</td></tr>
+<tr><td>on the board</td><td>not said: the board shows its columns already.</td></tr>
+<tr><td>words</td><td>the column's name as the board writes it in its header (<span class="t">ongoing</span>, <span class="t">review</span>, or a board's own <span class="t">doing</span>), no <span class="t">in</span> before it, which reads badly before <span class="t">todo</span> and <span class="t">done</span>.</td></tr>
+<tr><td>narrow</td><td>the title is cut with … before the column, which stays whole.</td></tr>
+<tr><td>moved</td><td>the agent, a drag or the file moves the task: the title bar says its new column at once.</td></tr>
+</table>
+
+<h2>the title bar, narrow</h2>
+<p class="cap" style="margin-top: 16px">a long title in a 735 window: the title is cut with …, the column stays whole</p>
+<div class="window" style="width: 735px; margin-bottom: 40px">
+<header style="height: 40px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 20px; font-size: 12px; white-space: nowrap"><span aria-hidden="true" style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="width: 4px"></span><span style="display: flex; gap: 4px"><button type="button" class="ic" aria-label="Hide sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11"></path></svg></button><button type="button" class="ic" aria-label="New task"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></span><span style="display: flex; gap: 12px; margin-left: 4px; min-width: 0"><a href="oyez-board.html" style="color: var(--text-secondary)">native-app</a><span aria-hidden="true" style="color: var(--quiet)">/</span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">Persist pane layout per task across restarts and vault switches</span><span aria-hidden="true" style="color: var(--quiet)">·</span><span style="color: var(--text-secondary)">review</span></span></header>
+</div>
+</div>
+</body>
+</html>
