@@ -25,3 +25,5 @@ The app icon's flag, waving: `OYEZ.` on a flag on its pole, for the website (Dav
   `prefers-reduced-motion: reduce`, as `embed.html` does.
 - The videos and GIFs are for where an SVG cannot go. Never scale a GIF up.
 - Copy the files; never redraw or retime the flag.
+- The repo's own `README.md` shows the SVGs from here, as `embed.html` does, bone or night with
+  GitHub's theme: moving or renaming them breaks it.
