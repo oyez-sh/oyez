@@ -533,7 +533,8 @@ pub fn row_parts<L: EventListener>(term: &Term<L>, line: usize, palette: &Palett
     parts(term, line, palette, &[])
 }
 
-/// As `row_parts`, the `lit` columns in the palette's link colour.
+/// As `row_parts`, the `lit` columns in the palette's link colour where they are on the ground
+/// (`on_ground`).
 fn parts<L: EventListener>(
     term: &Term<L>,
     line: usize,
@@ -1490,6 +1491,12 @@ pub(crate) mod tests {
         assert_eq!(rows[0].1, [(0, "task/fix-auth".into(), PALETTE.foreground, false)]);
     }
 
+    /// ANSI black and green as `term` draws them: a powerlevel10k segment's colours.
+    fn black_and_green(term: &Term<VoidListener>) -> (u32, u32) {
+        let colour = |named| resolve(Color::Named(named), term.colors(), &PALETTE);
+        (colour(NamedColor::Black), colour(NamedColor::Green))
+    }
+
     /// Each run of a row as (column, text, foreground, background).
     fn coloured(frame: &Frame, line: usize) -> Vec<(usize, String, u32, Option<u32>)> {
         let (_, runs) = frame.rows.iter().find(|(on, _)| *on == line).expect("drawn");
@@ -1501,10 +1508,7 @@ pub(crate) mod tests {
         // A prompt's segment: black on green, as powerlevel10k draws a branch.
         let mut term = term("\x1b[30;42m task/fix-auth \x1b[0m");
         let frame = frame_naming(&mut term, &PALETTE, true, fix_auth);
-        let (black, green) = (
-            resolve(Color::Named(NamedColor::Black), term.colors(), &PALETTE),
-            resolve(Color::Named(NamedColor::Green), term.colors(), &PALETTE),
-        );
+        let (black, green) = black_and_green(&term);
         assert_eq!(coloured(&frame, 0), [(0, " task/fix-auth ".into(), black, Some(green))]);
     }
 
@@ -1520,10 +1524,7 @@ pub(crate) mod tests {
     fn a_link_half_on_a_segment_is_blue_only_on_the_ground() {
         let mut term = term("task/\x1b[30;42mfix-auth\x1b[0m");
         let frame = frame_naming(&mut term, &PALETTE, true, fix_auth);
-        let (black, green) = (
-            resolve(Color::Named(NamedColor::Black), term.colors(), &PALETTE),
-            resolve(Color::Named(NamedColor::Green), term.colors(), &PALETTE),
-        );
+        let (black, green) = black_and_green(&term);
         assert_eq!(
             coloured(&frame, 0),
             [(0, "task/".into(), PALETTE.link, None), (5, "fix-auth".into(), black, Some(green))],
