@@ -752,11 +752,13 @@ impl SpaceView {
 
     /// A note (from the diff, a hook's output, `oyez send`) typed into the agent's pane and sent, as
     /// you would type it: the name of the agent's tab and its pane, or `None` with no agent in the
-    /// space.
+    /// space, or none whose terminal took it.
     fn send_to_agent(&mut self, note: &str, cx: &mut Context<Self>) -> Option<(SharedString, PaneId)> {
         let pane = self.agent_pane(cx)?;
         let terminal = self.panes.get(&pane)?;
-        terminal.update(cx, |terminal, _| terminal.send_message(note));
+        if !terminal.read(cx).send_message(note) {
+            return None;
+        }
         Some((self.face(pane, cx).map_or_else(|| format!("pane {}", pane.0).into(), |face| face.said()), pane))
     }
 

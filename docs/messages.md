@@ -258,6 +258,10 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
   as above.
 - `nothing after it ran`
   as above, hooks before it having passed.
+- `{agent}'s pane is gone`
+  pane, the failure's foot, coral, before `send to {agent} ⌘L`: ⌘L found no agent's terminal to
+  take its output (its pane closed, its program ended). Sent again once an agent is there.
+  > Claude Code's pane is gone
 - `the {} folder it runs in is not there`
   after `could not start:`.
   > the api folder it runs in is not there

@@ -5677,10 +5677,20 @@ mod tests {
         assert_eq!(space.read_with(cx, |space, cx| space.hooks_output(cx)), None, "nothing left to retry");
     }
 
-    #[gpui::test]
-    fn a_hook_s_output_goes_to_the_agent_with_what_failed(cx: &mut TestAppContext) {
+    /// `failing_move`, with Claude Code working in its first pane, moved and failed: its space,
+    /// that pane's terminal, and the agent as the failure's foot names it.
+    fn failed_beside_an_agent(
+        cx: &mut TestAppContext,
+    ) -> (
+        TempDir,
+        Entity<Workspace>,
+        Entity<SpaceView>,
+        Entity<crate::terminal_view::TerminalView>,
+        gpui::SharedString,
+        &mut VisualTestContext,
+    ) {
         use oyez_core::agents::{Detail, Report};
-        let (_vault, workspace, cx) = failing_move(cx);
+        let (vault, workspace, cx) = failing_move(cx);
         let space = workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).cloned().unwrap());
         let terminal = space.read_with(cx, |space, _| space.terminal(PaneId(0)).cloned().unwrap());
         assert!(until(cx, &|cx| !terminal.read_with(cx, |t, _| t.screen_text()).trim().is_empty()), "its shell up");
@@ -5692,6 +5702,45 @@ mod tests {
         });
         you_move(&workspace, cx, "done");
         assert!(until(cx, &|cx| cx.debug_bounds("hooks-send").is_some()), "send to the agent, at its foot");
+        let agent = match send_words(&space, cx) {
+            Some(crate::hooks_pane::SendFoot::Link { agent, missed: None }) => agent,
+            other => panic!("{other:?}"),
+        };
+        (vault, workspace, space, terminal, agent, cx)
+    }
+
+    /// What the failure's foot says of sending its output.
+    fn send_words(space: &Entity<SpaceView>, cx: &mut VisualTestContext) -> Option<crate::hooks_pane::SendFoot> {
+        space.read_with(cx, |space, cx| space.hooks().and_then(|(_, view)| view.read(cx).send_words()))
+    }
+
+    /// ⌘L in the failure's pane.
+    fn command_l_in_the_hooks(space: &Entity<SpaceView>, cx: &mut VisualTestContext) {
+        let tab = space.read_with(cx, |space, _| space.hooks().map(|(tab, _)| tab).unwrap());
+        space.update_in(cx, |space, window, cx| space.focus_pane_at(tab, window, cx));
+        settle(cx);
+        cx.simulate_keystrokes("cmd-l");
+        settle(cx);
+    }
+
+    /// How many times the failure's output was typed into `terminal`, once all typed before now
+    /// has run: `mark` is echoed after it.
+    fn typed_outputs(
+        terminal: &Entity<crate::terminal_view::TerminalView>,
+        mark: u32,
+        cx: &mut VisualTestContext,
+    ) -> usize {
+        terminal.update(cx, |t, _| t.send_message(&format!("echo mark-$(({mark}+1))")));
+        let shown = format!("mark-{}", mark + 1);
+        let all = |cx: &mut VisualTestContext| terminal.read_with(cx, |t, _| t.tail_text(usize::MAX));
+        let ran = until(cx, &|cx| all(cx).lines().any(|line| line.trim_end() == shown));
+        assert!(ran, "{}", all(cx));
+        all(cx).lines().filter(|line| line.contains("The hook `echo broke")).count()
+    }
+
+    #[gpui::test]
+    fn a_hook_s_output_goes_to_the_agent_with_what_failed(cx: &mut TestAppContext) {
+        let (_vault, _workspace, space, terminal, _, cx) = failed_beside_an_agent(cx);
         click_on(cx, "hooks-send");
         space.update_in(cx, |space, window, cx| space.focus_pane_at(PaneId(0), window, cx));
         let typed = until(cx, &|cx| {
@@ -5699,6 +5748,65 @@ mod tests {
             screen.contains("echo broke; test -f $OYEZ_VAULT/fixed") && screen.contains("broke")
         });
         assert!(typed, "{}", terminal.read_with(cx, |t, _| t.screen_text()));
+    }
+
+    #[gpui::test]
+    fn a_hook_s_output_is_sent_once_and_its_foot_says_so(cx: &mut TestAppContext) {
+        use crate::hooks_pane::SendFoot;
+        let (_vault, _workspace, space, terminal, agent, cx) = failed_beside_an_agent(cx);
+        command_l_in_the_hooks(&space, cx);
+        assert_eq!(send_words(&space, cx), Some(SendFoot::Sent(agent)), "sent to Claude Code, grey");
+        assert!(cx.debug_bounds("hooks-send").is_none(), "no link, no \u{2318}L");
+        let once = typed_outputs(&terminal, 1, cx);
+        assert!(once > 0, "typed");
+        // A second ⌘L: nothing more.
+        command_l_in_the_hooks(&space, cx);
+        assert_eq!(typed_outputs(&terminal, 2, cx), once, "typed once");
+    }
+
+    #[gpui::test]
+    fn a_hook_s_output_sent_once_the_agent_s_pane_closed_says_so_and_stays_sendable(cx: &mut TestAppContext) {
+        use crate::hooks_pane::SendFoot;
+        let (_vault, workspace, space, _terminal, agent, cx) = failed_beside_an_agent(cx);
+        let closed = space.update_in(cx, |space, window, cx| space.close_pane_for(None, PaneId(0), window, cx));
+        assert!(closed.is_ok(), "{closed:?}");
+        assert!(until(cx, &|cx| send_words(&space, cx) == Some(SendFoot::NoAgent)), "{:?}", send_words(&space, cx));
+        command_l_in_the_hooks(&space, cx);
+        assert_eq!(send_words(&space, cx), Some(SendFoot::Gone(agent)), "Claude Code's pane is gone, coral");
+        // Another agent starts: what the last send missed is let go, and it goes to this one.
+        cx.simulate_keystrokes("cmd-t");
+        settle(cx);
+        let opened = (1..10).map(PaneId).find(|pane| space.read_with(cx, |space, _| space.terminal(*pane).is_some()));
+        let pane = opened.expect("a new pane");
+        let terminal = space.read_with(cx, |space, _| space.terminal(pane).cloned().unwrap());
+        assert!(until(cx, &|cx| !terminal.read_with(cx, |t, _| t.screen_text()).trim().is_empty()), "its shell up");
+        let agents = workspace.read_with(cx, |w, cx| w.model.read(cx).agents().clone());
+        agents.update(cx, |agents, cx| {
+            let claude = oyez_core::agents::Detail { harness: Some("claude".into()), ..Default::default() };
+            let now = std::time::SystemTime::now();
+            agents.report_with(&task("fix-auth"), pane, oyez_core::agents::Report::Working, claude, now, cx).unwrap();
+        });
+        let sendable =
+            |cx: &mut VisualTestContext| matches!(send_words(&space, cx), Some(SendFoot::Link { missed: None, .. }));
+        assert!(until(cx, &sendable), "{:?}", send_words(&space, cx));
+        command_l_in_the_hooks(&space, cx);
+        assert!(typed_outputs(&terminal, 1, cx) > 0, "typed into the new agent's pane");
+    }
+
+    #[gpui::test]
+    fn a_retry_that_fails_again_brings_output_sendable_again(cx: &mut TestAppContext) {
+        use crate::hooks_pane::SendFoot;
+        let (_vault, _workspace, space, terminal, agent, cx) = failed_beside_an_agent(cx);
+        command_l_in_the_hooks(&space, cx);
+        assert_eq!(send_words(&space, cx), Some(SendFoot::Sent(agent.clone())));
+        let once = typed_outputs(&terminal, 1, cx);
+        // It fails again, quickly: its new output, not yet sent.
+        click_on(cx, "hooks-retry");
+        let again = SendFoot::Link { agent: agent.clone(), missed: None };
+        assert!(until(cx, &|cx| send_words(&space, cx) == Some(again.clone())), "{:?}", send_words(&space, cx));
+        command_l_in_the_hooks(&space, cx);
+        assert_eq!(send_words(&space, cx), Some(SendFoot::Sent(agent)));
+        assert!(typed_outputs(&terminal, 2, cx) > once, "its new output typed");
     }
 
     #[gpui::test]

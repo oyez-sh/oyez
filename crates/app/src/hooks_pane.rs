@@ -42,11 +42,36 @@ enum State {
 
 /// A failure's output, as sent to the agent (`check-output-sent-once`): once typed, it is not
 /// sent again; a send that reached no one is said.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Sent {
     Not,
     To(SharedString),
-    NoOne,
+    /// It reached no one: the agent it was for.
+    Missed(SharedString),
+}
+
+/// What a failure's foot says of sending its output.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SendFoot {
+    /// `send to <agent> ⌘L`, after, in coral, the agent the last send missed.
+    Link { agent: SharedString, missed: Option<SharedString> },
+    /// `sent to <agent>`, grey: it went, once.
+    Sent(SharedString),
+    /// `<agent>'s pane is gone`, coral: a send found no agent in the space.
+    Gone(SharedString),
+    /// `no agent in this space`, grey.
+    NoAgent,
+}
+
+/// What the foot says of a send, from where it is and the space's agent now.
+fn send_foot(sent: &Sent, agent: Option<&SharedString>) -> SendFoot {
+    match (sent, agent) {
+        (Sent::To(to), _) => SendFoot::Sent(to.clone()),
+        (Sent::Missed(was), Some(agent)) => SendFoot::Link { agent: agent.clone(), missed: Some(was.clone()) },
+        (Sent::Not, Some(agent)) => SendFoot::Link { agent: agent.clone(), missed: None },
+        (Sent::Missed(was), None) => SendFoot::Gone(was.clone()),
+        (Sent::Not, None) => SendFoot::NoAgent,
+    }
 }
 
 pub struct HooksPane {
@@ -58,6 +83,8 @@ pub struct HooksPane {
     took: Duration,
     /// The space's agent, by its tab's name.
     agent: Option<SharedString>,
+    /// The agent last told, kept once its pane goes: whom a send that found no one was for.
+    was: Option<SharedString>,
     in_strip: bool,
     copied: pane::Copied,
     /// Draws the running hook's time again when it next reads differently.
@@ -79,6 +106,7 @@ impl HooksPane {
             state: State::Running { foot: String::new(), hook: None },
             took: Duration::ZERO,
             agent: None,
+            was: None,
             in_strip: false,
             copied: pane::Copied::default(),
             _tick: None,
@@ -177,6 +205,11 @@ impl HooksPane {
     /// The agent its output goes to, by its tab's name, as the space says.
     pub fn set_agent(&mut self, agent: Option<SharedString>, cx: &mut Context<Self>) {
         if self.agent != agent {
+            // Another agent to send to: what the last send missed no longer matters.
+            if let (Some(_), State::Failed { sent: sent @ Sent::Missed(_), .. }) = (&agent, &mut self.state) {
+                *sent = Sent::Not;
+            }
+            self.was = agent.clone().or_else(|| self.was.take());
             self.agent = agent;
             cx.notify();
         }
@@ -201,18 +234,31 @@ impl HooksPane {
 
     /// What the space says of a send: typed to `agent`, or reaching no one.
     pub fn sent(&mut self, agent: Option<SharedString>, cx: &mut Context<Self>) {
-        if let State::Failed { sent, .. } = &mut self.state {
-            *sent = agent.map_or(Sent::NoOne, Sent::To);
+        let missed = self.was.clone().map(Sent::Missed);
+        if let State::Failed { sent, .. } = &mut self.state
+            && let Some(now) = agent.map(Sent::To).or(missed)
+        {
+            *sent = now;
             cx.notify();
         }
     }
 
-    /// ⌘L: the failure's output to the agent, once.
+    /// ⌘L: the failure's output to the agent, once, while there is one it is for.
     fn send(&mut self, cx: &mut Context<Self>) {
         if let State::Failed { message, sent, .. } = &self.state
             && !matches!(sent, Sent::To(_))
+            && self.was.is_some()
         {
             cx.emit(HooksEvent::Send(message.clone()));
+        }
+    }
+
+    /// What its foot says of sending the failure's output, once one failed, for tests.
+    #[cfg(test)]
+    pub fn send_words(&self) -> Option<SendFoot> {
+        match &self.state {
+            State::Failed { sent, .. } => Some(send_foot(sent, self.agent.as_ref())),
+            State::Running { .. } | State::Ended { .. } => None,
         }
     }
 
@@ -237,17 +283,20 @@ impl HooksPane {
             ),
             State::Running { hook: None, .. } | State::Ended { .. } => None,
             State::Failed { sent, .. } => {
-                let send = match (sent, &self.agent) {
-                    (Sent::To(agent), _) => div().child(format!("sent to {agent}")).into_any_element(),
-                    (_, Some(agent)) => link("hooks-send", format!("send to {agent}"), Some(Command::SendOutput))
-                        .on_click(cx.listener(|pane, _, _, cx| pane.send(cx)))
-                        .into_any_element(),
-                    (_, None) => div().child("no agent in this space").into_any_element(),
+                let gone = |agent: SharedString| {
+                    div().text_color(colour::FAILED).child(oyez_core::say!("{agent}'s pane is gone"))
                 };
-                let no_one = (*sent == Sent::NoOne).then(|| {
-                    let agent = self.agent.clone().unwrap_or_else(|| "the agent".into());
-                    div().text_color(colour::FAILED).child(format!("{agent}'s pane is gone"))
-                });
+                let (missed, send) = match send_foot(sent, self.agent.as_ref()) {
+                    SendFoot::Sent(agent) => (None, div().child(format!("sent to {agent}")).into_any_element()),
+                    SendFoot::Link { agent, missed } => (
+                        missed.map(gone),
+                        link("hooks-send", format!("send to {agent}"), Some(Command::SendOutput))
+                            .on_click(cx.listener(|pane, _, _, cx| pane.send(cx)))
+                            .into_any_element(),
+                    ),
+                    SendFoot::Gone(agent) => (None, gone(agent).into_any_element()),
+                    SendFoot::NoAgent => (None, div().child("no agent in this space").into_any_element()),
+                };
                 let copy = match self.copied.element() {
                     Some(copied) => copied.into_any_element(),
                     None => link("hooks-copy", "copy".into(), None)
@@ -261,7 +310,7 @@ impl HooksPane {
                         .flex()
                         .items_center()
                         .gap(px(layout::HOOKS_FOOT_GAP))
-                        .children(no_one)
+                        .children(missed)
                         .child(send)
                         .child(copy)
                         .child(retry)
@@ -328,5 +377,33 @@ impl Render for HooksPane {
             .children(header)
             .child(div().flex_1().min_h_0().child(self.terminal.clone()))
             .child(foot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn claude() -> SharedString {
+        "Claude Code".into()
+    }
+
+    #[test]
+    fn an_output_not_yet_sent_is_a_link_to_the_agent() {
+        assert_eq!(send_foot(&Sent::Not, Some(&claude())), SendFoot::Link { agent: claude(), missed: None });
+        assert_eq!(send_foot(&Sent::Not, None), SendFoot::NoAgent);
+    }
+
+    #[test]
+    fn an_output_sent_says_so_whatever_the_agent_now() {
+        assert_eq!(send_foot(&Sent::To(claude()), Some(&claude())), SendFoot::Sent(claude()));
+        assert_eq!(send_foot(&Sent::To(claude()), None), SendFoot::Sent(claude()), "its pane closed since");
+    }
+
+    #[test]
+    fn a_send_that_missed_says_whose_pane_is_gone_and_stays_a_link() {
+        let missed = Sent::Missed(claude());
+        assert_eq!(send_foot(&missed, None), SendFoot::Gone(claude()));
+        assert_eq!(send_foot(&missed, Some(&claude())), SendFoot::Link { agent: claude(), missed: Some(claude()) });
     }
 }

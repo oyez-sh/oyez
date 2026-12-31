@@ -891,12 +891,10 @@ impl TerminalView {
     }
 
     /// Sends `text` to the program as a message: pasted (one paste, its lines kept together where
-    /// the program asks for bracketed paste, as agents do), then Return.
-    pub fn send_message(&self, text: &str) {
-        if let Ok(session) = &self.session {
-            session.paste(text);
-            session.write(b"\r".to_vec());
-        }
+    /// the program asks for bracketed paste, as agents do), then Return. Whether it took them: not
+    /// once it ended.
+    pub fn send_message(&self, text: &str) -> bool {
+        self.session.as_ref().is_ok_and(|session| session.paste(text) && session.write(b"\r".to_vec()))
     }
 
     /// Types `text` into the program, as if from the keyboard (a resume command into a shell).
@@ -3125,6 +3123,20 @@ mod tests {
             wait_for(&view, cx, |view, cx| view.read_with(cx, |view, _| view.exit_code) == Some(0)),
             "cat should exit on ctrl-d"
         );
+    }
+
+    #[gpui::test]
+    fn a_message_is_said_sent_only_while_the_program_runs_to_take_it(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            TerminalView::new(Some(("/bin/cat".into(), Vec::new())), None, HashMap::new(), window, cx)
+        });
+        assert!(view.read_with(cx, |view, _| view.send_message("hello")), "cat took it");
+        assert!(wait_for(&view, cx, |view, cx| screen(view, cx).contains("hello")), "{}", screen(&view, cx));
+        cx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
+        cx.simulate_keystrokes("ctrl-d");
+        assert!(wait_for(&view, cx, |view, cx| view.read_with(cx, |view, _| view.exited())), "cat ended");
+        assert!(!view.read_with(cx, |view, _| view.send_message("again")), "nobody to take it");
     }
 
     fn key(text: &'static str) -> Option<(Key, Mods)> {
