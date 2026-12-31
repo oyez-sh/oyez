@@ -441,27 +441,34 @@ fn update(release: &Release, cx: &mut App) {
             How::Homebrew(brew) => core::upgrade(&oyez_core::machine::login_shell(), &brew),
             How::Itself(dmg) => itself(&dmg, to),
         };
-        // A download Homebrew took is Homebrew's from now on: Settings says so.
-        (updated.map(|()| on_disk()), came_here())
+        // What is on disk decides, however it ended; a download Homebrew took is Homebrew's
+        // from now on: Settings says so.
+        (after_update(updated, on_disk(), to), came_here())
     });
     cx.spawn(async move |cx| {
-        let (updated, came): (Result<Option<Version>, String>, Installed) = updating.await;
+        let (line, came): (Line, Installed) = updating.await;
         cx.update(|cx| {
             let state = cx.global_mut::<State>();
             state.updating = false;
             state.came = Some(came);
-            let line = match updated {
-                Ok(Some(there)) if there >= to => {
-                    state.installed = Some(there);
-                    Line::Installed(there)
-                }
-                Ok(_) => Line::Quiet(core::not_yet_said(to)),
-                Err(why) => Line::NotUpdated(why),
-            };
+            if let Line::Installed(there) = line {
+                state.installed = Some(there);
+            }
             set_line(Some(line), cx);
         });
     })
     .detach();
+}
+
+/// What the status bar says once an update to `to` ran, from the version `there` on disk: as long
+/// as the new oyez is there, it says so, whatever else Homebrew `ran` into (David, 31 December
+/// 2026: `pkgconf` rebuilt in the same `brew upgrade` failing on old Command Line Tools).
+fn after_update(ran: Result<(), String>, there: Option<Version>, to: Version) -> Line {
+    match (ran, there) {
+        (_, Some(there)) if there >= to => Line::Installed(there),
+        (Ok(()), _) => Line::Quiet(core::not_yet_said(to)),
+        (Err(why), _) => Line::NotUpdated(why),
+    }
 }
 
 /// oyez puts the release's `dmg` in place of the copy running, when it can (`core::install`).
@@ -746,6 +753,20 @@ fn public_key(key: &str) -> Option<CFRetained<SecKey>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_version_on_disk_decides_whatever_homebrew_ended_in() {
+        let v = |said: &str| Version::parse(said).unwrap();
+        let why = || Err("Homebrew could not update oyez.".to_string());
+        assert_eq!(after_update(Ok(()), Some(v("0.5.0")), v("0.5.0")), Line::Installed(v("0.5.0")));
+        assert_eq!(after_update(why(), Some(v("0.5.0")), v("0.5.0")), Line::Installed(v("0.5.0")), "its other trouble");
+        assert_eq!(after_update(why(), Some(v("0.5.1")), v("0.5.0")), Line::Installed(v("0.5.1")), "or newer");
+        assert_eq!(after_update(why(), Some(v("0.4.0")), v("0.5.0")), Line::NotUpdated(why().unwrap_err()));
+        assert_eq!(after_update(why(), None, v("0.5.0")), Line::NotUpdated(why().unwrap_err()), "not read");
+        let not_yet = Line::Quiet(core::not_yet_said(v("0.5.0")));
+        assert_eq!(after_update(Ok(()), Some(v("0.4.0")), v("0.5.0")), not_yet, "Homebrew had nothing newer");
+        assert_eq!(after_update(Ok(()), None, v("0.5.0")), not_yet);
+    }
 
     #[gpui::test]
     fn an_answer_goes_after_a_moment_and_a_restart_asking_gives_way_to_restart(cx: &mut gpui::TestAppContext) {
