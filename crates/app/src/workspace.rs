@@ -1902,6 +1902,9 @@ impl Workspace {
         if self.sheet.is_some() {
             return;
         }
+        if let Some((timeline, _)) = &self.timeline {
+            timeline.update(cx, |timeline, cx| timeline.close_menu(cx));
+        }
         let vault = self.model.read(cx).vault();
         self.history.close(|place| still_there(vault, place), Location::Board(board));
         self.show(window, cx);
@@ -3598,6 +3601,16 @@ mod tests {
         cx.simulate_keystrokes("cmd-]");
         settle(cx);
         assert_eq!(here(&workspace, cx), Location::Space(task("open")), "forward skips it");
+        workspace.update_in(cx, |w, window, cx| w.open_timeline(window, cx));
+        settle(cx);
+        let timeline = workspace.read_with(cx, |w, _| w.timeline().cloned()).unwrap();
+        timeline.update_in(cx, |t, window, cx| t.toggle_menu(window, cx));
+        cx.simulate_keystrokes("cmd-w");
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Space(task("open")), "its menu open, closed all the same");
+        workspace.update_in(cx, |w, window, cx| w.open_timeline(window, cx));
+        settle(cx);
+        assert!(!timeline.read_with(cx, |t, _| t.menu_open()), "closed, it comes back without its menu");
     }
 
     #[gpui::test]

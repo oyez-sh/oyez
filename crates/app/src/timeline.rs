@@ -249,6 +249,20 @@ impl TimelineView {
         self.refresh(cx);
     }
 
+    /// Whether the range menu is open.
+    #[cfg(test)]
+    pub fn menu_open(&self) -> bool {
+        self.menu
+    }
+
+    /// The range menu closed, if it is open: the timeline closed comes back as it was opened.
+    pub fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menu {
+            self.menu = false;
+            cx.notify();
+        }
+    }
+
     /// The range menu opened or closed; opened, its custom fields say the range shown.
     pub fn toggle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = !self.menu;
