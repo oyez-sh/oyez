@@ -375,10 +375,15 @@ pub fn disk_image(app: &Path, dmg: &Path, signing: Signing) -> Result<(), String
     let _ = std::fs::remove_dir_all(&staging);
     let _ = std::fs::remove_file(&part);
     let made = stage(app, &staging).and_then(|()| {
-        run(Command::new("hdiutil")
-            .args(["create", "-quiet", "-volname", crate::bundle::NAME, "-fs", "HFS+", "-format", "ULFO", "-srcfolder"])
-            .arg(&staging)
-            .arg(&part))?;
+        // Not `-quiet`, which closes its output: a failure says why. Its volume a moment busy
+        // (one just detached), it fails now and then for nothing: tried once more.
+        once_more(std::time::Duration::from_secs(1), || {
+            let _ = std::fs::remove_file(&part);
+            run(Command::new("hdiutil")
+                .args(["create", "-volname", crate::bundle::NAME, "-fs", "HFS+", "-format", "ULFO", "-srcfolder"])
+                .arg(&staging)
+                .arg(&part))
+        })?;
         run(Command::new("codesign").args(signing.disk_image_args()).arg(&part))?;
         std::fs::rename(&part, dmg).map_err(|e| format!("{}: {e}", dmg.display()))
     });
@@ -653,10 +658,24 @@ fn said(command: &mut Command) -> Result<String, String> {
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     match out.status.success() {
         true => Ok(stdout.into_owned()),
-        false => {
-            Err(format!("{program} failed: {}", if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() }))
-        }
+        false => Err(failed(&program, out.status, &stdout, &stderr)),
     }
+}
+
+/// Why `program` failed: what it said, else what it printed, else how it exited (a tool told to
+/// be quiet says nothing).
+fn failed(program: &str, status: std::process::ExitStatus, stdout: &str, stderr: &str) -> String {
+    let why = [stderr.trim(), stdout.trim()].into_iter().find(|said| !said.is_empty());
+    format!("{program} failed: {}", why.map_or_else(|| status.to_string(), str::to_string))
+}
+
+/// `attempt`, and once more after `pause` if it failed: for a step that fails now and then for
+/// nothing (`hdiutil create`, a volume just let go of still busy). A second failure is said.
+fn once_more<T>(pause: std::time::Duration, mut attempt: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+    attempt().or_else(|_| {
+        std::thread::sleep(pause);
+        attempt()
+    })
 }
 
 #[cfg(test)]
@@ -762,6 +781,38 @@ mod tests {
         let changelog = "## 0.4.0 · 2026-12-27\nTop\n\n## 0.3.0 · 2026-12-20\n- no headline\n\n## unreleased\nSoon\n\n## 0.2.0\nReorder your boards\n";
         let earlier = changelog_earlier(changelog);
         assert_eq!(earlier.iter().map(|listed| listed.version.to_string()).collect::<Vec<_>>(), ["0.2.0"]);
+    }
+
+    #[test]
+    fn a_tool_that_failed_says_why_else_what_it_printed_else_how_it_exited() {
+        use std::os::unix::process::ExitStatusExt;
+        let status = std::process::ExitStatus::from_raw(1 << 8);
+        assert_eq!(failed("hdiutil", status, "", " busy\n"), "hdiutil failed: busy");
+        assert_eq!(failed("hdiutil", status, "created\n", ""), "hdiutil failed: created");
+        assert_eq!(failed("hdiutil", status, "", ""), "hdiutil failed: exit status: 1");
+    }
+
+    #[test]
+    fn a_step_that_fails_now_and_then_is_tried_once_more() {
+        let pause = std::time::Duration::ZERO;
+        let mut tries = 0;
+        let flaky = once_more(pause, || {
+            tries += 1;
+            if tries == 1 { Err("busy".to_string()) } else { Ok(tries) }
+        });
+        assert_eq!(flaky, Ok(2));
+        let mut tries = 0;
+        let broken: Result<(), String> = once_more(pause, || {
+            tries += 1;
+            Err(format!("broken {tries}"))
+        });
+        assert_eq!(broken, Err("broken 2".to_string()), "the second failure said, never a third try");
+        let mut tries = 0;
+        let worked = once_more(pause, || {
+            tries += 1;
+            Ok::<_, String>(tries)
+        });
+        assert_eq!(worked, Ok(1), "one that worked, once");
     }
 
     const SUM: &str = "b4859a3fe09f1faac56a6c9f8aa77a56362166f141a4a04ad34d6c8b8649feb5";
