@@ -1436,6 +1436,31 @@ fn last_part(last: &Last, id: &str, doing_selector: String) -> AnyElement {
     }
 }
 
+/// A card's tags, at its meta line's right edge (`oyez-task-states` "A card with tags", B): plain
+/// words in the quiet tone, then how many more, two characters at least from what is before them.
+fn row_tags(id: &str, tags: Vec<String>, more: usize) -> AnyElement {
+    let advance = text::META * text::ADVANCE;
+    let selector = format!("row-tags-{id}");
+    let words = tags.into_iter().enumerate().map(|(index, tag)| {
+        let selector = format!("row-tag-{id}-{index}");
+        div().debug_selector(move || selector).child(SharedString::from(tag))
+    });
+    let more = (more > 0).then(|| {
+        let selector = format!("row-tags-more-{id}");
+        div().debug_selector(move || selector).child(SharedString::from(format!("+{more}")))
+    });
+    div()
+        .debug_selector(move || selector)
+        .flex_none()
+        .ml_auto()
+        .pl(px(meta_line::TAGS_GAP as f32 * advance))
+        .flex()
+        .gap(px(advance))
+        .children(words)
+        .children(more)
+        .into_any_element()
+}
+
 /// A card's failed hook, under the pointer: what failed, then where and when, quiet.
 struct Tip {
     what: SharedString,
@@ -1476,7 +1501,8 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
     // (`meta_line::fit`); the GPUI cut, only past what the face's advance says fits.
     let meta = (!face.quiet).then(|| {
         let last_width = row.last.as_ref().map_or(0, |last| last.text().chars().count());
-        let quiet = meta_line::fit(&row.parts, last_width, meta_chars(face.width));
+        let fitted = meta_line::with_tags(&row.parts, last_width, &row.tags, meta_chars(face.width));
+        let quiet = fitted.parts;
         div()
             .debug_selector(move || meta_selector)
             .pl(px(layout::DOT + layout::ROW_COLUMN_GAP))
@@ -1487,6 +1513,7 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
             .text_color(colour::TEXT_SECONDARY)
             .when(!quiet.is_empty(), |line| line.child(div().min_w_0().truncate().child(SharedString::from(quiet))))
             .children(row.last.as_ref().map(|last| last_part(last, &id, doing_selector)))
+            .when(!fitted.tags.is_empty(), |line| line.child(row_tags(&id, fitted.tags, fitted.more)))
     });
     // In review: what its agent did, its first sentence, at most two lines (`oyez-board`).
     div()
@@ -2086,6 +2113,33 @@ mod tests {
         cx.executor().advance_clock(std::time::Duration::from_secs(1));
         drawn(cx);
         assert!(cx.debug_bounds(leak("row-failed-tip")).is_some(), "bring main in failed · now");
+    }
+
+    #[gpui::test]
+    fn a_card_s_tags_end_its_meta_line_at_its_right_edge_the_failure_whole(cx: &mut TestAppContext) {
+        use oyez_core::checks::{Checks, State};
+        let mut files = FILES.to_vec();
+        files.push((
+            "boards/b/sign-in.md",
+            "---\nstatus: review\ntags: [app, phase-5, auth]\n---\n# Sign in with GitHub\n",
+        ));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = board(cx, &vault, 4. * layout::COLUMN_MIN_WIDTH + 3. * layout::COLUMN_GAP);
+        let model = view.read_with(cx, |view, _| view.model.clone());
+        let id = TaskId::parse("sign-in").unwrap();
+        let mut checks = Checks::started("review", SystemTime::now(), &["bring main in".into()]);
+        checks.checks[0].state = State::Failed;
+        model.update(cx, |model, cx| model.set_checks(&id, checks, cx));
+        drawn(cx);
+        let (row, meta) = (bounds(cx, "row-sign-in"), bounds(cx, "row-meta-sign-in"));
+        let (failed, tags) = (bounds(cx, "row-failed-sign-in"), bounds(cx, "row-tags-sign-in"));
+        assert!(cx.debug_bounds("row-tag-sign-in-0").is_some(), "#app");
+        assert!(cx.debug_bounds("row-tag-sign-in-1").is_none(), "at the least width, the first and how many more");
+        assert!(cx.debug_bounds("row-tags-more-sign-in").is_some(), "+2");
+        assert!(failed.right() <= tags.left(), "the failure whole, before them: {failed:?} {tags:?}");
+        assert_eq!(tags.right(), meta.right(), "at the line's right edge");
+        assert!(meta.right() <= row.right(), "inside its card");
+        assert_eq!(meta.size.height, px(18.), "one line");
     }
 
     #[gpui::test]

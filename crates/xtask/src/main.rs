@@ -633,6 +633,7 @@ fn new_release(bump: Option<&str>) -> Result<(), String> {
         id: Some(next::card_id(version)),
         spec: Some(next::spec(version, bump, since, &held)),
         repos: Some(vec![format!("github.com/{}", release::REPO)]),
+        tags: Vec::new(),
         from: None,
     };
     let done = oyez_core::actions::perform(&vault, new, false, &oyez_core::date::today())?;

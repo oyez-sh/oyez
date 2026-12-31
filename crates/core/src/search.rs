@@ -93,6 +93,7 @@ fn section_word(heading: &str) -> Arc<str> {
 pub struct Doc {
     pub card: Card,
     title: Option<String>,
+    tags: Vec<String>,
     lines: Vec<(At, String)>,
     terminals: Vec<Pane>,
 }
@@ -134,6 +135,7 @@ impl Doc {
     pub fn new(card: Card, text: &str) -> Doc {
         let task = Task::from_raw(text);
         let title = task.title().map(String::from);
+        let tags = task.tags().into_iter().map(String::from).collect();
         let parts = task.parts();
         let mut lines = Vec::new();
         let (mut start, mut section): (usize, Option<Arc<str>>) = (0, None);
@@ -156,7 +158,7 @@ impl Doc {
                 lines.push((at, plain(line).to_string()));
             }
         }
-        Doc { card, title, lines, terminals: Vec::new() }
+        Doc { card, title, tags, lines, terminals: Vec::new() }
     }
 
     /// The task with its terminal panes' text, found after its file's. A line a pane drew over
@@ -317,15 +319,20 @@ pub struct Results {
 }
 
 /// The tasks that have `query` (trimmed, letters in any case), unfinished ones first, the latest
-/// changed first.
+/// changed first. Its `#words` are tags (`crate::tags::typed`): only tasks tagged so, the rest
+/// looked for in them; tags alone find each such task, with no line to show.
 pub fn search(docs: &[Doc], query: &str) -> Results {
-    let needle = query.trim().to_ascii_lowercase().into_bytes();
-    if needle.is_empty() {
+    let typed = crate::tags::typed(query);
+    let needle = typed.rest.trim().to_ascii_lowercase().into_bytes();
+    if needle.is_empty() && typed.tags.is_empty() {
         return Results::default();
     }
+    let tagged = docs.iter().filter(|doc| crate::tags::has(&doc.tags, &typed.tags));
     // Counted first, every task; the lines made only for the few shown.
-    let mut hit: Vec<(&Doc, usize)> =
-        docs.iter().map(|doc| (doc, doc.having(&needle).count())).filter(|(_, count)| *count > 0).collect();
+    let mut hit: Vec<(&Doc, usize)> = match needle.is_empty() {
+        true => tagged.map(|doc| (doc, 0)).collect(),
+        false => tagged.map(|doc| (doc, doc.having(&needle).count())).filter(|(_, count)| *count > 0).collect(),
+    };
     let boards: HashSet<&str> = hit.iter().map(|(doc, _)| doc.card.board.as_str()).collect();
     let (matches, tasks, boards) = (hit.iter().map(|(_, count)| count).sum(), hit.len(), boards.len());
     hit.sort_by_key(|(doc, _)| (doc.card.done, Reverse(doc.card.modified), &doc.card.id));
@@ -337,7 +344,7 @@ pub fn search(docs: &[Doc], query: &str) -> Results {
             name: doc.title.clone().unwrap_or_else(|| doc.card.id.to_string()),
             lines: doc
                 .having(&needle)
-                .take(MAX_LINES)
+                .take(if needle.is_empty() { 0 } else { MAX_LINES })
                 .map(|(at, text)| Line { at, ..snippet(text, marks(text, &needle)) })
                 .collect(),
         })
@@ -349,7 +356,9 @@ pub fn search(docs: &[Doc], query: &str) -> Results {
 pub fn counted(results: &Results) -> String {
     let some = crate::words::count;
     match results.matches {
-        0 => "no matches".into(),
+        0 if results.tasks == 0 => "no matches".into(),
+        // Found by their tags alone.
+        0 => format!("{} \u{b7} {}", some(results.tasks, "task"), some(results.boards, "board")),
         1 => format!("1 match in {} \u{b7} {}", some(results.tasks, "task"), some(results.boards, "board")),
         matches => {
             format!("{matches} matches in {} \u{b7} {}", some(results.tasks, "task"), some(results.boards, "board"))
@@ -523,6 +532,24 @@ mod tests {
         let only =
             [Doc::new(card("u", "b", "todo", 1), "# U\n").with_terminals(vec![pane(5, "pi", &["no", "the worktree"])])];
         assert_eq!(search(&only, "worktree").found.len(), 1, "found by its terminal alone");
+    }
+
+    #[test]
+    fn a_hash_word_finds_tasks_by_their_tags_the_rest_as_a_phrase() {
+        let docs = [
+            Doc::new(card("pane-layout", "app", "review", 3), PANE_LAYOUT),
+            Doc::new(card("pricing", "site", "todo", 5), "---\ntags: [web]\n---\n# Pricing\n\nThe worktree page.\n"),
+            Doc::new(card("other", "site", "todo", 7), "# Other\n\nA worktree too.\n"),
+        ];
+        let names = |results: &Results| results.found.iter().map(|found| found.name.clone()).collect::<Vec<_>>();
+        let tagged = search(&docs, "#web");
+        assert_eq!(names(&tagged), ["Pricing"]);
+        assert!(tagged.found[0].lines.is_empty(), "found by its tag, no line to show");
+        assert_eq!(counted(&tagged), "1 task \u{b7} 1 board");
+        let narrowed = search(&docs, "#WORK worktree");
+        assert_eq!(names(&narrowed), ["Persist pane layout per task"]);
+        assert_eq!(narrowed.found[0].lines[0].at.label(), "spec :9", "its lines, as any search");
+        assert!(search(&docs, "#web nowhere").found.is_empty());
     }
 
     #[test]

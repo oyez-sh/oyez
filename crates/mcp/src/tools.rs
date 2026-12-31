@@ -37,7 +37,11 @@ pub(crate) const CREATE_TASK: &[(&str, &str, &str, bool)] = &[
     ),
     ("status", "string", "Its column; the board's first if omitted.", false),
     ("id", "string", "Its id, a slug; made from the title if omitted.", false),
+    ("tags", "array", TAGS, false),
 ];
+
+/// What `tags` is, to `create_task` and `update_task`.
+const TAGS: &str = "Its tags, words (`app`, `auth`): shown on its card, found by `#app` in go to and search.";
 
 const TOOLS: [Tool; 6] = [
     Tool { name: "list_boards", description: "The boards, their columns and how many tasks each holds.", takes: &[] },
@@ -81,6 +85,12 @@ const TOOLS: [Tool; 6] = [
                 false,
             ),
             ("title", "string", "Its new title, concise but precise: 40 characters at most.", false),
+            (
+                "tags",
+                "array",
+                "Its tags, all of them, replacing those it had: words (`app`, `auth`); none removes them.",
+                false,
+            ),
             ("fields", "object", "Front matter fields to set: a string, or a list of strings.", false),
         ],
     },
@@ -230,6 +240,10 @@ fn action(name: &str, arguments: &Json, here: Option<&str>) -> Result<Action, St
                 None | Some(Json::Null) => None,
                 Some(repos) => Some(strings(repos).ok_or_else(|| say!("`repos` is a list of strings"))?),
             },
+            tags: match arguments.get("tags") {
+                None | Some(Json::Null) => Vec::new(),
+                Some(tags) => strings(tags).ok_or_else(|| say!("`tags` is a list of strings"))?,
+            },
             from: here.map(String::from),
         }),
         "update_task" => update(arguments, task()?),
@@ -253,12 +267,16 @@ fn update(arguments: &Json, task: String) -> Result<Action, String> {
             edits.push(Change::Field(key.clone(), value));
         }
     }
+    if let Some(tags) = arguments.get("tags").filter(|tags| **tags != Json::Null) {
+        let tags = strings(tags).ok_or_else(|| say!("`tags` is a list of strings"))?;
+        edits.push(Change::Field("tags".into(), Value::List(tags)));
+    }
     if let Some(status) = arg(arguments, "status")? {
         edits.push(Change::Field("status".into(), Value::Text(status)));
     }
     let board = arg(arguments, "board")?;
     if edits.is_empty() && board.is_none() {
-        return Err(say!("nothing to update: give a status, title, fields or board"));
+        return Err(say!("nothing to update: give a status, title, tags, fields or board"));
     }
     Ok(Action::TaskEdit { task, edits, board })
 }

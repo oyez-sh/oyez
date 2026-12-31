@@ -211,6 +211,24 @@ fn a_task_an_agent_creates_works_in_the_repos_it_names_else_those_of_its_own_tas
 }
 
 #[test]
+fn an_agent_tags_a_task_as_it_creates_or_changes_it() {
+    let vault = Vault::new();
+    let mut server = vault.server(None);
+    let (failed, said) =
+        call(&mut server, "create_task", r##"{"board":"core","title":"Pricing","tags":["web","#copy"]}"##);
+    assert!(!failed, "{said}");
+    assert!(vault.read("boards/core/pricing.md").contains("\ntags: [web, copy]\n"));
+    let (failed, said) = call(&mut server, "update_task", r#"{"task":"pricing","tags":["web"]}"#);
+    assert!(!failed, "{said}");
+    assert!(vault.read("boards/core/pricing.md").contains("\ntags: [web]\n"));
+    let (failed, said) = call(&mut server, "update_task", r#"{"task":"pricing","tags":[]}"#);
+    assert!(!failed, "{said}");
+    assert!(!vault.read("boards/core/pricing.md").contains("tags"), "none left: the line goes");
+    let (failed, said) = call(&mut server, "update_task", r#"{"task":"pricing","tags":"web"}"#);
+    assert!(failed && said.contains("`tags` is a list"), "{said}");
+}
+
+#[test]
 fn an_agent_is_shown_the_vault_s_repos_and_told_what_its_task_got() {
     let vault = Vault::new();
     fs::write(vault.0.join("repos.yml"), "github.com/acme/api:\n").unwrap();

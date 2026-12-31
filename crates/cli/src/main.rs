@@ -777,8 +777,8 @@ fn run(root: &Path, cli: Cli) -> Result<(String, bool), String> {
         Action::TaskShow { task: None } => Action::TaskShow { task: here() },
         Action::TaskPath { task: None } => Action::TaskPath { task: here() },
         Action::TaskSection { name, task: None } => Action::TaskSection { name, task: here() },
-        Action::TaskNew { title, board, status, id, spec, repos, from: None } => {
-            Action::TaskNew { title, board, status, id, spec, repos, from: here() }
+        Action::TaskNew { title, board, status, id, spec, repos, tags, from: None } => {
+            Action::TaskNew { title, board, status, id, spec, repos, tags, from: here() }
         }
         action => action,
     };

@@ -31,6 +31,8 @@ pub enum Action {
         spec: Option<String>,
         /// The repos it works in, by address; `None`: those of the task `from` names.
         repos: Option<Vec<String>>,
+        /// Its tags, after its template's.
+        tags: Vec<String>,
         /// The task it is created from (`here`, resolved by the caller), if any.
         from: Option<String>,
     },
@@ -132,7 +134,7 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
         }
         Action::TaskList { board, status } => output::tasks(&vault, board.as_deref(), status.as_deref(), json)
             .ok_or_else(|| say!("no board `{}` in this vault", board.unwrap_or_default()))?,
-        Action::TaskNew { title, board, status, id, spec, repos, from } => {
+        Action::TaskNew { title, board, status, id, spec, repos, tags, from } => {
             // Named, else the repos of the task it is created from: a follow-up works where its
             // source did. A source that cannot be read gives none.
             // Named as any remote says it: by its address; what names no repo is left out, and said.
@@ -173,6 +175,7 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
                 spec: spec.as_deref().unwrap_or_default(),
                 created: today,
                 repos: &repos,
+                tags: &tags.iter().map(String::as_str).collect::<Vec<_>>(),
             };
             let (id, path) = ops::create_task(root, &vault, &new).map_err(|e| e.to_string())?;
             wrote = Some(path.clone());

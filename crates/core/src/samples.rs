@@ -259,6 +259,7 @@ pub fn write(dir: &Path) -> Result<(), String> {
         spec: seen.spec.as_deref().unwrap_or_default(),
         created: seen.created.as_deref().unwrap_or_default(),
         repos: &[REPO],
+        tags: &[],
         template: crate::template::DEFAULT,
     };
     let (_, file) = ops::create_task(&vault, &loaded, &new).map_err(said("the task"))?;

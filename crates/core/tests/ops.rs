@@ -195,6 +195,24 @@ fn a_new_task_can_name_its_repo() {
 }
 
 #[test]
+fn tags_set_any_way_are_one_line_after_the_status_and_go_when_emptied() {
+    let dir = vault_with_a_task();
+    let vault = Vault::load(&dir.0).unwrap();
+    let path = dir.0.join("boards/core/undo-task-moves.md");
+    let tags = |list: &[&str]| [Edit::Field("tags".into(), Value::List(list.iter().map(|t| t.to_string()).collect()))];
+    ops::edit_task(&dir.0, &vault, "undo-task-moves", &tags(&["#app", "phase-5 ux"]), &you(&dir, "xd4v")).unwrap();
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.starts_with("---\nstatus: todo\ntags: [app, phase-5, ux]\n"), "{written}");
+    ops::edit_task(&dir.0, &vault, "undo-task-moves", &tags(&[]), &you(&dir, "xd4v")).unwrap();
+    assert!(!fs::read_to_string(&path).unwrap().contains("tags"), "emptied: gone");
+
+    let tagged = ["app", "#web"];
+    let new = NewTask { tags: &tagged, ..new_task("core", "Fix auth") };
+    let (_, path) = ops::create_task(&dir.0, &Vault::load(&dir.0).unwrap(), &new).unwrap();
+    assert!(fs::read_to_string(&path).unwrap().starts_with("---\nstatus: todo\ntags: [app, web]\n"));
+}
+
+#[test]
 fn the_id_a_title_will_get_is_known_before_the_task_is_made() {
     let dir = vault_with_a_task();
     let vault = Vault::load(&dir.0).unwrap();

@@ -413,6 +413,7 @@ impl NewTaskSheet {
             spec: &spec,
             created: &created,
             repos: &repos,
+            tags: &[],
             template: &self.template,
         };
         let model = self.model.read(cx);

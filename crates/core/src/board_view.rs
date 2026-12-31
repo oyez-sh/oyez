@@ -52,6 +52,8 @@ pub struct RowView {
     /// The one thing at its end, kept whole: what is doing in it, a hook that failed, else when it
     /// last changed. What its dot says, it does not (David, 30 December 2026).
     pub last: Option<Last>,
+    /// Its tags, at its meta line's right end (`meta_line::with_tags`).
+    pub tags: Vec<String>,
 }
 
 impl RowView {
@@ -184,6 +186,7 @@ pub fn columns(
             assignee: task.assignee.clone(),
             parts: [Some(task.id.to_string()), code(&task.id), checked, bell].into_iter().flatten().collect(),
             last: last_part,
+            tags: task.tags.clone(),
         });
     }
     columns
@@ -310,6 +313,15 @@ mod tests {
     }
 
     #[test]
+    fn a_row_carries_its_tags_for_the_end_of_its_meta_line() {
+        let (vault, now) =
+            board(&[("boards/b/sign-in.md", "---\nstatus: todo\ntags: [app, phase-5]\n---\n# Sign in\n", 3)]);
+        let columns =
+            columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &|_, _| None);
+        assert_eq!(columns[0].rows[0].tags, ["app", "phase-5"]);
+    }
+
+    #[test]
     fn a_row_says_what_its_code_changed_after_its_id() {
         let (vault, now) = board(&[("boards/b/pane-layout.md", "---\nstatus: review\n---\n# Pane layout\n", 6)]);
         let code = |id: &TaskId| (id.as_str() == "pane-layout").then(|| "+184 \u{2212}22".to_string());
@@ -334,6 +346,7 @@ mod tests {
             ("Fix auth", RowState::Idle, Some("david"))
         );
         assert_eq!(fix.meta(), "fix-auth \u{b7} 14m ago");
+        assert!(fix.tags.is_empty());
         let untitled = row(2);
         assert_eq!(untitled.title, "untitled", "no heading: the id");
         assert_eq!(untitled.state, RowState::Idle, "in review, its dot is its agents', as any task's");

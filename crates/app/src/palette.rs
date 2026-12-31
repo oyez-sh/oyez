@@ -204,7 +204,8 @@ impl Palette {
                     search::Opens::Place { pane, nth } => Choice::Find {
                         task: found.card.id.clone(),
                         pane: oyez_core::space::PaneId(pane),
-                        phrase: self.field.read(cx).value().trim().to_string(),
+                        // What was looked for in it: what is typed less its tags.
+                        phrase: oyez_core::tags::typed(self.field.read(cx).value().trim()).rest.trim().to_string(),
                         nth,
                     },
                     search::Opens::Pane(pane) => {

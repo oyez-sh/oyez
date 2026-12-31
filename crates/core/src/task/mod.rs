@@ -172,8 +172,9 @@ impl Task {
         self.text("created")
     }
 
+    /// Its tags, read forgivingly (`crate::tags::words`).
     pub fn tags(&self) -> Vec<&str> {
-        self.list("tags")
+        crate::tags::words(self.list("tags"))
     }
 
     pub fn repos(&self) -> Vec<&str> {
@@ -206,6 +207,24 @@ impl Task {
         }
         let new_raw = frontmatter::set(&self.raw, &self.frontmatter, key, &value);
         self.commit(new_raw, Change::Field(key), |task| task.field(key) == Some(&value))
+    }
+
+    /// Its tags set to the words of `tags` (`crate::tags::words`), surgically: its `tags:` line
+    /// changed where it is, made after `status:` when it had none, gone once none are left.
+    pub fn set_tags(&mut self, tags: &[&str]) -> Result<(), EditError> {
+        let tags: Vec<String> = crate::tags::words(tags.iter().copied()).into_iter().map(str::to_string).collect();
+        let value = (!tags.is_empty()).then_some(Value::List(tags));
+        let fm = &self.frontmatter;
+        let new_raw = match (fm.get("tags"), &value, fm.get("status")) {
+            (None, None, _) => return Ok(()),
+            (Some(entry), None, _) => crate::text::splice(&self.raw, entry.span.clone(), ""),
+            (None, Some(value), Some(status)) => {
+                let line = format!("tags: {}{}", value.to_inline(), crate::text::line_ending(&self.raw));
+                crate::text::splice(&self.raw, status.span.end..status.span.end, &line)
+            }
+            (_, Some(value), _) => frontmatter::set(&self.raw, fm, "tags", value),
+        };
+        self.commit(new_raw, Change::Field("tags"), |task| task.field("tags") == value.as_ref())
     }
 
     pub fn set_title(&mut self, title: &str) -> Result<(), EditError> {
@@ -445,6 +464,48 @@ Requirements.
         assert_eq!((task.status(), task.assignee(), task.title()), (None, None, None));
         assert_eq!(task.tags(), ["solo"]);
         assert_eq!(task.repos(), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn tags_are_words_read_from_either_form() {
+        let tags = |line: &str| Task::from_raw(&format!("---\n{line}\n---\n")).tags().join(" ");
+        assert_eq!(tags("tags: solo"), "solo");
+        assert_eq!(tags("tags: [auth, backend]"), "auth backend");
+        assert_eq!(tags("tags:\n  - auth\n  - backend"), "auth backend");
+        assert_eq!(tags("tags: auth, backend"), "auth backend", "text with commas: its words");
+        assert_eq!(tags("tags: [two words, \"#web\"]"), "two words web", "a space makes two, a # is not the tag's");
+        assert_eq!(tags("tags: [Auth, auth, AUTH, ui]"), "Auth ui", "case kept as first written, once");
+        assert_eq!(tags("tags: [\"\", \" , \"]"), "");
+    }
+
+    #[test]
+    fn tags_are_written_on_one_line_after_the_status_and_go_when_emptied() {
+        let set = |raw: &str, tags: &[&str]| {
+            let mut task = Task::from_raw(raw);
+            task.set_tags(tags).unwrap();
+            task.to_raw().to_string()
+        };
+        let none = "---\nstatus: todo # here\nassignee: xd4v\n---\n\n# T\n";
+        assert_eq!(
+            set(none, &["app", "phase-5"]),
+            "---\nstatus: todo # here\ntags: [app, phase-5]\nassignee: xd4v\n---\n\n# T\n"
+        );
+        assert_eq!(set("---\nassignee: x\n---\n", &["app"]), "---\nassignee: x\ntags: [app]\n---\n", "no status: last");
+        assert_eq!(set("# T\n", &["app"]), "---\ntags: [app]\n---\n# T\n", "no frontmatter: one");
+        let tagged = "---\nstatus: todo\ntags: [app] # two words\nassignee: x\n---\n";
+        assert_eq!(
+            set(tagged, &["app", "#web", "Web", "a b,c"]),
+            "---\nstatus: todo\ntags: [app, web, a, b, c] # two words\nassignee: x\n---\n"
+        );
+        assert_eq!(set("---\ntags: solo\n---\n", &["solo", "duo"]), "---\ntags: [solo, duo]\n---\n");
+        assert_eq!(
+            set("---\ntags:\n  - a\n---\n", &["a", "b"]),
+            "---\ntags:\n  - a\n  - b\n---\n",
+            "a block list stays one"
+        );
+        assert_eq!(set(tagged, &[]), "---\nstatus: todo\nassignee: x\n---\n", "emptied: the line goes");
+        assert_eq!(set("---\ntags:\n  - a\nstatus: todo\n---\n", &[" , "]), "---\nstatus: todo\n---\n");
+        assert_eq!(set(none, &[]), none, "none to none: nothing written");
     }
 
     #[test]

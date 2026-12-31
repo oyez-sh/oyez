@@ -526,9 +526,10 @@ what to do, often which tool to call.
 - `` `{key}` is a string or a list of strings ``
 - `` `columns` is a list of strings ``
 - `` `repos` is a list of strings ``
+- `` `tags` is a list of strings ``
 - `` `fields` is an object of fields to set ``
 - `` name the `task`: outside an oyez pane there is none of its own ``
-- `nothing to update: give a status, title, fields or board`
+- `nothing to update: give a status, title, tags, fields or board`
 - `wait {most} seconds at most, then call wait_for_exit again: your turn comes back to you meanwhile`
 - `read {MAX_READ_LINES} lines at most at once`
 - `` `direction` is right or down, not `{other}` ``

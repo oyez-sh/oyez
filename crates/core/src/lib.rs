@@ -83,6 +83,7 @@ pub mod space;
 pub mod space_file;
 pub mod state;
 pub mod sync;
+pub mod tags;
 pub mod task;
 pub mod task_folder;
 pub mod task_names;

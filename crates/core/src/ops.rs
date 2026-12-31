@@ -46,6 +46,8 @@ pub struct NewTask<'a> {
     pub created: &'a str,
     /// The repos it works in (`repos:`), none if empty.
     pub repos: &'a [&'a str],
+    /// Its tags, after its template's.
+    pub tags: &'a [&'a str],
     /// What it starts as: the vault's `template.md`, else `template::DEFAULT`.
     pub template: &'a str,
 }
@@ -406,6 +408,13 @@ pub fn check_task(root: &Path, vault: &Vault, new: &NewTask<'_>) -> Result<Ready
         task.set_field("repos", Value::List(repos)).map_err(edit_refused)?;
         contents = task.to_raw().to_string();
     }
+    if !new.tags.is_empty() {
+        let mut task = Task::from_raw(&contents);
+        let theirs: Vec<String> = task.tags().into_iter().map(String::from).collect();
+        let tags: Vec<&str> = theirs.iter().map(String::as_str).chain(new.tags.iter().copied()).collect();
+        task.set_tags(&tags).map_err(edit_refused)?;
+        contents = task.to_raw().to_string();
+    }
     Ok(Ready { path: task_path(root, board.name(), &id), id, contents })
 }
 
@@ -630,10 +639,20 @@ fn apply(task: &mut Task, edits: &[Edit]) -> Result<(), EditError> {
     for edit in edits {
         match edit {
             Edit::Title(title) => task.set_title(title)?,
+            // However they are given, tags are written as tags (`Task::set_tags`).
+            Edit::Field(key, value) if key == "tags" => task.set_tags(&value_words(value))?,
             Edit::Field(key, value) => task.set_field(key, value.clone())?,
         }
     }
     Ok(())
+}
+
+/// A field's value as the words it holds: its items, or its text.
+fn value_words(value: &Value) -> Vec<&str> {
+    match value {
+        Value::Text(text) => vec![text.as_str()],
+        Value::List(items) => items.iter().map(String::as_str).collect(),
+    }
 }
 
 fn check_column(board: &Board, status: &str) -> Result<(), OpError> {

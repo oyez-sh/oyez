@@ -179,11 +179,9 @@ fn a_board_and_a_task_from_start_to_finish() {
     );
 
     let shown = vault.ok(&["task", "show", "undo-task-moves"]);
-    assert!(shown.starts_with("---\nstatus: doing\ncreated: "), "{shown}");
+    assert!(shown.starts_with("---\nstatus: doing\ntags: [ux, undo]\ncreated: "), "{shown}");
     assert!(
-        shown.contains(
-            "assignee: david\ntags: [ux, undo]\n---\n\n# Undo for task moves\n\n## Spec\nMoves can be undone.\n"
-        ),
+        shown.contains("assignee: david\n---\n\n# Undo for task moves\n\n## Spec\nMoves can be undone.\n"),
         "{shown}"
     );
 

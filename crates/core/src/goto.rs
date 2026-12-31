@@ -128,7 +128,30 @@ pub fn sections(
         let sections = [section("recent", recent_rows), section("boards", boards), section("other vaults", vaults)];
         return sections.into_iter().flatten().collect();
     }
-    // A branch names its task.
+    // `#auth drag`: the tasks tagged auth, by title; tasks only, a board having no tags.
+    let tagged = crate::tags::typed(query);
+    if !tagged.tags.is_empty() {
+        let mut found: Vec<(&Board, &TaskSummary)> =
+            tasks.into_iter().filter(|(_, task)| crate::tags::has(&task.tags, &tagged.tags)).collect();
+        if tagged.rest.is_empty() {
+            found.sort_by(|(_, a), (_, b)| b.modified.cmp(&a.modified).then(a.id.cmp(&b.id)));
+        } else {
+            found = ranked(&found, &tagged.rest);
+        }
+        let rows = found.into_iter().take(MAX_TASKS).map(row).collect();
+        return section("tasks", rows).into_iter().collect();
+    }
+    let found_tasks = ranked(&tasks, query).into_iter().take(MAX_TASKS).map(row).collect();
+    let found_boards = fuzzy::rank(query, &boards, |row| &row.name).into_iter().take(MAX_BOARDS).cloned().collect();
+    let found_vaults = fuzzy::rank(query, &vaults, |row| &row.name).into_iter().take(MAX_BOARDS).cloned().collect();
+    let sections =
+        [section("tasks", found_tasks), section("boards", found_boards), section("other vaults", found_vaults)];
+    sections.into_iter().flatten().collect()
+}
+
+/// The `tasks` whose title or id has the letters of `query` in order, best first; a branch
+/// (`task/<id>`) names its task.
+fn ranked<'a>(tasks: &[(&'a Board, &'a TaskSummary)], query: &str) -> Vec<(&'a Board, &'a TaskSummary)> {
     let typed = fuzzy::Query::new(query.strip_prefix("task/").unwrap_or(query));
     let best = |(_, task): &(&Board, &TaskSummary)| {
         let title = task.title.as_deref().map(|title| typed.score(title)).unwrap_or(None);
@@ -137,12 +160,7 @@ pub fn sections(
     let mut found: Vec<(i32, usize)> =
         tasks.iter().enumerate().filter_map(|(at, task)| best(task).map(|score| (score, at))).collect();
     found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let found_tasks = found.into_iter().take(MAX_TASKS).map(|(_, at)| row(tasks[at])).collect();
-    let found_boards = fuzzy::rank(query, &boards, |row| &row.name).into_iter().take(MAX_BOARDS).cloned().collect();
-    let found_vaults = fuzzy::rank(query, &vaults, |row| &row.name).into_iter().take(MAX_BOARDS).cloned().collect();
-    let sections =
-        [section("tasks", found_tasks), section("boards", found_boards), section("other vaults", found_vaults)];
-    sections.into_iter().flatten().collect()
+    found.into_iter().map(|(_, at)| tasks[at]).collect()
 }
 
 /// `task` opened: first in the recent list, once, the list kept to `RECENT_KEPT`.
@@ -291,6 +309,35 @@ mod tests {
         let both = sections(&vault(), &agents, &|_, _| None, &[], &[], "inf");
         assert_eq!(both.iter().map(|s| s.title).collect::<Vec<_>>(), ["boards"]);
         assert!(sections(&vault(), &agents, &|_, _| None, &[], &[], "zzz").is_empty(), "nothing matches");
+    }
+
+    #[test]
+    fn a_hash_word_finds_tasks_by_their_tags_the_rest_by_title() {
+        let mut vault = vault();
+        let at = |minutes: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(minutes * 60);
+        let tagged = [
+            ("boards/native-app/sign-in.md", "---\nstatus: todo\ntags: [App, auth]\n---\n# Sign in with GitHub\n", 5),
+            ("boards/native-app/drag-tags.md", "---\nstatus: todo\ntags: [app]\n---\n# Drag cards by tag\n", 7),
+            ("boards/infra/pricing.md", "---\nstatus: todo\ntags: [web]\n---\n# Drag the pricing page\n", 9),
+        ];
+        for (path, text, minutes) in tagged {
+            vault.apply(crate::vault::Change::Written {
+                path: path.into(),
+                contents: text.into(),
+                modified: Some(at(minutes)),
+            });
+        }
+        let agents = Agents::default();
+        let found = |query| sections(&vault, &agents, &|_, _| None, &[], &[], query);
+        let names =
+            |query| found(query).iter().flat_map(|s| s.rows.iter().map(|row| row.name.clone())).collect::<Vec<_>>();
+        assert_eq!(found("#app").iter().map(|s| s.title).collect::<Vec<_>>(), ["tasks"], "tasks only");
+        assert_eq!(names("#app"), ["Drag cards by tag", "Sign in with GitHub"], "the latest changed first");
+        assert_eq!(names("#ap"), names("#app"), "as it is typed");
+        assert_eq!(names("#app drag"), ["Drag cards by tag"], "narrowed by title");
+        assert_eq!(names("drag #AUTH"), Vec::<String>::new());
+        assert_eq!(names("#auth #app"), ["Sign in with GitHub"]);
+        assert!(found("#nothing").is_empty());
     }
 
     #[test]
