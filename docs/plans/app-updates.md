@@ -253,8 +253,10 @@ MEUCIQDf...base64...
    link) is said in coral, at the status bar's left, until a check finds it right:
    `oyez's update feed did not verify, ignored`.
 6. **Settings › General**: `Check for updates automatically` (on), with one line under it:
-   `oyez asks oyez.sh for the latest version at launch and every hour, and says the version you
-   run once a day. Nothing else is sent.` Off, only the menu checks.
+   `oyez looks for a new version at launch, then every hour. Once a day it sends the version you
+   run, and nothing else.` Off, only the menu checks, and the line says what that costs instead
+   (David, 31 December 2026): `oyez does not look for new versions on its own, so you may miss a
+   security fix. Check for updates, in the oyez menu, still looks.`
 
 ### The cask
 
