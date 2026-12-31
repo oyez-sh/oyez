@@ -26,7 +26,8 @@ const TASKS: usize = 500;
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
-const PALETTE: Palette = Palette { ansi: [0; 16], foreground: 0xffffff, background: 0, dim_foreground: 0x888888 };
+const PALETTE: Palette =
+    Palette { ansi: [0; 16], foreground: 0xffffff, background: 0, dim_foreground: 0x888888, link: 0x7c9cff };
 
 /// The files this process holds open now, as the kernel lists them.
 fn open_now() -> usize {

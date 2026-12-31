@@ -410,11 +410,11 @@ fn set_line(line: Option<Line>, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// An answer, or a restart asking, goes once seen for as long as a pull's note stays (you just
-/// asked, so it is seen), unless something else was said meanwhile; `then` is said in its place.
+/// An answer, or a restart asking, goes once seen for as long as every note said for a moment
+/// (you just asked, so it is seen), unless something else was said meanwhile; `then` is said in its place.
 fn fade(said: Option<Line>, then: Option<Line>, cx: &mut App) {
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(oyez_core::sync::PULLED_FADE).await;
+        cx.background_executor().timer(crate::theme::motion::NOTE_SAID).await;
         cx.update(|cx| {
             if cx.global::<State>().line == said {
                 set_line(then, cx);
@@ -528,21 +528,17 @@ fn on_disk() -> Option<Version> {
     core::bundle_version(&std::fs::read_to_string(Path::new(&plist)).ok()?)
 }
 
-/// The status bar's line of updates in coral, at its left, when there is one.
-pub fn failed_element(view: gpui::EntityId, window: &Window, cx: &App) -> Option<gpui::AnyElement> {
-    // Its words, then download (the release's page, to do it by hand), and what a tool printed
-    // behind copy output.
+/// An update that failed, as a notice: why, then Download (the release's page, to do it by hand),
+/// and what a tool printed behind Copy output.
+pub fn failed_notice(cx: &App) -> Option<crate::notices::Notice> {
     let (said, download) = match cx.try_global::<State>()?.line.clone()? {
         Line::Failed(said) => (said, false),
         Line::NotUpdated(said) => (said, true),
         _ => return None,
     };
-    let trouble = oyez_core::words::Trouble::read(&said);
+    let notice = crate::notices::Notice::new("update-failed", oyez_core::words::Trouble::read(&said));
     let act: crate::trouble::Act = std::rc::Rc::new(|_, cx| cx.open_url(core::LATEST));
-    let download = download.then(|| crate::trouble::Action { label: "download", act });
-    let element =
-        crate::trouble::element(&trouble, "update-failed".into(), view, download.into_iter().collect(), window, cx);
-    Some(element)
+    Some(if download { notice.action(crate::trouble::Action::new("Download", act)) } else { notice })
 }
 
 /// The status bar's line of updates in the quiet tone, at its right, when there is one; a release
@@ -750,6 +746,23 @@ fn public_key(key: &str) -> Option<CFRetained<SecKey>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn an_answer_goes_after_a_moment_and_a_restart_asking_gives_way_to_restart(cx: &mut gpui::TestAppContext) {
+        let line = |cx: &mut gpui::TestAppContext| cx.update(|cx| cx.global::<State>().line.clone());
+        cx.update(|cx| {
+            cx.set_global(State::default());
+            set_line(Some(Line::Answer("oyez is up to date".into())), cx);
+        });
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID);
+        cx.run_until_parked();
+        assert_eq!(line(cx), None, "said for as long as every note said for a moment");
+        let to = Version::parse("0.4.0").unwrap();
+        cx.update(|cx| set_line(Some(Line::RestartAsks { to, said: "2 agents working".into() }), cx));
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID);
+        cx.run_until_parked();
+        assert_eq!(line(cx), Some(Line::Installed(to)));
+    }
 
     // Two keys made for these tests alone, their private halves thrown away once they had signed
     // `LINE`: never the feed's.

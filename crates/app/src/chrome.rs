@@ -15,6 +15,9 @@ pub struct Chrome {
     pub main: Option<Slot>,
     /// What the status bar says.
     pub status: Option<Slot>,
+    /// What needs you, as notices at the main area's bottom right, over what is there
+    /// (`oyez-notice`).
+    pub notices: Option<Slot>,
     /// The sidebar's list: the boards.
     pub sidebar: Option<Slot>,
     /// The title bar's breadcrumb: where you are.
@@ -65,6 +68,7 @@ impl Default for Chrome {
         Chrome {
             main: None,
             status: None,
+            notices: None,
             sidebar: None,
             breadcrumb: None,
             actions: None,
@@ -85,6 +89,7 @@ impl Render for Chrome {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = self.main.as_ref().map(|main| main(window, cx));
         let status = self.status.as_ref().map(|status| status(window, cx));
+        let notices = self.notices.as_ref().filter(|_| !self.bare).map(|notices| notices(window, cx));
         let boards = self.sidebar.as_ref().map(|sidebar| sidebar(window, cx));
         let breadcrumb = self.breadcrumb.as_ref().map(|breadcrumb| breadcrumb(window, cx));
         let actions = self.actions.as_ref().map(|actions| actions(window, cx));
@@ -147,6 +152,7 @@ impl Render for Chrome {
                         div()
                             .flex_1()
                             .min_w_0()
+                            .relative()
                             .flex()
                             .flex_col()
                             .child(
@@ -159,7 +165,8 @@ impl Render for Chrome {
                                     })
                                     .children(main),
                             )
-                            .when(!self.bare, |column| column.child(status_bar(status))),
+                            .when(!self.bare, |column| column.child(status_bar(status)))
+                            .children(notices.map(notices_corner)),
                     ),
             )
     }
@@ -398,6 +405,20 @@ fn sidebar(boards: Option<AnyElement>, help: AnyElement) -> impl IntoElement {
                 ))
                 .child(help),
         )
+}
+
+/// The notices, at the main area's bottom right above the status bar, `NOTICE_EDGE` from each; drawn
+/// after what is under them, so they are over it.
+fn notices_corner(notices: AnyElement) -> impl IntoElement {
+    div()
+        .absolute()
+        .left(px(NOTICE_EDGE))
+        .right(px(NOTICE_EDGE))
+        .bottom(px(STATUS_BAR_HEIGHT + NOTICE_EDGE))
+        .flex()
+        .flex_col()
+        .items_end()
+        .child(gpui::deferred(notices).with_priority(1))
 }
 
 /// One line of meta text tall even when it has nothing to say, so it meets the sidebar's bottom row.

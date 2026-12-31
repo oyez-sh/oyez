@@ -16,6 +16,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape as VteCursorShape, Cursor
 
 use crate::graphics::{self, PLACEHOLDER};
 use crate::keys::{Modes, MouseMode};
+use crate::links;
 
 /// The colours a terminal draws with, as `0xRRGGBB`. The app fills it from its theme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub struct Palette {
     pub background: u32,
     /// Text drawn dim (SGR 2) in the default colour.
     pub dim_foreground: u32,
+    /// What a ⌘-click opens, lit before ⌘ is held (`links::lit`), over the program's colour.
+    pub link: u32,
 }
 
 /// A stretch of one row drawn in one style.
@@ -232,15 +235,22 @@ pub fn scroll_to_bottom<L: EventListener>(term: &mut Term<L>) {
 
 /// Every row, whatever changed: after an edit alacritty's damage does not know about.
 pub fn frame_all<L: EventListener>(term: &mut Term<L>, palette: &Palette) -> Frame {
-    take_frame(term, palette, true)
+    frame_naming(term, palette, true, |_| false)
 }
 
 /// The rows that changed since the last call, then marks everything drawn.
 pub fn frame<L: EventListener>(term: &mut Term<L>, palette: &Palette) -> Frame {
-    take_frame(term, palette, false)
+    frame_naming(term, palette, false, |_| false)
 }
 
-fn take_frame<L: EventListener>(term: &mut Term<L>, palette: &Palette, all: bool) -> Frame {
+/// As `frame` (`all`: `frame_all`), what a ⌘-click opens lit (`links::lit`), the tasks it may name
+/// being those `task` says.
+pub fn frame_naming<L: EventListener>(
+    term: &mut Term<L>,
+    palette: &Palette,
+    all: bool,
+    task: impl Fn(&str) -> bool,
+) -> Frame {
     let (columns, lines) = (term.columns(), term.screen_lines());
     let (full, mut damaged): (bool, Vec<usize>) = match term.damage() {
         TermDamage::Partial(damage) if !all => (false, damage.map(|bounds| bounds.line).collect()),
@@ -249,11 +259,11 @@ fn take_frame<L: EventListener>(term: &mut Term<L>, palette: &Palette, all: bool
     term.reset_damage();
     damaged.sort_unstable();
     damaged.dedup();
-    let (rows, tiles) = damaged
+    damaged.retain(|line| *line < lines);
+    let (rows, tiles) = lit_rows(term, &damaged, task)
         .into_iter()
-        .filter(|line| *line < lines)
-        .map(|line| {
-            let (runs, tiles) = row_parts(term, line, palette);
+        .map(|(line, lit)| {
+            let (runs, tiles) = parts(term, line, palette, &lit);
             ((line, runs), (line, tiles))
         })
         .unzip();
@@ -477,6 +487,41 @@ fn dim(colour: u32, background: u32) -> u32 {
     channel(16) << 16 | channel(8) << 8 | channel(0)
 }
 
+/// The rows to draw for the `damaged` ones (in order), each with the columns lit on it: a row
+/// wrapped onto or from a damaged one is drawn again too, since a link across them may have changed
+/// with it. Nothing is lit on a full-screen program's screen: it draws every cell itself.
+fn lit_rows<L: EventListener>(
+    term: &Term<L>,
+    damaged: &[usize],
+    task: impl Fn(&str) -> bool,
+) -> Vec<(usize, Vec<Range<usize>>)> {
+    if term.mode().contains(TermMode::ALT_SCREEN) {
+        return damaged.iter().map(|line| (*line, Vec::new())).collect();
+    }
+    let (lines, offset) = (term.screen_lines() as i32, term.grid().display_offset() as i32);
+    let mut rows = Vec::with_capacity(damaged.len());
+    // The first line not yet drawn: a line read with one before it is not read again.
+    let mut next = 0;
+    for &line in damaged {
+        if (line as i32) < next {
+            continue;
+        }
+        let Some((first, end)) = wrapped(term, line) else {
+            rows.push((line, Vec::new()));
+            next = line as i32 + 1;
+            continue;
+        };
+        let lit = spans_of(term, first, end, &links::lit(&plain_text(term, first, end), &task));
+        let (first, last) = ((first.0 + offset).max(next), (end.0 + offset).min(lines - 1));
+        for row in first..=last {
+            let columns = lit.iter().filter(|(on, _)| *on == row).map(|(_, columns)| columns.clone()).collect();
+            rows.push((row as usize, columns));
+        }
+        next = last + 1;
+    }
+    rows
+}
+
 /// The runs of one row of the viewport (0 is the top). Blank cells at the end with the default
 /// background are left out: nothing to draw there.
 pub fn row<L: EventListener>(term: &Term<L>, line: usize, palette: &Palette) -> Vec<Run> {
@@ -485,6 +530,16 @@ pub fn row<L: EventListener>(term: &Term<L>, line: usize, palette: &Palette) -> 
 
 /// A row's runs, and the image placeholders on it.
 pub fn row_parts<L: EventListener>(term: &Term<L>, line: usize, palette: &Palette) -> (Vec<Run>, Vec<Tile>) {
+    parts(term, line, palette, &[])
+}
+
+/// As `row_parts`, the `lit` columns in the palette's link colour.
+fn parts<L: EventListener>(
+    term: &Term<L>,
+    line: usize,
+    palette: &Palette,
+    lit: &[Range<usize>],
+) -> (Vec<Run>, Vec<Tile>) {
     let grid = term.grid();
     let cells = &grid[Line(line as i32 - grid.display_offset() as i32)];
     let mut runs: Vec<Run> = Vec::new();
@@ -502,8 +557,11 @@ pub fn row_parts<L: EventListener>(term: &Term<L>, line: usize, palette: &Palett
             (run.text, run.columns) = (" ".into(), 1);
             continue;
         }
-        let columns = if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
-        let style = Style::of(cell, term.colors(), palette);
+        let columns = width(cell);
+        let mut style = Style::of(cell, term.colors(), palette);
+        if lit.iter().any(|columns| columns.contains(&column)) && !cell.flags.contains(Flags::HIDDEN) {
+            style.foreground = palette.link;
+        }
         let run = match runs.last_mut() {
             Some(run) if Style::from(&*run) == style && run.column + run.columns == column => run,
             _ => {
@@ -789,44 +847,23 @@ impl Glance {
 
 /// The screen line `line` as text, with the lines it wraps from and into (bounded).
 pub fn text_line<L: EventListener>(term: &Term<L>, line: usize) -> TextLine {
-    let grid = term.grid();
-    let offset = grid.display_offset() as i32;
-    let (top, bottom, last) = (grid.topmost_line(), grid.bottommost_line(), Column(grid.columns() - 1));
-    let wraps = |line: Line| grid[line][last].flags.contains(Flags::WRAPLINE);
-    let here = Line(line as i32 - offset);
-    if here < top || here > bottom {
-        return TextLine::default();
-    }
-    let (mut first, mut end) = (here, here);
-    while (end.0 - first.0) as usize + 1 < MAX_WRAPPED_LINES && first > top && wraps(Line(first.0 - 1)) {
-        first = Line(first.0 - 1);
-    }
-    while (end.0 - first.0) as usize + 1 < MAX_WRAPPED_LINES && end < bottom && wraps(end) {
-        end = Line(end.0 + 1);
-    }
+    let Some((first, end)) = wrapped(term, line) else { return TextLine::default() };
     let mut text = TextLine::default();
     let mut links: Vec<alacritty_terminal::term::cell::Hyperlink> = Vec::new();
-    for grid_line in first.0..=end.0 {
-        let cells = &grid[Line(grid_line)];
-        for column in 0..grid.columns() {
-            let cell = &cells[Column(column)];
-            if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-                continue;
+    for (line, column, cell) in text_cells(term, first, end) {
+        let link = cell.hyperlink().map(|link| match links.iter().position(|known| *known == link) {
+            Some(index) => index,
+            None => {
+                links.push(link);
+                links.len() - 1
             }
-            let link = cell.hyperlink().map(|link| match links.iter().position(|known| *known == link) {
-                Some(index) => index,
-                None => {
-                    links.push(link);
-                    links.len() - 1
-                }
-            });
-            let at = |width| TextCell { line: grid_line + offset, column, width, link };
-            text.text.push(as_text(cell.c));
-            text.cells.push(at(if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 }));
-            for c in cell.zerowidth().into_iter().flatten() {
-                text.text.push(*c);
-                text.cells.push(at(0));
-            }
+        });
+        let at = |width| TextCell { line, column, width, link };
+        text.text.push(as_text(cell.c));
+        text.cells.push(at(width(cell)));
+        for c in cell.zerowidth().into_iter().flatten() {
+            text.text.push(*c);
+            text.cells.push(at(0));
         }
     }
     // The blank end of the last line is not text.
@@ -836,6 +873,79 @@ pub fn text_line<L: EventListener>(term: &Term<L>, line: usize) -> TextLine {
     }
     text.links = links.iter().map(|link| link.uri().to_string()).collect();
     text
+}
+
+/// The grid lines the screen line `line` wraps from and into (bounded), if it is in the grid.
+fn wrapped<L: EventListener>(term: &Term<L>, line: usize) -> Option<(Line, Line)> {
+    let grid = term.grid();
+    let (top, bottom, last) = (grid.topmost_line(), grid.bottommost_line(), Column(grid.columns() - 1));
+    let wraps = |line: Line| grid[line][last].flags.contains(Flags::WRAPLINE);
+    let here = Line(line as i32 - grid.display_offset() as i32);
+    if here < top || here > bottom {
+        return None;
+    }
+    let (mut first, mut end) = (here, here);
+    while (end.0 - first.0) as usize + 1 < MAX_WRAPPED_LINES && first > top && wraps(Line(first.0 - 1)) {
+        first = Line(first.0 - 1);
+    }
+    while (end.0 - first.0) as usize + 1 < MAX_WRAPPED_LINES && end < bottom && wraps(end) {
+        end = Line(end.0 + 1);
+    }
+    Some((first, end))
+}
+
+/// The text of grid lines `first` to `end`, character for character as `text_line` reads it,
+/// without where each is: what is lit is read from it, the cells only once something is.
+fn plain_text<L: EventListener>(term: &Term<L>, first: Line, end: Line) -> String {
+    let mut text = String::with_capacity(term.columns() * (end.0 - first.0 + 1) as usize);
+    for (_, _, cell) in text_cells(term, first, end) {
+        text.push(as_text(cell.c));
+        text.extend(cell.zerowidth().into_iter().flatten());
+    }
+    text
+}
+
+/// Where runs of `plain_text`'s characters (in order) are drawn, one span per line, as
+/// `TextLine::spans` says: read off the grid again, only for a line with something lit.
+fn spans_of<L: EventListener>(term: &Term<L>, first: Line, end: Line, chars: &[Range<usize>]) -> Spans {
+    let mut spans = Spans::new();
+    let Some(last) = chars.last().map(|range| range.end) else { return spans };
+    let (mut index, mut range) = (0, chars.iter().peekable());
+    for (line, column, cell) in text_cells(term, first, end) {
+        let count = 1 + cell.zerowidth().map_or(0, <[char]>::len);
+        while range.next_if(|range| range.end <= index).is_some() {}
+        if let Some(lit) = range.peek().filter(|lit| lit.start < index + count) {
+            let end = column + width(cell);
+            match spans.last_mut() {
+                // The same run, on the same line: its span goes on.
+                Some((on, columns)) if *on == line && columns.end == column && lit.start < index => columns.end = end,
+                _ => spans.push((line, column..end)),
+            }
+        }
+        index += count;
+        if index >= last {
+            break;
+        }
+    }
+    spans
+}
+
+/// The cells of grid lines `first` to `end` as text reads them, each with its screen line and
+/// column: a wide character once, its spacer passed over.
+fn text_cells<L: EventListener>(term: &Term<L>, first: Line, end: Line) -> impl Iterator<Item = (i32, usize, &Cell)> {
+    let grid = term.grid();
+    let offset = grid.display_offset() as i32;
+    (first.0..=end.0)
+        .flat_map(move |line| {
+            let cells = &grid[Line(line)];
+            (0..grid.columns()).map(move |column| (line + offset, column, &cells[Column(column)]))
+        })
+        .filter(|(_, _, cell)| !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER))
+}
+
+/// The columns a cell's character covers.
+fn width(cell: &Cell) -> usize {
+    if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 }
 }
 
 /// Drops the blank end of a row: spaces on the default background, with no line through them.
@@ -943,6 +1053,7 @@ pub(crate) mod tests {
         foreground: 0xe6e6ea,
         background: 0x0e0f13,
         dim_foreground: 0x8b8d98,
+        link: 0x7c9cff,
     };
 
     /// The image placeholders on screen, by line.
@@ -1304,6 +1415,72 @@ pub(crate) mod tests {
         // cell): an idle frame costs at most that one row.
         let idle = frame(&mut term, &PALETTE);
         assert_eq!(idle.rows.iter().map(|(line, _)| *line).collect::<Vec<_>>(), [2]);
+    }
+
+    /// A vault with `fix-auth`.
+    fn fix_auth(written: &str) -> bool {
+        written == "task/fix-auth"
+    }
+
+    /// A run as (column, text, foreground, bold).
+    type Drawn = (usize, String, u32, bool);
+
+    /// Each row's runs in a frame.
+    fn drawn(frame: &Frame) -> Vec<(usize, Vec<Drawn>)> {
+        let runs = |runs: &[Run]| runs.iter().map(|r| (r.column, r.text.clone(), r.foreground, r.bold)).collect();
+        frame.rows.iter().map(|(line, row)| (*line, runs(row))).collect()
+    }
+
+    #[test]
+    fn a_url_and_a_task_named_are_drawn_in_the_link_colour_over_the_program_s() {
+        let mut term = term("on \x1b[1;32mtask/fix-auth\x1b[0m\r\nhttps://a.io ok");
+        let rows = drawn(&frame_naming(&mut term, &PALETTE, true, fix_auth));
+        let (fg, link) = (PALETTE.foreground, PALETTE.link);
+        assert_eq!(
+            rows[0].1,
+            [(0, "on ".into(), fg, false), (3, "task/fix-auth".into(), link, true)],
+            "its weight kept"
+        );
+        assert_eq!(rows[1].1, [(0, "https://a.io".into(), link, false), (12, " ok".into(), fg, false)]);
+        let plain = drawn(&frame_naming(&mut super::tests::term("on task/fix-auth"), &PALETTE, true, |_| false));
+        assert_eq!(plain[0].1, [(0, "on task/fix-auth".into(), fg, false)], "no such task");
+    }
+
+    #[test]
+    fn a_link_wrapped_onto_the_next_row_lights_both_rows_as_it_is_written() {
+        let mut term = term("aaaaaaaaaaaaaaa task/fix-");
+        let link = PALETTE.link;
+        let first = drawn(&frame_naming(&mut term, &PALETTE, false, fix_auth));
+        assert!(first.iter().all(|(_, runs)| runs.iter().all(|run| run.2 != link)), "not yet a task");
+        feed(&mut term, "auth");
+        let rows = drawn(&frame_naming(&mut term, &PALETTE, false, fix_auth));
+        let row = |line: usize| rows.iter().find(|(l, _)| *l == line).map(|(_, runs)| runs.clone());
+        let fg = PALETTE.foreground;
+        assert_eq!(
+            row(0),
+            Some(vec![(0, "aaaaaaaaaaaaaaa ".into(), fg, false), (16, "task".into(), link, false)]),
+            "its first row drawn again, though only the second changed"
+        );
+        assert_eq!(row(1), Some(vec![(0, "/fix-auth".into(), link, false)]));
+    }
+
+    #[test]
+    fn what_is_lit_is_drawn_where_text_line_says_it_is() {
+        // Wide characters, a combining mark, and a line wrapped onto the next.
+        let term = term("漢 e\u{301} https://a.io/字 task/fix-auth z");
+        let (first, end) = wrapped(&term, 0).expect("on screen");
+        let text = text_line(&term, 0);
+        let lit = links::lit(&plain_text(&term, first, end), fix_auth);
+        assert_eq!(lit.len(), 2, "{lit:?}");
+        let expected: Spans = lit.iter().flat_map(|chars| text.spans(chars.clone())).collect();
+        assert_eq!(spans_of(&term, first, end, &lit), expected);
+    }
+
+    #[test]
+    fn a_full_screen_program_s_screen_is_its_own() {
+        let mut term = term("\x1b[?1049htask/fix-auth");
+        let rows = drawn(&frame_naming(&mut term, &PALETTE, true, fix_auth));
+        assert_eq!(rows[0].1, [(0, "task/fix-auth".into(), PALETTE.foreground, false)]);
     }
 
     #[test]

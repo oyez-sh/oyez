@@ -64,7 +64,12 @@ pub fn report_it(cx: &mut App) {
     }
 }
 
-/// The report said, gone from the status bar and not said at the next launch.
+/// Closed without a look: not said again either; the report stays where it was kept.
+pub fn forget(cx: &mut App) {
+    said(cx);
+}
+
+/// The report said, gone from its notice and not said at the next launch.
 fn said(cx: &mut App) -> Option<PathBuf> {
     let report = notice(cx)?;
     cx.set_global(Notice(None));

@@ -59,6 +59,10 @@ pub struct Options {
     pub earlier: Vec<Kept>,
 }
 
+/// Whether a word names a task of the vault shown (decisions.md §6): asked on the UI thread, per
+/// word that could be one on a row drawn.
+pub type Names = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 pub struct Session {
     /// Its program; none for a session it is fed (`Session::fed`).
     pid: Option<u32>,
@@ -76,6 +80,8 @@ pub struct Session {
     clearing: Arc<Clearing>,
     /// The next frame carries every row: set after an edit alacritty's damage does not see.
     redraw_all: AtomicBool,
+    /// What names a task, as its rows light them (`screen::frame_naming`): none until it is told.
+    names: Mutex<Option<Names>>,
     /// The images its program placed, shared with the reader thread.
     images: Arc<Mutex<graphics::Store>>,
     /// What its screen showed earlier and drew over, kept by the reader (`core::earlier`).
@@ -683,6 +689,7 @@ impl Session {
             scrolled: AtomicBool::new(false),
             clearing,
             redraw_all: AtomicBool::new(false),
+            names: Mutex::new(None),
             images,
             earlier,
         })
@@ -733,6 +740,7 @@ impl Session {
             scrolled: AtomicBool::new(false),
             clearing,
             redraw_all: AtomicBool::new(false),
+            names: Mutex::new(None),
             images: Arc::new(Mutex::new(graphics::Store::default())),
             earlier: Arc::default(),
         }
@@ -805,10 +813,18 @@ impl Session {
             screen::clear_history(&mut term);
             self.redraw_all.store(true, Ordering::Relaxed);
         }
-        match self.redraw_all.swap(false, Ordering::Relaxed) {
-            true => screen::frame_all(&mut term, &self.palette),
-            false => screen::frame(&mut term, &self.palette),
-        }
+        let names = lock(&self.names).clone();
+        let all = self.redraw_all.swap(false, Ordering::Relaxed);
+        screen::frame_naming(&mut term, &self.palette, all, |written| {
+            names.as_ref().is_some_and(|names| names(written))
+        })
+    }
+
+    /// What names a task from now on: every row is read again, and lit as it says.
+    pub fn set_names(&self, names: Option<Names>) {
+        *lock(&self.names) = names;
+        self.redraw_all.store(true, Ordering::Relaxed);
+        self.wakeup.signal();
     }
 
     /// Clears the screen and keeps the scrollback (⇧⌘K); see `screen::clear_keep_scrollback`.

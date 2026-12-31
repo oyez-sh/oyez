@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oyez · links in a pane, blue before ⌘</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+body{margin:0;background:var(--ground);font-family:'JetBrains Mono',ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+a{color:var(--you);text-decoration:none}a:hover{color:var(--you-hover)}
+@keyframes breathe{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes blink{50%{opacity:0}}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;display:inline-block}
+.thinking{background:var(--agent);animation:breathe 2.4s ease-in-out infinite}
+.waiting{background:var(--you)}
+.caret{display:inline-block;width:7px;height:14px;vertical-align:-2px;background:var(--text);animation:blink 1.1s steps(1) infinite}
+.term{margin:0;padding:16px;font:inherit;font-size:12px;line-height:1.7;color:var(--text);white-space:pre;overflow:hidden;font-variant-ligatures:none}
+.m{color:var(--text-secondary)}
+/* Programs' colours: the theme's terminal::PALETTE (ansi red, green, yellow, blue, cyan). */
+.red{color:#C4615B}.green{color:#93B87A}.yellow{color:#CFAE63}.blue{color:#6A82B5}.cyan{color:#74AEAE}
+.b{font-weight:var(--semibold)}
+/* A link at rest: blue text, no underline. */
+.ln{color:var(--you)}
+/* ⌘ held over it: the blue hairline at the foot of its text, the hand. */
+.lc{color:var(--you);text-decoration:underline 1px var(--you);text-underline-offset:4px;cursor:pointer}
+/* ⌘ held over a path (today's, unchanged): the hairline appears. */
+.hold{text-decoration:underline 1px var(--you);text-underline-offset:4px;cursor:pointer}
+.ptr{display:inline-block;width:0;position:relative}.ptr svg{position:absolute;left:-6px;top:2px}
+.tabs{display:flex;align-items:stretch;height:34px;flex:none;background:var(--strip);border-bottom:1px solid var(--hairline);font-size:12px;color:var(--text-secondary)}
+.tab{all:unset;display:flex;align-items:center;gap:8px;padding:0 14px;border-right:1px solid var(--hairline);position:relative;white-space:nowrap;color:var(--text);background:var(--ground)}
+.tab::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--ground)}
+.state{margin-left:auto;padding:0 16px;display:flex;align-items:center}
+.window{width:1200px;display:flex;flex-direction:column;background:var(--ground);border:1px solid var(--hairline);color:var(--text);font-size:14px;line-height:1.5}
+.panes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--hairline)}
+.pane{display:flex;flex-direction:column;background:var(--ground);min-width:0}
+.bar{display:flex;align-items:center;gap:4px 16px;padding:8px 16px;border-top:1px solid var(--hairline);font-size:12px;white-space:nowrap}
+.right{margin-left:auto;min-width:0;display:inline-flex;gap:16px;color:var(--text-secondary)}
+.goes{margin-left:auto;min-width:0;display:inline-flex;align-items:center;gap:8px;color:var(--text-secondary)}.goes b{font-weight:var(--regular);color:var(--text)}
+.cap{margin:0 0 8px;color:var(--text-secondary)}
+.lg td{padding:10px 24px 10px 0;border-bottom:1px solid var(--hairline);vertical-align:top}
+@media (prefers-reduced-motion:reduce){.thinking,.caret{animation:none}}
+</style>
+</head>
+<body>
+<div style="min-height: 900px; box-sizing: border-box; padding: 48px; background: var(--ground); color: var(--text-secondary); font-size: 12px; line-height: 1.6">
+<p style="margin: 0 0 4px; font-size: 14px; color: var(--text)">links in a pane, blue before ⌘</p>
+<p style="margin: 0 0 32px; max-width: 720px">What a ⌘-click opens is blue in a terminal pane before ⌘ is held: a task named on a row, and a URL. There is no underline until ⌘ is held over it, with the hand, as today. Paths are not blue (yet): they need the disk, and would turn half a <span style="color: var(--text)">git status</span> blue; ⌘ still finds them.</p>
+
+<p class="cap">a space: a shell, and an agent's reply</p>
+<div class="window" style="margin-bottom: 40px">
+<div class="panes">
+<section class="pane">
+<div class="tabs"><span class="tab">zsh</span></div>
+<pre class="term"><span class="m">~/vault/work/oyez/pane-links-blue/oyez $</span> ls
+Cargo.toml  <span class="blue b">crates</span>  <span class="blue b">docs</span>  <span class="blue b">mockups</span>  README.md  rustfmt.toml
+<span class="m">~/vault/work/oyez/pane-links-blue/oyez $</span> git status
+On branch <span class="ln">task/pane-links-blue</span>
+Changes not staged for commit:
+        <span class="red">modified:   crates/app/src/terminal_view.rs</span>
+        <span class="red">modified:   crates/terminal/src/links.rs</span>
+
+<span class="m">~/vault/work/oyez/pane-links-blue/oyez $</span> git push -u origin <span class="ln">task/pane-links-blue</span>
+remote:
+remote: Create a pull request for '<span class="ln">task/pane-links-blue</span>' on GitHub by visiting:
+remote:      <span class="ln">https://github.com/oyez-sh/oyez/pull/new/task/pane-links-blue</span>
+remote:
+To github.com:oyez-sh/oyez.git
+ * [new branch]      <span class="ln">task/pane-links-blue</span> -&gt; <span class="ln">task/pane-links-blue</span>
+
+<span class="m">~/vault/work/oyez/pane-links-blue/oyez $</span> cargo test -p oyez-terminal links
+running 31 tests
+test links::tests::a_bare_id_with_a_dash_is_blue ... <span class="red">FAILED</span>
+test links::tests::a_single_word_id_is_plain ... <span class="green">ok</span>
+
+failures:
+---- links::tests::a_bare_id_with_a_dash_is_blue stdout ----
+thread 'links::tests::a_bare_id_with_a_dash_is_blue' panicked at
+crates/terminal/src/links.rs:712:9:
+assertion `left == right` failed
+  left: []
+ right: [4..12]
+
+test result: <span class="red">FAILED</span>. 30 passed; 1 failed; finished in 0.02s
+<span class="m">~/vault/work/oyez/pane-links-blue/oyez $</span> <span class="caret"></span></pre>
+</section>
+<section class="pane">
+<div class="tabs"><span class="tab"><span class="dot waiting"></span>Claude Opus 5.5 high</span><span class="state">waiting on you</span></div>
+<pre class="term"><span class="m">read</span>   crates/terminal/src/links.rs
+<span class="m">read</span>   crates/core/src/task_names.rs
+<span class="m">edit</span>   crates/terminal/src/links.rs  <span class="m">+48 −0</span>
+<span class="m">run</span>    cargo test -p oyez-terminal links  <span class="m">ok · 2.1s</span>
+
+The rule is in, and its test passes. A bare id lights up
+only when it cannot be a word: <span class="ln">fix-auth</span> and <span class="ln">m5-4</span> are
+blue, work, money and roadmap stay plain, as the spec of
+<span class="ln">oyez/pane-links-blue</span> asks. keystroke-to-grid is no task,
+so it stays plain too.
+
+The budget case streams 10,000 lines naming <span class="ln">task/m5-4</span>
+and <span class="ln">oyez/fix-auth</span>; a keystroke still reaches the grid
+in 0.4 ms.
+
+The scroll region bug it hit was fixed upstream:
+<span class="ln">https://github.com/alacritty/alacritty/pull/8214</span>
+
+Should I add <span class="ln">landing-page/site-pane-links</span> for the site
+to follow, or leave it to you?
+
+<span class="m">›</span> <span class="caret"></span></pre>
+</section>
+</div>
+<footer class="bar">
+<span style="display: inline-flex; align-items: center; gap: 8px"><span class="dot thinking"></span>2 agents working</span>
+<span aria-hidden="true" style="color: var(--quiet)">·</span>
+<a href="#" style="display: inline-flex; align-items: center; gap: 8px"><span class="dot waiting"></span>1 waiting on you</a>
+<span class="right"><span>task/pane-links-blue</span><span>1 ahead of main</span></span>
+</footer>
+</div>
+
+<p class="cap">text a program coloured itself: blue over its colour, its weight kept</p>
+<div class="window" style="width: 720px; margin-bottom: 40px"><pre class="term"><span class="m">$</span> git branch
+  main
+<span class="green">*</span> <span class="ln">task/pane-links-blue</span>
+  <span class="ln">task/fix-auth</span>
+<span class="m">$</span> git log --oneline --decorate -1
+<span class="yellow">a41c2e9</span> <span class="yellow">(</span><span class="cyan b">HEAD -&gt; </span><span class="ln b">task/pane-links-blue</span><span class="yellow">)</span> feat: blue task ids</pre></div>
+
+<p class="cap">under the pointer</p>
+<div style="width: 1200px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 40px">
+<div class="window" style="width: 720px"><pre class="term" style="padding: 12px 16px">Should I add <span class="ln">landing-page/site-pane-links</span> for the site to follow?</pre></div>
+<p class="cap" style="margin: -4px 0 4px">at rest: blue, no underline</p>
+
+<div class="window" style="width: 720px"><pre class="term" style="padding: 12px 16px">Should I add <span class="ln">landing-<span class="ptr"><svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M1 1v12l3-3 2 5 2-1-2-5h4z" fill="var(--text)" stroke="var(--ground)" stroke-width="1"></path></svg></span>page/site-pane-links</span> for the site to follow?</pre></div>
+<p class="cap" style="margin: -4px 0 4px">the pointer over it, no ⌘: as at rest, the arrow; a click selects, as anywhere in a pane</p>
+
+<div class="window" style="width: 720px"><pre class="term" style="padding: 12px 16px">Should I add <span class="lc">landing-<span class="ptr"><svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M4.5 1.5a1 1 0 0 1 2 0V7l.1-1.6a1 1 0 0 1 2 .1V7.2l.1-1a1 1 0 0 1 2 .2v1.4l.1-.6a1 1 0 0 1 2 .3V11a4 4 0 0 1-4 4H7.2a4 4 0 0 1-3.1-1.5L1.3 10a1 1 0 0 1 1.5-1.3l1.7 1.6z" fill="var(--text)" stroke="var(--ground)" stroke-width="1"></path></svg></span>page/site-pane-links</span> for the site to follow?</pre>
+<footer class="bar"><span style="display: inline-flex; align-items: center; gap: 8px"><span class="dot thinking"></span>2 agents working</span><span class="goes">open <b>site-pane-links</b></span></footer></div>
+<p class="cap" style="margin: -4px 0 4px">⌘ held over it: the blue hairline under it, the pointer a hand, the status bar says what opens</p>
+
+<div class="window" style="width: 720px"><pre class="term" style="padding: 12px 16px"><span class="red">modified:   <span class="hold">crates/terminal/<span class="ptr"><svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M4.5 1.5a1 1 0 0 1 2 0V7l.1-1.6a1 1 0 0 1 2 .1V7.2l.1-1a1 1 0 0 1 2 .2v1.4l.1-.6a1 1 0 0 1 2 .3V11a4 4 0 0 1-4 4H7.2a4 4 0 0 1-3.1-1.5L1.3 10a1 1 0 0 1 1.5-1.3l1.7 1.6z" fill="var(--text)" stroke="var(--ground)" stroke-width="1"></path></svg></span>src/links.rs</span></span></pre>
+<footer class="bar"><span style="display: inline-flex; align-items: center; gap: 8px"><span class="dot thinking"></span>2 agents working</span><span class="goes">open <b>~/vault/work/oyez/pane-links-blue/oyez/crates/terminal/src/links.rs</b></span></footer></div>
+<p class="cap" style="margin: -4px 0 4px">⌘ held over a path, not blue: the same, as today</p>
+</div>
+
+<table class="lg" style="border-collapse: collapse; width: 100%; max-width: 1200px">
+<tr><td style="color: var(--text); width: 10ch">blue</td><td>a task named on a row (<span style="color: var(--text)">board/id</span>, <span style="color: var(--text)">task/&lt;id&gt;</span>, or a bare id holding a <span style="color: var(--text)">-</span> or a digit) that is a task in this vault, and a URL written out</td></tr>
+<tr><td style="color: var(--text); width: 10ch">plain</td><td>a bare id that could be a word (<span style="color: var(--text)">work</span>, <span style="color: var(--text)">roadmap</span>: ⌘ still finds it), a word that names no task (<span style="color: var(--text)">keystroke-to-grid</span>), a path, an address without its scheme (<span style="color: var(--text)">github.com:oyez-sh/oyez.git</span>), a link a program printed (OSC 8: its address is not on screen, so ⌘ finds it, as today)</td></tr>
+<tr><td style="color: var(--text); width: 10ch">look</td><td>the text in <span style="color: var(--text)">--you</span>, over the program's own colour, its weight and style kept; no underline. A task's name inside a URL is the URL's: one link</td></tr>
+<tr><td style="color: var(--text); width: 10ch">pointer</td><td>without ⌘, nothing changes over it: a plain click in a pane selects or goes to its program. With ⌘, as today for anything a ⌘-click opens: the blue hairline at its foot, a hand, and the status bar's <span style="color: var(--text)">open …</span> (<span style="color: var(--text)">oyez-link-address</span>)</td></tr>
+<tr><td style="color: var(--text); width: 10ch">when</td><td>a row is read when it changes, and the rows on screen again when a task is created, renamed or deleted; restored history lights up as it is drawn</td></tr>
+<tr><td style="color: var(--text); width: 10ch">full screen</td><td>proposed: nothing is blue on a full-screen program's screen (vim, an agent's own UI drawn there): it draws every cell itself. ⌘ still finds what is under the pointer</td></tr>
+</table>
+</div>
+</body>
+</html>

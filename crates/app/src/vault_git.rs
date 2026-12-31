@@ -280,7 +280,7 @@ impl Committer {
     fn fade(&mut self, cx: &mut Context<Self>) {
         self._fade = (self.active && self.lasting()).then(|| {
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(sync::PULLED_FADE).await;
+                cx.background_executor().timer(crate::theme::motion::NOTE_SAID).await;
                 let _ = this.update(cx, |committer, cx| {
                     committer.synced = None;
                     committer._fade = None;
@@ -388,9 +388,11 @@ mod tests {
         let pulled = Some(Said::Pulled { changes: 1, assigned: vec![] });
         assert_eq!(said(&committer, cx), pulled);
         // What the pull wrote wakes a job of its own, which finds nothing new: the note stays,
-        // and nothing went to the network for it.
+        // and nothing went to the network for it. The window behind meanwhile, so the note's while
+        // waits for it.
         let fetched = || std::fs::metadata(vault.0.join(".git/FETCH_HEAD")).unwrap().modified().unwrap();
         let before = fetched();
+        committer.update(cx, |committer, cx| committer.activated(false, cx));
         std::thread::sleep(Duration::from_millis(20));
         let heard = heard_by(cx, &model);
         crate::watch::changed(&vault.0.join("boards/b/sam.md"));
@@ -400,9 +402,12 @@ mod tests {
         assert!(committer.read_with(cx, |committer, _| !committer.busy));
         assert_eq!(said(&committer, cx), pulled, "said for its while, not until the next sync");
         assert_eq!(fetched(), before, "nothing committed: no sync");
-        cx.executor().advance_clock(oyez_core::sync::PULLED_FADE);
+        committer.update(cx, |committer, cx| committer.activated(true, cx));
         cx.run_until_parked();
-        assert_eq!(said(&committer, cx), None, "it fades");
+        assert_eq!(said(&committer, cx), pulled, "back in front: said for its while from now");
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID);
+        cx.run_until_parked();
+        assert_eq!(said(&committer, cx), None, "it fades, as every note said for a moment");
     }
 
     #[gpui::test]
@@ -433,14 +438,14 @@ mod tests {
         let clash = Clash { file: "boards/b/old.md".into(), who: "Sam".into(), kind: ClashKind::BothChanged };
         assert_eq!(said(&committer, cx), Some(Said::Clashed(vec![clash])));
         assert!(std::fs::read_to_string(vault.0.join("boards/b/old.md")).unwrap().contains("doing"), "yours kept");
-        cx.executor().advance_clock(oyez_core::sync::PULLED_FADE * 3);
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID * 6);
         cx.run_until_parked();
         assert!(said(&committer, cx).is_some(), "away: still said");
         committer.update(cx, |committer, cx| committer.activated(true, cx));
         cx.run_until_parked();
         assert!(!committer.read_with(cx, |committer, _| committer.busy));
         assert!(said(&committer, cx).is_some(), "back: said for its while");
-        cx.executor().advance_clock(oyez_core::sync::PULLED_FADE);
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID);
         cx.run_until_parked();
         assert!(said(&committer, cx).is_none(), "seen: it goes");
     }

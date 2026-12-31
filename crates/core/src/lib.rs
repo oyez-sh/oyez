@@ -56,6 +56,7 @@ pub mod looked;
 pub mod machine;
 pub mod markdown;
 pub mod merge;
+pub mod meta_line;
 pub mod moving;
 pub mod news;
 pub mod notify;

@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 use common::TempDir;
 use oyez_core::watch::{Event, Watcher};
 
-/// Every path reported until `done` holds, for up to five seconds.
+/// Every path reported until `done` holds, for up to 30 s: real time, as the app's tests
+/// (`test_support::HANG`). On a loaded Mac events only come later: 5 s failed checks run three at
+/// once (`lighter-checks`).
 fn until(events: &mpsc::Receiver<Vec<Event>>, done: impl Fn(&[Event]) -> bool) -> Vec<Event> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut seen = Vec::new();
     while !done(&seen) {
         let left = deadline.saturating_duration_since(Instant::now());

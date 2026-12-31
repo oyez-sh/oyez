@@ -32,6 +32,7 @@ mod menu_bar;
 mod move_flow;
 mod new_board;
 mod new_task;
+mod notices;
 mod notifications;
 mod own_thread;
 mod palette;
