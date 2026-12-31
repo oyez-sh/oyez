@@ -84,6 +84,7 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary)}
 <button type="button" role="menuitemradio" aria-checked="false" class="mi" style="background: var(--hover)">review</button>
 <button type="button" role="menuitemradio" aria-checked="false" class="mi">done</button>
 </div></div>
+<button type="button" role="menuitem" class="mi draft" data-draft="Tags…: opens the new task sheet's field in the menu's place">Tags…</button>
 <div style="height: 1px; margin: 4px 0; background: var(--hairline)"></div>
 <button type="button" role="menuitem" class="mi">Delete task<span>⌘⌫</span></button>
 </div></article>
@@ -93,13 +94,16 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary)}
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">in-progress<span>2</span></h2><button type="button" class="ic" aria-label="in-progress options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in in-progress" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
 
-<article id="drag-cards" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
+<article id="drag-cards" style="position: relative; padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
 <span class="dot thinking" style="grid-column: 1; grid-row: 1"></span>
 <a href="oyez-space.html" style="grid-column: 2; grid-row: 1; color: var(--text); font-weight: 600">Drag tasks between columns</a>
 
 <img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
 <span class="meta seen" style="grid-column: 2 / 4; grid-row: 2">drag-cards · 2 agents, 1 needs permission · 12m</span>
-
+<div class="draft" data-draft="Tags… chosen: the field where the menu was; ↵ keeps them, Escape leaves them as they were" role="dialog" aria-label="Tags of drag-cards" style="position: absolute; z-index: 4; width: 260px; padding: 8px; box-sizing: border-box; background: var(--sheet); border: 1px solid var(--hairline); border-radius: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 8px; font-size: 14px; top: 34px; left: 96px">
+<span style="display: flex; align-items: center; height: 32px; padding: 0 10px; border: 1px solid var(--you); border-radius: 4px"><input type="text" value="app ui" aria-label="tags" style="all: unset; flex: 1"></span>
+<span style="font-size: 12px; color: var(--text-secondary); padding: 0 2px">by spaces or commas · ↵ keeps</span>
+</div>
 </article>
 
 <article id="task-store" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
