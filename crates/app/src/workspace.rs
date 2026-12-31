@@ -17,7 +17,7 @@ use oyez_core::machine::Machine;
 use oyez_core::space::PaneId;
 use oyez_core::task::TaskId;
 use oyez_core::task_folder::{self, Folder};
-use oyez_core::vault::task_path;
+use oyez_core::vault::{Vault, task_path};
 use oyez_core::windows::{self, Location};
 use oyez_core::words::Trouble;
 
@@ -1887,18 +1887,25 @@ impl Workspace {
             return;
         }
         let vault = self.model.read(cx).vault();
-        let exists = |place: &Location| match place {
-            Location::Board(board)
-            | Location::BoardFile(board)
-            | Location::Done(board)
-            | Location::ReposFile(board) => vault.board(board).is_some(),
-            Location::Space(task) => vault.find(task).is_ok(),
-        };
+        let exists = |place: &Location| still_there(vault, place);
         let moved = if forward { self.history.forward(exists).is_some() } else { self.history.back(exists).is_some() };
         if moved {
             self.show(window, cx);
             self.save_location(cx);
         }
+    }
+
+    /// ⌘W on the done timeline, a page you visit: back where you were, as ⌘[ goes, and it leaves
+    /// the history, so ⌘[ and ⌘] never land on it again; its board when nothing is behind it.
+    fn close_timeline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Location::Done(board) = self.current().clone() else { return };
+        if self.sheet.is_some() {
+            return;
+        }
+        let vault = self.model.read(cx).vault();
+        self.history.close(|place| still_there(vault, place), Location::Board(board));
+        self.show(window, cx);
+        self.save_location(cx);
     }
 
     /// A space whose task is gone (deleted, renamed by hand) gives way to its board; the space
@@ -3031,6 +3038,16 @@ impl Workspace {
     }
 }
 
+/// Whether a place is still there to go back or forward to: its board, its task.
+fn still_there(vault: &Vault, place: &Location) -> bool {
+    match place {
+        Location::Board(board) | Location::BoardFile(board) | Location::Done(board) | Location::ReposFile(board) => {
+            vault.board(board).is_some()
+        }
+        Location::Space(task) => vault.find(task).is_ok(),
+    }
+}
+
 fn focus_space(space: &Entity<SpaceView>, window: &mut Window, cx: &mut App) {
     if let Some(handle) = space.read(cx).focused_handle(cx) {
         window.focus(&handle, cx);
@@ -3113,6 +3130,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|w, _: &ShowCommands, window, cx| w.open_palette(Mode::Commands, window, cx)))
             .on_action(cx.listener(|w, _: &SearchVault, window, cx| w.open_palette(Mode::Search, window, cx)))
             .on_action(cx.listener(|w, _: &DoneTimeline, window, cx| w.open_timeline(window, cx)))
+            .on_action(cx.listener(|w, _: &CloseTab, window, cx| w.close_timeline(window, cx)))
             .on_action(cx.listener(|w, _: &EditReposFile, window, cx| w.edit_repos_file(window, cx)))
             .on_action(cx.listener(|w, _: &EditBoardYml, window, cx| w.edit_board_file(window, cx)))
             .on_action(cx.listener(|w, _: &GoBack, window, cx| w.step(false, window, cx)))
@@ -3554,6 +3572,32 @@ mod tests {
         cx.simulate_keystrokes("cmd-[");
         settle(cx);
         assert_eq!(here(&workspace, cx), Location::Done("b".into()), "and back");
+    }
+
+    #[gpui::test]
+    fn command_w_closes_the_done_timeline_back_where_you_were_and_it_leaves_the_history(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(&[
+            ("boards/b/board.yml", "columns: [todo, done]\n"),
+            ("boards/b/open.md", "---\nstatus: todo\n---\n# Open\n"),
+        ]);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        workspace.update_in(cx, |w, window, cx| w.open_task(&task("open"), window, cx));
+        settle(cx);
+        workspace.update_in(cx, |w, window, cx| w.open_timeline(window, cx));
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Done("b".into()));
+        cx.simulate_keystrokes("cmd-w");
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Space(task("open")), "where it was opened from");
+        cx.simulate_keystrokes("cmd-]");
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Space(task("open")), "not ahead any more");
+        cx.simulate_keystrokes("cmd-[");
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Board("b".into()));
+        cx.simulate_keystrokes("cmd-]");
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Space(task("open")), "forward skips it");
     }
 
     #[gpui::test]

@@ -45,6 +45,29 @@ impl History {
         Some(self.current())
     }
 
+    /// Closes the place here, a page you visit (the done timeline): it leaves the history, behind
+    /// and ahead, and here is the nearest earlier place that `exists`, else `otherwise`.
+    pub fn close(&mut self, exists: impl Fn(&Location) -> bool, otherwise: Location) -> &Location {
+        let closed = self.current().clone();
+        let landing = (0..self.at).rev().find(|&i| self.places[i] != closed && exists(&self.places[i]));
+        let landing = landing.unwrap_or_else(|| {
+            self.places[self.at] = otherwise;
+            self.at
+        });
+        // What is left, never the same place twice in a row (a board either side of it).
+        let mut kept: Vec<Location> = Vec::with_capacity(self.places.len());
+        for (i, place) in std::mem::take(&mut self.places).into_iter().enumerate() {
+            if place != closed && kept.last() != Some(&place) {
+                kept.push(place);
+            }
+            if i == landing {
+                self.at = kept.len() - 1;
+            }
+        }
+        self.places = kept;
+        self.current()
+    }
+
     /// Board `from` renamed `to`: every place of it, behind and ahead and here, is of `to`.
     pub fn rename_board(&mut self, from: &str, to: &str) {
         for place in &mut self.places {
@@ -139,6 +162,46 @@ mod tests {
         stuck.go(space("deleted"));
         assert_eq!(stuck.back(|_| false), None, "nowhere left to go: stay");
         assert_eq!(stuck.current(), &space("deleted"));
+    }
+
+    #[test]
+    fn a_place_closed_leaves_the_history_back_where_you_were() {
+        let done = || Location::Done("core".into());
+        let mut history = History::new(board("core"), None);
+        history.go(done());
+        history.go(space("fix-auth"));
+        history.go(done());
+        assert_eq!(history.close(ALL, board("core")), &space("fix-auth"), "where it was opened from");
+        assert_eq!(history.forward(ALL), None, "not ahead");
+        assert_eq!(history.back(ALL), Some(&board("core")), "nor behind, wherever it was");
+        assert_eq!(history.back(ALL), None);
+        assert_eq!(history.forward(ALL), Some(&space("fix-auth")));
+    }
+
+    #[test]
+    fn a_place_closed_keeps_what_was_ahead_of_it_and_never_the_same_place_twice_in_a_row() {
+        let done = || Location::Done("core".into());
+        let mut history = History::new(board("core"), None);
+        history.go(done());
+        history.go(board("core"));
+        history.go(space("fix-auth"));
+        history.back(ALL);
+        history.back(ALL);
+        assert_eq!(history.close(ALL, board("web")), &board("core"));
+        assert_eq!(history.back(ALL), None, "the board once, not twice");
+        assert_eq!(history.forward(ALL), Some(&space("fix-auth")));
+    }
+
+    #[test]
+    fn a_place_closed_with_nothing_before_it_gives_way_to_what_is_said() {
+        let done = || Location::Done("core".into());
+        let mut alone = History::new(done(), None);
+        assert_eq!(alone.close(ALL, board("core")), &board("core"), "nothing before it");
+        assert_eq!(alone.back(ALL), None);
+        let mut gone = History::new(board("web"), None);
+        gone.go(done());
+        assert_eq!(gone.close(|place| place != &board("web"), board("core")), &board("core"), "what is before it gone");
+        assert_eq!(gone.back(ALL), Some(&board("web")), "kept, as back keeps it");
     }
 
     #[test]

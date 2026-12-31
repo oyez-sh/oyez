@@ -446,7 +446,8 @@ impl Render for TimelineView {
             .id("timeline")
             .debug_selector(|| "timeline".into())
             .track_focus(&self.focus)
-            .key_context("Board")
+            // A board's keys, and ⌘W closes it (`Workspace::close_timeline`).
+            .key_context("Board Timeline")
             .on_action(cx.listener(|view, _: &SelectUp, _, cx| view.step(-1, cx)))
             .on_action(cx.listener(|view, _: &SelectDown, _, cx| view.step(1, cx)))
             .on_action(cx.listener(|view, _: &SelectTop, _, cx| view.select_end(false, cx)))
