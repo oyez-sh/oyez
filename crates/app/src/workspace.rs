@@ -127,7 +127,8 @@ pub struct Workspace {
     /// Moves whose hook failed, until retried or moved on.
     stopped: HashMap<TaskId, Stopped>,
     /// Each task's last run of hooks, in a pane of its own (`hooks_pane`): shown in its space
-    /// while it is open, kept while it runs or failed, until its next move replaces it.
+    /// while it is open, kept until its next move replaces it, or until ⌘W closes it once ended
+    /// (`run_closed`), when a failure's Show output has nothing left to show.
     runs: HashMap<TaskId, (Entity<HooksPane>, Subscription)>,
     /// Tasks whose pane rang the bell while their space was out of view.
     rang: BTreeSet<TaskId>,
