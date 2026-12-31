@@ -5689,17 +5689,9 @@ mod tests {
         gpui::SharedString,
         &mut VisualTestContext,
     ) {
-        use oyez_core::agents::{Detail, Report};
         let (vault, workspace, cx) = failing_move(cx);
         let space = workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).cloned().unwrap());
-        let terminal = space.read_with(cx, |space, _| space.terminal(PaneId(0)).cloned().unwrap());
-        assert!(until(cx, &|cx| !terminal.read_with(cx, |t, _| t.screen_text()).trim().is_empty()), "its shell up");
-        let agents = workspace.read_with(cx, |w, cx| w.model.read(cx).agents().clone());
-        agents.update(cx, |agents, cx| {
-            let claude = Detail { harness: Some("claude".into()), ..Detail::default() };
-            let now = std::time::SystemTime::now();
-            agents.report_with(&task("fix-auth"), PaneId(0), Report::Working, claude, now, cx).unwrap();
-        });
+        let terminal = claude_works_in(&workspace, &space, PaneId(0), cx);
         you_move(&workspace, cx, "done");
         assert!(until(cx, &|cx| cx.debug_bounds("hooks-send").is_some()), "send to the agent, at its foot");
         let agent = match send_words(&space, cx) {
@@ -5707,6 +5699,25 @@ mod tests {
             other => panic!("{other:?}"),
         };
         (vault, workspace, space, terminal, agent, cx)
+    }
+
+    /// Claude Code working in `pane` of fix-auth's space, once its shell is up: that pane's terminal.
+    fn claude_works_in(
+        workspace: &Entity<Workspace>,
+        space: &Entity<SpaceView>,
+        pane: PaneId,
+        cx: &mut VisualTestContext,
+    ) -> Entity<crate::terminal_view::TerminalView> {
+        use oyez_core::agents::{Detail, Report};
+        let terminal = space.read_with(cx, |space, _| space.terminal(pane).cloned().unwrap());
+        assert!(until(cx, &|cx| !terminal.read_with(cx, |t, _| t.screen_text()).trim().is_empty()), "its shell up");
+        let agents = workspace.read_with(cx, |w, cx| w.model.read(cx).agents().clone());
+        agents.update(cx, |agents, cx| {
+            let claude = Detail { harness: Some("claude".into()), ..Detail::default() };
+            let now = std::time::SystemTime::now();
+            agents.report_with(&task("fix-auth"), pane, Report::Working, claude, now, cx).unwrap();
+        });
+        terminal
     }
 
     /// What the failure's foot says of sending its output.
@@ -5776,16 +5787,8 @@ mod tests {
         // Another agent starts: what the last send missed is let go, and it goes to this one.
         cx.simulate_keystrokes("cmd-t");
         settle(cx);
-        let opened = (1..10).map(PaneId).find(|pane| space.read_with(cx, |space, _| space.terminal(*pane).is_some()));
-        let pane = opened.expect("a new pane");
-        let terminal = space.read_with(cx, |space, _| space.terminal(pane).cloned().unwrap());
-        assert!(until(cx, &|cx| !terminal.read_with(cx, |t, _| t.screen_text()).trim().is_empty()), "its shell up");
-        let agents = workspace.read_with(cx, |w, cx| w.model.read(cx).agents().clone());
-        agents.update(cx, |agents, cx| {
-            let claude = oyez_core::agents::Detail { harness: Some("claude".into()), ..Default::default() };
-            let now = std::time::SystemTime::now();
-            agents.report_with(&task("fix-auth"), pane, oyez_core::agents::Report::Working, claude, now, cx).unwrap();
-        });
+        let pane = space.read_with(cx, |space, _| space.focused_tab());
+        let terminal = claude_works_in(&workspace, &space, pane, cx);
         let sendable =
             |cx: &mut VisualTestContext| matches!(send_words(&space, cx), Some(SendFoot::Link { missed: None, .. }));
         assert!(until(cx, &sendable), "{:?}", send_words(&space, cx));
