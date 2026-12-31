@@ -4,7 +4,7 @@
 
 use gpui::{
     AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    ParentElement, Styled, Subscription, Window, div, px,
 };
 use gpui_base::input::{EditorState, Input, InputEvent, InputState};
 
@@ -68,8 +68,12 @@ pub fn bar<V: 'static>(
     close: fn(&mut V, &mut Window, &mut Context<V>),
     cx: &mut Context<V>,
 ) -> AnyElement {
-    fn button(selector: &'static str, icon: &'static str) -> gpui::Stateful<gpui::Div> {
-        crate::chrome::icon_button_sized(selector.into(), selector.into(), icon, layout::FIND_ICON)
+    fn button(
+        selector: &'static str,
+        icon: &'static str,
+        click: impl crate::chrome::Click,
+    ) -> gpui::Stateful<gpui::Div> {
+        crate::chrome::icon_button_sized(selector.into(), selector.into(), icon, layout::FIND_ICON, click)
     }
     div()
         .id("find-bar")
@@ -102,26 +106,29 @@ pub fn bar<V: 'static>(
         .child(
             div()
                 .flex()
-                .child(
-                    crate::hints::hinted(
-                        button("find-previous", "icons/chevron-up.svg"),
+                .child(crate::hints::hinted(
+                    button(
                         "find-previous",
-                        crate::keymap::Command::FindPrevious,
-                    )
-                    .on_click(cx.listener(move |owner, _, _, cx| step(owner, false, cx))),
-                )
-                .child(
-                    crate::hints::hinted(
-                        button("find-next", "icons/chevron-down.svg"),
+                        "icons/chevron-up.svg",
+                        cx.listener(move |owner, _, _, cx| step(owner, false, cx)),
+                    ),
+                    "find-previous",
+                    crate::keymap::Command::FindPrevious,
+                ))
+                .child(crate::hints::hinted(
+                    button(
                         "find-next",
-                        crate::keymap::Command::FindNext,
-                    )
-                    .on_click(cx.listener(move |owner, _, _, cx| step(owner, true, cx))),
-                )
-                .child(
-                    button("find-close", "icons/close.svg")
-                        .on_click(cx.listener(move |owner, _, window, cx| close(owner, window, cx))),
-                ),
+                        "icons/chevron-down.svg",
+                        cx.listener(move |owner, _, _, cx| step(owner, true, cx)),
+                    ),
+                    "find-next",
+                    crate::keymap::Command::FindNext,
+                ))
+                .child(button(
+                    "find-close",
+                    "icons/close.svg",
+                    cx.listener(move |owner, _, window, cx| close(owner, window, cx)),
+                )),
         )
         .into_any_element()
 }

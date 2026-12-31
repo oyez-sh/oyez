@@ -443,9 +443,9 @@ impl Render for Palette {
                     "palette-close".into(),
                     "icons/close.svg",
                     layout::SHEET_CLOSE_ICON,
+                    cx.listener(|_, _, _, cx| cx.emit(PaletteEvent::Closed)),
                 )
-                .mr(px(layout::SHEET_CLOSE_MARGIN))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(PaletteEvent::Closed))),
+                .mr(px(layout::SHEET_CLOSE_MARGIN)),
             );
         let (title_y, title_x) = layout::PALETTE_TITLE_PAD;
         let (row_y, row_x) = layout::PALETTE_ROW_PAD;

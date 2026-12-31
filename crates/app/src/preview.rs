@@ -727,10 +727,14 @@ fn washed(
 
 /// The one icon to the other mode (David, 5 December 2026): the eye while editing, the pencil while
 /// previewing; `ids`, the control's while editing and while previewing (its hint's place).
-pub fn switch(previewing: bool, ids: (&'static str, &'static str)) -> Stateful<gpui::Div> {
+pub fn switch(
+    previewing: bool,
+    ids: (&'static str, &'static str),
+    click: impl crate::chrome::Click,
+) -> Stateful<gpui::Div> {
     let size = (layout::PANE_ICON_BUTTON, layout::PANE_ICON);
     let (id, icon) = if previewing { (ids.1, "icons/edit.svg") } else { (ids.0, "icons/preview.svg") };
-    let switch = crate::chrome::toggle_button_sized(id, icon, false, size);
+    let switch = crate::chrome::toggle_button_sized(id, icon, false, size, click);
     crate::hints::hinted(switch, id, crate::keymap::Command::TogglePreview)
 }
 

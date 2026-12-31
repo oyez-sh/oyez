@@ -127,10 +127,10 @@ impl Render for NewBoardSheet {
                     "new-board-close".into(),
                     "icons/close.svg",
                     layout::SHEET_CLOSE_ICON,
+                    cx.listener(|_, _, _, cx| cx.emit(BoardSheetEvent::Close)),
                 )
                 .ml_auto()
-                .mr(px(layout::SHEET_CLOSE_MARGIN))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(BoardSheetEvent::Close))),
+                .mr(px(layout::SHEET_CLOSE_MARGIN)),
             );
         let name = self.name.read(cx).value().trim().to_string();
         let folder = if name.is_empty() { "boards/".to_string() } else { format!("boards/{name}") };

@@ -1167,17 +1167,17 @@ fn header(
                     format!("column-more-{index}"),
                     "icons/more.svg",
                     layout::COLUMN_ICON,
+                    move |_, _, cx| {
+                        let _ = more.update(cx, |view, cx| {
+                            view.menu = None;
+                            view.column_menu = Some(index);
+                            cx.notify();
+                        });
+                    },
                 )
                 .ml_auto()
                 .my(px(vertical))
-                .mr(px(right))
-                .on_click(move |_, _, cx| {
-                    let _ = more.update(cx, |view, cx| {
-                        view.menu = None;
-                        view.column_menu = Some(index);
-                        cx.notify();
-                    });
-                }),
+                .mr(px(right)),
             )
         })
         .when(open, |header| {
@@ -1189,12 +1189,12 @@ fn header(
                     format!("column-new-task-{index}"),
                     "icons/plus.svg",
                     layout::COLUMN_ICON,
+                    move |_, _, cx| {
+                        let _ = board.update(cx, |_, cx| cx.emit(NewTaskIn(name.clone())));
+                    },
                 )
                 .my(px(vertical))
-                .mr(px(right))
-                .on_click(move |_, _, cx| {
-                    let _ = board.update(cx, |_, cx| cx.emit(NewTaskIn(name.clone())));
-                }),
+                .mr(px(right)),
             )
         })
 }

@@ -256,8 +256,11 @@ impl TaskFileView {
     /// then one icon to the other mode (David, 5 December 2026): the eye while editing, the
     /// pencil while previewing.
     pub fn header_right_element(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let switch = preview::switch(self.preview, ("task-file-preview", "task-file-edit"))
-            .on_click(cx.listener(|view, _, window, cx| view.set_preview(!view.preview, window, cx)));
+        let switch = preview::switch(
+            self.preview,
+            ("task-file-preview", "task-file-edit"),
+            cx.listener(|view, _, window, cx| view.set_preview(!view.preview, window, cx)),
+        );
         let clash = div()
             .flex()
             .gap(px(space::S16))

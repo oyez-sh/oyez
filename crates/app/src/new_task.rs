@@ -462,10 +462,10 @@ impl Render for NewTaskSheet {
                     "new-task-close".into(),
                     "icons/close.svg",
                     layout::SHEET_CLOSE_ICON,
+                    cx.listener(|_, _, _, cx| cx.emit(SheetEvent::Close)),
                 )
                 .ml_auto()
-                .mr(px(layout::SHEET_CLOSE_MARGIN))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(SheetEvent::Close))),
+                .mr(px(layout::SHEET_CLOSE_MARGIN)),
             );
         let body = div()
             .p(px(layout::SHEET_PAD))
