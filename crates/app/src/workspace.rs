@@ -806,7 +806,7 @@ impl Workspace {
     pub fn entered(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
         // Told to its agents' next turns, once a move (seen again going where the move under way
         // goes, it is the same one).
-        if !self.moves.get(&entered.task).is_some_and(|moving| moving.to == entered.status) {
+        if !self.latest_move(&entered.task).is_some_and(|moving| moving.to == entered.status) {
             let (from, by_person) = (Some(entered.from.as_str()), entered.here);
             self.tell_news(cx, |news| news.moved(&entered.task, from, &entered.status, by_person));
         }
@@ -1161,8 +1161,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Seen again going where the move under way goes: the same move, run once.
-        if self.moves.get(task).is_some_and(|current| current.to == to) {
+        // Seen again going where the last move goes: the same move, run once. One there before the
+        // move waiting its turn is a move again (to done, back to doing, on to done).
+        if self.latest_move(task).is_some_and(|latest| latest.to == to) {
             return;
         }
         let vault = self.model.read(cx).vault();
@@ -1244,6 +1245,11 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// A task's last move: the one waiting its turn, else the one under way.
+    fn latest_move(&self, task: &TaskId) -> Option<&Moving> {
+        self.moves_next.get(task).or_else(|| self.moves.get(task))
     }
 
     /// The next step of a task's move: its next hook run, asked about first unless trusted; with
@@ -5251,6 +5257,34 @@ mod tests {
         you_move(&workspace, cx, "done");
         assert!(until(cx, &|cx| asked(&workspace, cx).is_some()));
         assert_eq!(asked(&workspace, cx).as_deref(), Some("2 of 2 \u{b7} touch $OYEZ_VAULT/ran-push"));
+    }
+
+    #[gpui::test]
+    fn moved_back_and_on_again_while_its_hooks_run_it_is_a_move_again_run_and_told(cx: &mut TestAppContext) {
+        // Runs until told to end, or its vault is gone: never past its test.
+        let hook =
+            "until test -f $OYEZ_VAULT/go || ! test -d $OYEZ_VAULT; do sleep 0.05; done; echo x >> $OYEZ_VAULT/ran";
+        let vault = TempDir::vault(&[
+            (
+                "boards/b/board.yml",
+                &*format!("columns: [todo, doing, done]\nhooks:\n  on_status:\n    done:\n      - {hook}\n"),
+            ),
+            ("boards/b/fix-auth.md", "---\nstatus: doing\n---\n# Fix auth\n"),
+        ]);
+        let trusted = oyez_core::hook_trust::Trusted { board: "b".into(), column: "done".into(), cmd: hook.into() };
+        oyez_core::hook_trust::trust(&vault.0, &trusted).unwrap();
+        let (workspace, cx) = workspace(cx, &vault, None);
+        you_move(&workspace, cx, "done");
+        assert!(until(cx, &|cx| card(&workspace, cx).0 == RowState::Automating));
+        // Back to doing by hand, then on to done again, its first run still under way.
+        crate::test_support::write(vault.0.join("boards/b/fix-auth.md"), "---\nstatus: doing\n---\n# Fix auth\n");
+        assert!(until(cx, &|cx| column(&workspace, cx) == "doing"));
+        you_move(&workspace, cx, "done");
+        crate::test_support::write(vault.0.join("go"), "");
+        assert!(until(cx, &|_| read(&vault, "ran") == "x\nx\n"), "ran for each arrival in done");
+        let agents = workspace.read_with(cx, |w, cx| w.model.read(cx).agents().clone());
+        let heard = agents.update(cx, |agents, _| agents.news().turn(&task("fix-auth"), PaneId(0))).unwrap();
+        assert_eq!(heard.matches("from doing to done").count(), 2, "each told to its agent: {heard}");
     }
 
     /// `fix-auth`'s card: its dot and what it says it is doing.
