@@ -356,7 +356,13 @@ impl BoardView {
             .debug_selector(|| "task-tags-edit".into())
             .p(px(layout::TAGS_EDIT_PAD))
             .gap(px(layout::TAGS_EDIT_PAD))
-            .on_mouse_down_out(cx.listener(|view, _, window, cx| view.keep_tags(window, cx)))
+            // A click away keeps them; one on the offers under the field is the field's.
+            .on_mouse_down_out(cx.listener(|view, event: &gpui::MouseDownEvent, window, cx| {
+                let on_offers = view.tagging.as_ref().is_some_and(|t| t.field.read(cx).over_offers(event.position));
+                if !on_offers {
+                    view.keep_tags(window, cx);
+                }
+            }))
             .child(tagging.field.clone())
             .child(
                 div()
@@ -2372,6 +2378,15 @@ mod tests {
         cx.simulate_keystrokes("down enter");
         drawn(cx);
         assert!(cx.debug_bounds("task-tags-edit").is_some(), "the offer taken, not the field done");
+        // An offer under the field's panel, clicked: taken, the field still open.
+        cx.simulate_keystrokes("cmd-a backspace");
+        cx.simulate_input("web u");
+        drawn(cx);
+        let (offer, panel) = (bounds(cx, "tags-offer-1"), bounds(cx, "task-tags-edit"));
+        assert!(offer.center().y > panel.bottom(), "the case: below the panel, {offer:?} {panel:?}");
+        cx.simulate_click(offer.center(), gpui::Modifiers::default());
+        drawn(cx);
+        assert!(cx.debug_bounds("task-tags-edit").is_some(), "a click on an offer is not a click away");
         cx.simulate_keystrokes("enter");
         drawn(cx);
         assert!(cx.debug_bounds("task-tags-edit").is_none());

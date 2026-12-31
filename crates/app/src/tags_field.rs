@@ -2,9 +2,13 @@
 //! tags offered under it as the last one is typed, most used first (`core::tags::offered`). ↑ and
 //! ↓ light one, Return or a click takes it; Return with none offered is the field's `Entered`.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Render, SharedString, Styled, Subscription, Window, deferred, div, px,
+    App, AppContext, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Window,
+    canvas, deferred, div, px,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
 use oyez_core::tags;
@@ -24,6 +28,8 @@ pub struct TagsField {
     known: Vec<(String, usize)>,
     /// The offer lit, among those shown.
     lit: usize,
+    /// Where its offers were last drawn, while they show: they hang past what holds the field.
+    offers_at: Rc<Cell<Option<Bounds<Pixels>>>>,
     _typing: Subscription,
 }
 
@@ -48,7 +54,7 @@ impl TagsField {
             },
             _ => {}
         });
-        TagsField { input, known, lit: 0, _typing: typing }
+        TagsField { input, known, lit: 0, offers_at: Rc::default(), _typing: typing }
     }
 
     /// The tags typed, as words (`tags::words`).
@@ -61,6 +67,11 @@ impl TagsField {
     #[cfg(test)]
     pub fn text(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()
+    }
+
+    /// Whether `at` is on its offers: a click there is the field's, not a click away from it.
+    pub fn over_offers(&self, at: Point<Pixels>) -> bool {
+        self.offers_at.get().is_some_and(|offers| offers.contains(&at))
     }
 
     /// The tags it offers for what is typed.
@@ -116,26 +127,32 @@ impl Render for TagsField {
         let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
         let offered = if focused { self.offered(cx) } else { Vec::new() };
         let lit = self.lit.min(offered.len().saturating_sub(1));
-        let offers =
-            (!offered.is_empty()).then(|| {
-                let items = offered.into_iter().enumerate().map(|(index, (tag, count))| {
-                    let said = oyez_core::words::count(count, "task");
-                    menu::item(format!("tags-offer-{index}"), SharedString::from(tag.clone()), said, true, index == lit)
-                        // On the press, before the field loses the keyboard.
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |field, _, window, cx| {
-                                cx.stop_propagation();
-                                field.take(&tag, window, cx);
-                            }),
-                        )
-                });
-                // Over what is under the field, as a menu.
-                deferred(div().absolute().top(px(layout::FIELD_HEIGHT + space::S8)).left_0().child(
-                    menu::panel(layout::TAGS_OFFER_WIDTH).debug_selector(|| "tags-offers".into()).children(items),
-                ))
-                .with_priority(1)
+        // Where they are drawn, said again as they are; none shown, none.
+        self.offers_at.set(None);
+        let offers_at = self.offers_at.clone();
+        let offers = (!offered.is_empty()).then(|| {
+            let items = offered.into_iter().enumerate().map(|(index, (tag, count))| {
+                let said = oyez_core::words::count(count, "task");
+                menu::item(format!("tags-offer-{index}"), SharedString::from(tag.clone()), said, true, index == lit)
+                    // On the press, before the field loses the keyboard.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |field, _, window, cx| {
+                            cx.stop_propagation();
+                            field.take(&tag, window, cx);
+                        }),
+                    )
             });
+            let placed =
+                canvas(move |bounds, _, _| offers_at.set(Some(bounds)), |_, _, _, _| {}).absolute().size_full();
+            let panel = menu::panel(layout::TAGS_OFFER_WIDTH)
+                .debug_selector(|| "tags-offers".into())
+                .relative()
+                .children(items)
+                .child(placed);
+            // Over what is under the field, as a menu.
+            deferred(div().absolute().top(px(layout::FIELD_HEIGHT + space::S8)).left_0().child(panel)).with_priority(1)
+        });
         div()
             .relative()
             .capture_key_down(cx.listener(Self::key_down))
