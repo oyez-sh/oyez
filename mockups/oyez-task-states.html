@@ -32,6 +32,8 @@ a{color:var(--you)}a:hover{color:var(--you-hover)}
 .hov{background:var(--selected);margin:0 -12px;padding-left:12px;padding-right:12px;border-radius:4px;border-bottom-color:transparent}
 .tip{position:absolute;z-index:1;top:100%;margin-top:-6px;white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-size:12px;color:var(--text)}
 .tip .q{color:var(--text-secondary)}
+.cm.tg{display:flex}.cm.tg .m{min-width:0;overflow:hidden;white-space:nowrap}.cm.tg .t{flex:none;margin-left:auto;padding-left:2ch}
+.on{color:var(--you);cursor:pointer}
 @media (prefers-reduced-motion:reduce){.thinking,.automating{animation:none}}
 </style>
 </head>
@@ -144,6 +146,49 @@ a{color:var(--you)}a:hover{color:var(--you-hover)}
 <div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm now"><span class="q">card-fits-hook-failures</span><span class="k"> · <span class="w">needs you</span> 4m</span><span class="k"> · <span class="f">× what users get failed</span></span></span></article></div>
 <div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm">card-fits-hoo… · <span class="f">hook failed</span></span></article></div>
 <div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm">card-fits-hook-failures · <span class="f">hook failed</span></span></article></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 24px; padding-top: 16px; border-top: 1px solid var(--hairline)">
+<div style="display: flex; align-items: baseline; gap: 24px">
+<div style="font-weight: 500">A card with tags</div>
+<div style="font-size: 12px; color: var(--text-secondary)">the merged board: each task #app or #web, at the meta line’s right edge, plain words in grey, never a colour</div>
+</div>
+<div style="display: grid; grid-template-columns: 200px 220px 300px; column-gap: 48px; row-gap: 16px; align-items: start">
+<div></div>
+<div style="font-size: 12px; color: var(--text-secondary)">220 px, the minimum</div>
+<div style="font-size: 12px; color: var(--text-secondary)">300 px</div>
+
+<div class="case"><span>calm</span><br>its id and age</div>
+<div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">app-follows-… · 2h ago</span><span class="t">#app</span></span></article></div>
+<div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">app-follows-repo · 2h ago</span><span class="t">#app</span></span></article></div>
+
+<div class="case"><span>a long id</span><br>cut first, the tag kept whole</div>
+<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Pricing page in the site’s voice</span><span class="cm tg"><span class="m">pricing-pag… · 13m ago</span><span class="t">#web</span></span></article></div>
+<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Pricing page in the site’s voice</span><span class="cm tg"><span class="m">pricing-page… · +64 −12 · 13m ago</span><span class="t">#web</span></span></article></div>
+
+<div class="case"><span>an agent thinking</span><br>room for all of it</div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">task-tags · 42s</span><span class="t">#app</span></span></article></div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">task-tags · 42s</span><span class="t">#app</span></span></article></div>
+
+<div class="case"><span>what the dot can’t say</span><br>a test run, kept whole</div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct" style="grid-column: 2 / 4">The site’s download button</span><span class="cm tg"><span class="m">downloa… · <span class="w">testing</span> 16s</span><span class="t">#web</span></span></article></div>
+<div><article class="card"><span class="dot thinking"></span><span class="ct" style="grid-column: 2 / 4">The site’s download button</span><span class="cm tg"><span class="m">download-button · <span class="w">testing</span> 16s</span><span class="t">#web</span></span></article></div>
+
+<div class="case"><span>a hook failed</span><br>the failure kept whole</div>
+<div><article class="card"><span class="dot failed"></span><span class="ct">Notarize the release build</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">notariz… · <span class="f">hook failed</span></span><span class="t">#app</span></span></article></div>
+<div><article class="card"><span class="dot failed"></span><span class="ct">Notarize the release build</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">notarize-build · <span class="f">hook failed</span></span><span class="t">#app</span></span></article></div>
+
+<div class="case"><span>three tags</span><br>the first, then how many more</div>
+<div><article class="card"><span class="dot idle"></span><span class="ct">Sign in with GitHub</span><span class="av">m</span><span class="cm tg"><span class="m">github-si… · 3d ago</span><span class="t">#app +2</span></span></article></div>
+<div><article class="card"><span class="dot idle"></span><span class="ct">Sign in with GitHub</span><span class="av">m</span><span class="cm tg"><span class="m">github-sign-in · 3d ago</span><span class="t">#app +2</span></span></article></div>
+
+<div class="case"><span>no tags</span><br>as today</div>
+<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · 3m</span></article></div>
+<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · 3m</span></article></div>
+
+<div class="case"><span>under the pointer</span><br>blue: a click shows only #web</div>
+<div><article class="card hov"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm tg"><span class="m">site-follows… · 4m ago</span><span class="t on">#web</span></span></article></div>
+<div><article class="card hov"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm tg"><span class="m">site-follows-app · 4m ago</span><span class="t on">#web</span></span></article></div>
 </div>
 </div>
 </div>
