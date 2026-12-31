@@ -221,7 +221,9 @@ MEUCIQDf...base64...
    counts (below, The count), once a UTC day.
 2. **A newer version** puts one quiet line in the status bar: `oyez 0.4 is out · update`.
    *update* is the one part you can act on, in blue. The line stays until oyez runs that version
-   or a newer one: no later check, answer or failure takes it away (31 December 2026).
+   or a newer one: no later check, answer or failure takes it away (31 December 2026). The
+   last feed that verified is kept (`update-feed`, beside `update-checked`) and verified again
+   at launch, so the line is back at once, offline too; a file changed by hand reads as none.
    - **Installed with Homebrew** (its `Caskroom/oyez` under `/opt/homebrew` or `/usr/local`):
      *update* runs `brew upgrade --cask oyez` in the background, with the login shell's `PATH`,
      and the line says `updating oyez to 0.4`. A brew that fails says

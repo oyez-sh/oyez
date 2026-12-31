@@ -279,6 +279,20 @@ pub fn start(cx: &mut App) {
     if !is_release() {
         return;
     }
+    // What an earlier check found out, said at once, the switch on or off: it asks nothing.
+    if let Some(running) = Version::parse(RUNNING) {
+        let reading = cx
+            .background_executor()
+            .spawn(async move { std::env::home_dir().and_then(|home| kept_release(&home, running, verifies)) });
+        cx.spawn(async move |cx| {
+            let Some(release) = reading.await else { return };
+            cx.update(|cx| {
+                let line = after_check(cx.global_mut::<State>(), Checked::Out(release), false);
+                set_line(line, cx);
+            });
+        })
+        .detach();
+    }
     cx.spawn(async move |cx| {
         let mut wait = core::CHECK_AFTER_LAUNCH;
         loop {
@@ -388,33 +402,51 @@ fn check(asked: bool, cx: &mut App) {
     .detach();
 }
 
-/// A check, off the UI thread (`core::day_check`), this Mac's day of the last one counted read
-/// and, once counted, kept: what it found, and that day when it was counted.
+/// A check, off the UI thread (`core::day_check`), this Mac's day of the last one counted read:
+/// what it found, and that day when it was counted (`kept`).
 fn fetched(asked: bool, running: Version, remembered: Option<String>) -> (Checked, Option<String>) {
-    let file = std::env::home_dir().map(|home| core::checked_file(&home));
-    fetched_at(asked, running, remembered, file.as_deref(), &oyez_core::date::utc_today())
+    let home = std::env::home_dir();
+    fetched_at(asked, running, remembered, home.as_deref(), &oyez_core::date::utc_today())
 }
 
-/// `fetched`, with the day's `file` and `today` given.
+/// `fetched`, with the `home` oyez's folder is in and `today` given.
 fn fetched_at(
     asked: bool,
     running: Version,
     remembered: Option<String>,
-    file: Option<&Path>,
+    home: Option<&Path>,
     today: &str,
 ) -> (Checked, Option<String>) {
-    let on_disk = file.and_then(core::last_checked);
+    let on_disk = home.and_then(|home| core::last_checked(&core::checked_file(home)));
     let remembered = [remembered.as_deref(), on_disk.as_deref()];
-    let (checked, done) = core::day_check(asked, running, today, &remembered, core::fetch, verifies);
-    if !done {
-        return (checked, None);
-    }
+    let found = core::day_check(asked, running, today, &remembered, core::fetch, verifies);
+    kept(found, home, today)
+}
+
+/// What a check `found`, kept in oyez's folder under `home`: the feed that verified, for the next
+/// launch, and `today` once counted. What it found, and the day when counted.
+fn kept(found: core::Found, home: Option<&Path>, today: &str) -> (Checked, Option<String>) {
     // A file not written is nothing yours to do: this run remembers the day, and the next launch
-    // counts once more.
-    if let Some(file) = file {
-        let _ = core::checked_on(file, today);
+    // counts once more, or waits for the feed to say what is out.
+    if let Some(home) = home {
+        if let Some(feed) = &found.feed {
+            let _ = core::keep_feed(&core::feed_file(home), feed);
+        }
+        if found.counted {
+            let _ = core::checked_on(&core::checked_file(home), today);
+        }
     }
-    (checked, Some(today.to_string()))
+    (found.checked, found.counted.then(|| today.to_string()))
+}
+
+/// The release out that the feed kept under `home` says, once `verifies` passes it again: said
+/// at launch, before any check, offline too. `None` for none kept, one oyez runs, or one changed.
+fn kept_release(home: &Path, running: Version, verifies: impl Fn(&[u8], &[u8]) -> bool) -> Option<Release> {
+    let feed = core::kept_feed(&core::feed_file(home))?;
+    match core::checked(running, Ok(feed), verifies) {
+        Checked::Out(release) => Some(release),
+        _ => None,
+    }
 }
 
 fn set_line(line: Option<Line>, cx: &mut App) {
@@ -816,6 +848,43 @@ mod tests {
         assert!(!verifies_with(&["not*base64", "AAAA"], LINE.as_bytes(), &bytes(SIGNED_BY_A)));
     }
 
+    /// A check that found `checked`, `counted` or not, with the feed it read when one verified.
+    fn found(checked: Checked, counted: bool, feed: Option<&str>) -> core::Found {
+        core::Found { checked, counted, feed: feed.map(str::to_string) }
+    }
+
+    #[test]
+    fn a_check_keeps_the_feed_that_verified_and_the_day_only_when_counted() {
+        let home = crate::test_support::TempDir::new();
+        let signed = format!("{LINE}\n{SIGNED_BY_A}\n");
+        let today = "2026-12-31";
+        let (checked, day) = kept(found(Checked::UpToDate, false, Some(&signed)), Some(&home.0), today);
+        assert_eq!((checked, day), (Checked::UpToDate, None), "uncounted: the day as it was");
+        assert_eq!(core::kept_feed(&core::feed_file(&home.0)), Some(signed.clone()), "kept");
+        assert_eq!(core::last_checked(&core::checked_file(&home.0)), None);
+        let offline = Checked::Unreachable("offline".into());
+        kept(found(offline, false, None), Some(&home.0), today);
+        assert_eq!(core::kept_feed(&core::feed_file(&home.0)), Some(signed), "offline later, still kept");
+        let (_, day) = kept(found(Checked::UpToDate, true, None), Some(&home.0), today);
+        assert_eq!(day.as_deref(), Some(today), "counted: this run remembers the day");
+        assert_eq!(core::last_checked(&core::checked_file(&home.0)).as_deref(), Some(today), "and its file");
+    }
+
+    #[test]
+    fn the_feed_kept_says_its_release_at_launch_once_verified_again() {
+        let home = crate::test_support::TempDir::new();
+        let file = core::feed_file(&home.0);
+        let ours = |line: &[u8], signature: &[u8]| verifies_with(&[A, B], line, signature);
+        let running = |version| Version::parse(version).unwrap();
+        assert_eq!(kept_release(&home.0, running("0.3.0"), ours), None, "none kept yet");
+        core::keep_feed(&file, &format!("{LINE}\n{SIGNED_BY_A}\n")).unwrap();
+        assert_eq!(kept_release(&home.0, running("0.3.0"), ours), Some(release("0.4.0")), "said at once");
+        assert_eq!(kept_release(&home.0, running("0.4.0"), ours), None, "once oyez runs it, nothing");
+        let changed = LINE.replace("0.4.0", "9.9.9");
+        core::keep_feed(&file, &format!("{changed}\n{SIGNED_BY_A}\n")).unwrap();
+        assert_eq!(kept_release(&home.0, running("0.3.0"), ours), None, "changed on disk: ignored");
+    }
+
     #[test]
     fn the_feeds_own_keys_are_ones_the_system_takes() {
         // Not a signature of theirs (their private halves are not here): the system reads each
@@ -1030,20 +1099,22 @@ mod tests {
         let verified = |found: &Checked| matches!(found, Checked::UpToDate | Checked::Out(_));
         let (today, tomorrow) = ("2026-12-29", "2026-12-30");
 
-        let (found, day) = fetched_at(false, running, None, Some(&file), today);
+        let (found, day) = fetched_at(false, running, None, Some(&home.0), today);
         assert!(verified(&found), "the live feed, verified with the app's keys: {found:?}");
         assert_eq!(day.as_deref(), Some(today), "counted, the day done");
         assert_eq!(core::last_checked(&file).as_deref(), Some(today), "kept on disk");
 
-        let (found, day) = fetched_at(false, running, None, Some(&file), today);
+        assert!(core::kept_feed(&core::feed_file(&home.0)).is_some(), "the feed kept");
+
+        let (found, day) = fetched_at(false, running, None, Some(&home.0), today);
         assert!(verified(&found), "again today: fetched all the same, {found:?}");
         assert_eq!(day, None, "uncounted, the day as it was");
 
-        let (found, day) = fetched_at(true, running, None, Some(&file), today);
+        let (found, day) = fetched_at(true, running, None, Some(&home.0), today);
         assert!(verified(&found), "{found:?}");
         assert_eq!(day, None, "Check for updates: uncounted, the day as it was");
 
-        let (found, day) = fetched_at(false, running, None, Some(&file), tomorrow);
+        let (found, day) = fetched_at(false, running, None, Some(&home.0), tomorrow);
         assert!(verified(&found), "{found:?}");
         assert_eq!(day.as_deref(), Some(tomorrow));
         assert_eq!(core::last_checked(&file).as_deref(), Some(tomorrow));

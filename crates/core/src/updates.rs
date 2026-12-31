@@ -136,26 +136,42 @@ pub fn check_url(counted: Option<Version>) -> String {
     }
 }
 
-/// What a check finds for the `running` version, `get` fetching a URL: `CHECK`, then `FEED` when
-/// that gives no release oyez reads, so counting never hides an update. Whether `CHECK`
-/// answered beside it: the day's check is done, counted, even when what it answered was refused.
+/// What a check found; whether it was counted: asked with the version running, and `CHECK`
+/// answered, so the day's check is done even when what it answered was refused; and the feed it
+/// read when one verified, to keep (`keep_feed`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub checked: Checked,
+    pub counted: bool,
+    pub feed: Option<String>,
+}
+
+/// What a check finds for the `running` version, `get` fetching a URL, `counted` or not:
+/// `CHECK`, then `FEED` when that gives no release oyez reads, so counting never hides an update.
 pub fn check(
     running: Version,
     counted: bool,
     get: impl Fn(&str) -> Result<String, String>,
     verifies: impl Fn(&[u8], &[u8]) -> bool,
-) -> (Checked, bool) {
+) -> Found {
     let asked = get(&check_url(counted.then_some(running)));
-    let answered = asked.is_ok();
-    match checked(running, asked, &verifies) {
-        found @ (Checked::Out(_) | Checked::UpToDate) => (found, answered),
-        _ => (checked(running, get(FEED), &verifies), answered),
-    }
+    let counted = counted && asked.is_ok();
+    let read = |fetched: Result<String, String>| {
+        let text = fetched.as_ref().ok().cloned();
+        let found = checked(running, fetched, &verifies);
+        let verified = matches!(found, Checked::Out(_) | Checked::UpToDate);
+        (found, text.filter(|_| verified))
+    };
+    let (checked, feed) = match read(asked) {
+        read @ (_, Some(_)) => read,
+        _ => read(get(FEED)),
+    };
+    Found { checked, counted, feed }
 }
 
 /// A check, `asked` (Check for updates) or of its own, `today` (UTC) with the days `remembered`
 /// (`due`): it always fetches, so a release out is seen at every launch, and is counted only when
-/// it is of its own and due. What it found, and whether the day's check is done, to keep.
+/// it is of its own and due; once counted, the day's check is done, to keep.
 pub fn day_check(
     asked: bool,
     running: Version,
@@ -163,10 +179,8 @@ pub fn day_check(
     remembered: &[Option<&str>],
     get: impl Fn(&str) -> Result<String, String>,
     verifies: impl Fn(&[u8], &[u8]) -> bool,
-) -> (Checked, bool) {
-    let counted = !asked && due(today, remembered);
-    let (found, answered) = check(running, counted, get, verifies);
-    (found, counted && answered)
+) -> Found {
+    check(running, !asked && due(today, remembered), get, verifies)
 }
 
 /// Whether a check of its own is counted `today` (UTC, `YYYY-MM-DD`): not when this run or this
@@ -193,10 +207,38 @@ pub fn last_checked(file: &Path) -> Option<String> {
 
 /// Keeps `today` as the day of the last check of its own, its folder made.
 pub fn checked_on(file: &Path, today: &str) -> std::io::Result<()> {
+    keep(file, format!("{today}\n").as_bytes())
+}
+
+/// The file keeping the last feed that verified, in oyez's folder: read again at launch and
+/// verified again, so a release found is said at once, offline too.
+pub fn feed_file(home: &Path) -> std::path::PathBuf {
+    crate::settings::support_dir(home).join("update-feed")
+}
+
+/// The feed the file keeps, text within `MAX_FEED` as a fetch is; anything else, or no file, is
+/// none. Not verified here: `checked` does that, as for a feed fetched.
+pub fn kept_feed(file: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut read = Vec::new();
+    std::fs::File::open(file).ok()?.take(MAX_FEED as u64 + 1).read_to_end(&mut read).ok()?;
+    if read.len() > MAX_FEED {
+        return None;
+    }
+    String::from_utf8(read).ok()
+}
+
+/// Keeps `feed`, one that verified, its folder made.
+pub fn keep_feed(file: &Path, feed: &str) -> std::io::Result<()> {
+    keep(file, feed.as_bytes())
+}
+
+/// Writes `bytes` to `file` in one step, its folder made.
+fn keep(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    crate::fs::write_atomic(file, format!("{today}\n").as_bytes())
+    crate::fs::write_atomic(file, bytes)
 }
 
 /// The bundle identifier of a release (M6.1, `docs/plans/signing-and-release.md`): only a
@@ -1024,7 +1066,7 @@ mod tests {
     #[test]
     fn a_check_asks_the_site_once_and_is_answered() {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
-        let (found, answered) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, counted: answered, .. } = check(version("0.3.0"), true, get, good);
         assert!(matches!(&found, Checked::Out(release) if release.version == version("0.4.0")), "{found:?}");
         assert!(answered, "the day's check is done");
         assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0"], "once, never the old feed beside it");
@@ -1033,7 +1075,7 @@ mod tests {
     #[test]
     fn a_check_asked_for_is_not_counted() {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
-        let (found, _) = check(version("0.4.0"), false, get, good);
+        let Found { checked: found, .. } = check(version("0.4.0"), false, get, good);
         assert_eq!(found, Checked::UpToDate);
         assert_eq!(*asked.borrow(), ["https://oyez.sh/latest"], "no version");
     }
@@ -1041,7 +1083,7 @@ mod tests {
     #[test]
     fn a_check_the_site_does_not_answer_reads_the_old_feed_uncounted() {
         let (get, asked) = site(Err("The requested URL returned error: 500".into()), Ok(feed(LINE, "good")));
-        let (found, answered) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, counted: answered, .. } = check(version("0.3.0"), true, get, good);
         assert!(matches!(found, Checked::Out(_)), "an update never hidden by the count's endpoint");
         assert!(!answered, "not counted, so tried again");
         assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0", "https://oyez.sh/releases/latest.txt"]);
@@ -1050,19 +1092,49 @@ mod tests {
     #[test]
     fn a_check_answered_with_nothing_oyez_reads_reads_the_old_feed_its_day_done() {
         let (get, _) = site(Ok("<html>not a feed</html>".into()), Ok(feed(LINE, "good")));
-        let (found, answered) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, counted: answered, .. } = check(version("0.3.0"), true, get, good);
         assert!(matches!(found, Checked::Out(_)));
         assert!(answered, "the site answered, so it counted: never asked again today");
         let (get, _) = site(Ok(feed(LINE, "forged")), Ok(feed(LINE, "forged")));
-        let (found, _) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, .. } = check(version("0.3.0"), true, get, good);
         assert_eq!(found, Checked::Refused(Refused::NotVerified), "neither verifies: refused, as ever");
+    }
+
+    #[test]
+    fn a_check_gives_the_feed_it_read_only_when_it_verified() {
+        let (get, _) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
+        assert_eq!(check(version("0.3.0"), false, get, good).feed, Some(feed(LINE, "good")), "to keep");
+        let (get, _) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
+        assert_eq!(check(version("0.4.0"), false, get, good).feed, Some(feed(LINE, "good")), "up to date too");
+        let (get, _) = site(Err("Could not resolve host: oyez.sh".into()), Ok(feed(LINE, "good")));
+        assert_eq!(check(version("0.3.0"), false, get, good).feed, Some(feed(LINE, "good")), "the old feed's");
+        let (get, _) = site(Ok(feed(LINE, "forged")), Ok("<html>not a feed</html>".into()));
+        assert_eq!(check(version("0.3.0"), false, get, good).feed, None, "nothing verified, nothing kept");
+        let (get, _) = site(Err("offline".into()), Err("offline".into()));
+        assert_eq!(check(version("0.3.0"), false, get, good).feed, None);
+    }
+
+    #[test]
+    fn the_last_feed_that_verified_is_kept_in_oyezs_folder_and_read_within_its_bound() {
+        let dir = std::env::temp_dir().join(format!("oyez-feed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = feed_file(&dir.join("home"));
+        assert_eq!(file, dir.join("home/Library/Application Support/oyez/update-feed"));
+        assert_eq!(kept_feed(&file), None, "none yet");
+        keep_feed(&file, &feed(LINE, "good")).unwrap();
+        assert_eq!(kept_feed(&file), Some(feed(LINE, "good")), "the folder made, the feed as read");
+        std::fs::write(&file, "x".repeat(MAX_FEED + 1)).unwrap();
+        assert_eq!(kept_feed(&file), None, "past the bound a fetch has: never read");
+        std::fs::write(&file, [0xff, 0xfe]).unwrap();
+        assert_eq!(kept_feed(&file), None, "not text");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_check_reaching_neither_is_unreachable() {
         let (get, _) =
             site(Err("Could not resolve host: oyez.sh".into()), Err("Could not resolve host: oyez.sh".into()));
-        let (found, answered) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, counted: answered, .. } = check(version("0.3.0"), true, get, good);
         assert_eq!(found, Checked::Unreachable("Could not resolve host: oyez.sh".into()));
         assert!(!answered);
     }
@@ -1086,11 +1158,13 @@ mod tests {
     fn a_check_of_its_own_done_today_still_asks_uncounted_and_one_due_is_counted() {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
         let today = "2026-12-29";
-        let (found, done) = day_check(false, version("0.3.0"), today, &[None, Some(today)], &get, good);
+        let Found { checked: found, counted: done, .. } =
+            day_check(false, version("0.3.0"), today, &[None, Some(today)], &get, good);
         assert!(matches!(found, Checked::Out(_)), "a release out is seen at every launch: {found:?}");
         assert!(!done, "uncounted: the day as it was");
         assert_eq!(*asked.borrow(), ["https://oyez.sh/latest"], "no version: counted once a day only");
-        let (found, done) = day_check(false, version("0.3.0"), today, &[None, Some("2026-12-28")], &get, good);
+        let Found { checked: found, counted: done, .. } =
+            day_check(false, version("0.3.0"), today, &[None, Some("2026-12-28")], &get, good);
         assert!(matches!(found, Checked::Out(_)));
         assert!(done, "answered: the day is done");
         assert_eq!(asked.borrow().last().map(String::as_str), Some("https://oyez.sh/latest?v=0.3.0"));
@@ -1101,7 +1175,8 @@ mod tests {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
         let today = "2026-12-29";
         for remembered in [[None, Some(today)], [None, None]] {
-            let (found, done) = day_check(true, version("0.3.0"), today, &remembered, &get, good);
+            let Found { checked: found, counted: done, .. } =
+                day_check(true, version("0.3.0"), today, &remembered, &get, good);
             assert!(matches!(found, Checked::Out(_)), "{remembered:?}");
             assert!(!done, "{remembered:?}: the day as it was");
         }
