@@ -12,7 +12,9 @@
 //! `--published`, once it is out, what a user's download and update check get.
 //! `cargo xtask check [--all | --since <ref> | --budgets]`: before a commit, formatting, clippy and the tests
 //! of what changed; `--since <ref>`, what a branch changed since it left `<ref>` too (a task signed
-//! off, all committed); `--all`, before a push, every test and a build (`xtask::check`).
+//! off, all committed, or a branch before its review); `--all`, in a release's review, every test
+//! (`xtask::check`). One check at a time on this Mac, on all its cores but four
+//! (half, on 8 or fewer: `check::jobs`).
 //! `cargo xtask mockups`: the mockups served on this Mac with the comment tool (`xtask::mockups`).
 //! `cargo xtask shot <mockup>`: a mockup drawn to a PNG in `target/mockups/` (`xtask::shot`).
 
@@ -89,8 +91,19 @@ fn make(release: bool) -> Result<PathBuf, String> {
     licences::write(&root, &licences)?;
     let bundled = out.join(format!("{}.app", bundle::NAME));
     let plist = bundle::info_plist(bundle::IDENTIFIER, env!("CARGO_PKG_VERSION"));
-    bundle::make(&bundled, &[&app, &oyez], &[&icon, &licences], &plist, bundle::Signing::AdHoc)?;
+    // A keychain `security` cannot read has no identity to sign with: ad hoc, said.
+    let identity = bundle::local_identity(&signing_identities().unwrap_or_default());
+    let said = bundle::signed_for_this_mac(identity.as_ref(), |signing| {
+        bundle::make(&bundled, &[&app, &oyez], &[&icon, &licences], &plist, signing)
+    })?;
+    println!("{said}");
     Ok(bundled)
+}
+
+/// The keychain's signing identities, as `security find-identity -v -p codesigning` says them.
+fn signing_identities() -> Result<String, String> {
+    let found = Command::new("security").args(["find-identity", "-v", "-p", "codesigning"]).output();
+    found.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).map_err(|e| format!("security: {e}"))
 }
 
 /// `cargo xtask install`: the release bundle, made and copied into /Applications, where macOS
@@ -269,9 +282,7 @@ fn made_here(out: &Path, commit: &str, version: &str) -> Option<String> {
 /// Builds, signs, notarizes and staples the app and its DMG into `target/universal/release/`,
 /// each step said with its time: the DMG's SHA-256.
 fn build_release(root: &Path, version: &str, entry: &release::Entry) -> Result<String, String> {
-    let found = Command::new("security").args(["find-identity", "-v", "-p", "codesigning"]).output();
-    let found = found.map_err(|e| format!("security: {e}"))?;
-    let identity = release::developer_id(&String::from_utf8_lossy(&found.stdout))?;
+    let identity = release::developer_id(&signing_identities()?)?;
     release::notary_ready()?;
     println!("release: oyez {version}, \"{}\", signed as {}", entry.headline, identity.name);
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -879,16 +890,52 @@ fn root() -> Result<PathBuf, String> {
     root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))
 }
 
+/// A check's turn on this Mac (`check::take_turn`), said when it waits for another's; and the
+/// jobs its cargo runs (`check::jobs`), unless `CARGO_BUILD_JOBS` already says.
+fn checks_turn(root: &Path) -> Result<(check::Turn, Option<String>), String> {
+    let caches =
+        std::env::var_os("HOME").map_or_else(std::env::temp_dir, |home| PathBuf::from(home).join("Library/Caches"));
+    let lock = caches.join("oyez/check.lock");
+    let holder = check::holder(std::env::var("TASK_ID").ok().as_deref(), root);
+    let asked = Instant::now();
+    let mut waited = false;
+    let turn = check::take_turn(&lock, &holder, |theirs| {
+        waited = true;
+        println!("{}", check::waiting(theirs));
+    })
+    .map_err(|e| format!("{}: {e}", lock.display()))?;
+    if waited {
+        println!("check: its turn, after {:.0}s", asked.elapsed().as_secs_f32());
+    }
+    if std::env::var_os("CARGO_BUILD_JOBS").is_some() {
+        return Ok((turn, None));
+    }
+    let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+    let jobs = check::jobs(cores);
+    println!("check: building on {jobs} of {cores} cores");
+    Ok((turn, Some(jobs.to_string())))
+}
+
+/// A cargo command run in `root`, on `jobs` jobs when said.
+fn cargo_at(root: &Path, jobs: Option<&str>) -> Command {
+    let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cargo.current_dir(root);
+    if let Some(jobs) = jobs {
+        cargo.env("CARGO_BUILD_JOBS", jobs);
+    }
+    cargo
+}
+
 /// Formatting and clippy, then the tests of what changed (and, `since` a ref, what the branch
-/// changed since it left it), or (`all`) every test and a build; each step said with its time, the
-/// first to fail ending it.
+/// changed since it left it), or (`all`) every test; each step said with its time, the first to
+/// fail ending it. One check at a time on the Mac, on some of its cores (`checks_turn`).
 fn run_check(all: bool, since: Option<&str>) -> Result<(), String> {
     let root = root()?;
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let (_turn, jobs) = checks_turn(&root)?;
     let step = |label: &str, args: &[&str]| -> Result<(), String> {
         println!("check: {label}");
         let started = Instant::now();
-        let ran = Command::new(&cargo).current_dir(&root).args(args).status().map_err(|e| format!("cargo: {e}"))?;
+        let ran = cargo_at(&root, jobs.as_deref()).args(args).status().map_err(|e| format!("cargo: {e}"))?;
         let took = started.elapsed().as_secs_f32();
         if !ran.success() {
             return Err(format!("{label} failed, {took:.1}s"));
@@ -904,9 +951,11 @@ fn run_check(all: bool, since: Option<&str>) -> Result<(), String> {
     }
     step("fmt", &["fmt", "--check"])?;
     step("clippy", &["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"])?;
+    // No build after: clippy has checked every binary, and building them without the tests'
+    // features compiled GPUI a third time, a sixth of a cold check (`lighter-checks`). A release
+    // builds them anyway.
     if all {
-        step("every test", &["test", "--workspace", "--locked"])?;
-        return step("build", &["build", "--workspace", "--locked"]);
+        return step("every test", &["test", "--workspace", "--locked"]);
     }
     let status = git(&root, &["status", "--porcelain", "-z", "--untracked-files=all"])?;
     let changed = match since {
@@ -932,12 +981,11 @@ fn run_check(all: bool, since: Option<&str>) -> Result<(), String> {
 /// around it (`check::BUDGET_FACTOR`).
 fn run_budgets() -> Result<(), String> {
     let root = root()?;
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let (_turn, jobs) = checks_turn(&root)?;
     for (label, args) in check::BUDGETS {
         println!("check: {label}");
         let started = Instant::now();
-        let ran = Command::new(&cargo)
-            .current_dir(&root)
+        let ran = cargo_at(&root, jobs.as_deref())
             .arg("test")
             .args(args)
             .env("OYEZ_BUDGET_FACTOR", check::BUDGET_FACTOR)

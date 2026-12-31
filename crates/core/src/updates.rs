@@ -136,27 +136,42 @@ pub fn check_url(counted: Option<Version>) -> String {
     }
 }
 
-/// What a check finds for the `running` version, `get` fetching a URL: `CHECK`, then `FEED` when
-/// that gives no release oyez reads, so counting never hides an update. Whether `CHECK`
-/// answered beside it: the day's check is done, counted, even when what it answered was refused.
+/// What a check found; whether it was counted: asked with the version running, and `CHECK`
+/// answered, so the day's check is done even when what it answered was refused; and the feed it
+/// read when one verified, to keep (`keep_feed`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub checked: Checked,
+    pub counted: bool,
+    pub feed: Option<String>,
+}
+
+/// What a check finds for the `running` version, `get` fetching a URL, `counted` or not:
+/// `CHECK`, then `FEED` when that gives no release oyez reads, so counting never hides an update.
 pub fn check(
     running: Version,
     counted: bool,
     get: impl Fn(&str) -> Result<String, String>,
     verifies: impl Fn(&[u8], &[u8]) -> bool,
-) -> (Checked, bool) {
+) -> Found {
     let asked = get(&check_url(counted.then_some(running)));
-    let answered = asked.is_ok();
-    match checked(running, asked, &verifies) {
-        found @ (Checked::Out(_) | Checked::UpToDate) => (found, answered),
-        _ => (checked(running, get(FEED), &verifies), answered),
-    }
+    let counted = counted && asked.is_ok();
+    let read = |fetched: Result<String, String>| {
+        let text = fetched.as_ref().ok().cloned();
+        let found = checked(running, fetched, &verifies);
+        let verified = matches!(found, Checked::Out(_) | Checked::UpToDate);
+        (found, text.filter(|_| verified))
+    };
+    let (checked, feed) = match read(asked) {
+        read @ (_, Some(_)) => read,
+        _ => read(get(FEED)),
+    };
+    Found { checked, counted, feed }
 }
 
 /// A check, `asked` (Check for updates) or of its own, `today` (UTC) with the days `remembered`
-/// (`due`). Asked, it always fetches, uncounted, and leaves the day as it was. Of its own, only
-/// when due, counted. What it found (`None`: today's was done, nothing asked), and whether the
-/// day's check is done, to keep.
+/// (`due`): it always fetches, so a release out is seen at every launch, and is counted only when
+/// it is of its own and due; once counted, the day's check is done, to keep.
 pub fn day_check(
     asked: bool,
     running: Version,
@@ -164,14 +179,11 @@ pub fn day_check(
     remembered: &[Option<&str>],
     get: impl Fn(&str) -> Result<String, String>,
     verifies: impl Fn(&[u8], &[u8]) -> bool,
-) -> Option<(Checked, bool)> {
-    if asked {
-        return Some((check(running, false, get, verifies).0, false));
-    }
-    due(today, remembered).then(|| check(running, true, get, verifies))
+) -> Found {
+    check(running, !asked && due(today, remembered), get, verifies)
 }
 
-/// Whether a check of its own is due `today` (UTC, `YYYY-MM-DD`): not when this run or this
+/// Whether a check of its own is counted `today` (UTC, `YYYY-MM-DD`): not when this run or this
 /// Mac's file `remembered` one today. One a UTC day, so each lands in one day of the count.
 pub fn due(today: &str, remembered: &[Option<&str>]) -> bool {
     remembered.iter().all(|day| *day != Some(today))
@@ -195,20 +207,48 @@ pub fn last_checked(file: &Path) -> Option<String> {
 
 /// Keeps `today` as the day of the last check of its own, its folder made.
 pub fn checked_on(file: &Path, today: &str) -> std::io::Result<()> {
+    keep(file, format!("{today}\n").as_bytes())
+}
+
+/// The file keeping the last feed that verified, in oyez's folder: read again at launch and
+/// verified again, so a release found is said at once, offline too.
+pub fn feed_file(home: &Path) -> std::path::PathBuf {
+    crate::settings::support_dir(home).join("update-feed")
+}
+
+/// The feed the file keeps, text within `MAX_FEED` as a fetch is; anything else, or no file, is
+/// none. Not verified here: `checked` does that, as for a feed fetched.
+pub fn kept_feed(file: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut read = Vec::new();
+    std::fs::File::open(file).ok()?.take(MAX_FEED as u64 + 1).read_to_end(&mut read).ok()?;
+    if read.len() > MAX_FEED {
+        return None;
+    }
+    String::from_utf8(read).ok()
+}
+
+/// Keeps `feed`, one that verified, its folder made.
+pub fn keep_feed(file: &Path, feed: &str) -> std::io::Result<()> {
+    keep(file, feed.as_bytes())
+}
+
+/// Writes `bytes` to `file` in one step, its folder made.
+fn keep(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    crate::fs::write_atomic(file, format!("{today}\n").as_bytes())
+    crate::fs::write_atomic(file, bytes)
 }
 
 /// The bundle identifier of a release (M6.1, `docs/plans/signing-and-release.md`): only a
 /// release checks on its own; a development bundle or `cargo run` checks when asked.
 pub const RELEASE_IDENTIFIER: &str = "sh.oyez.app";
 
-/// How long after launch a release first looks whether a check of its own is due, then how often
-/// it looks again: every hour, not at midnight, as a timer's clock stops while the Mac sleeps, and
-/// a check that failed is tried again within the hour.
-pub const CHECK_AFTER_LAUNCH: Duration = Duration::from_secs(60);
+/// How long after launch a release first checks on its own, then how often it checks again: every
+/// hour, not at midnight, as a timer's clock stops while the Mac sleeps, and a check that failed
+/// is tried again within the hour.
+pub const CHECK_AFTER_LAUNCH: Duration = Duration::from_secs(5);
 pub const CHECK_AGAIN: Duration = Duration::from_secs(60 * 60);
 
 /// The longest Homebrew is given to update oyez: past it, stopped and said.
@@ -458,11 +498,41 @@ pub fn updating_said(to: Version) -> String {
     format!("updating oyez to {}", to.said())
 }
 
-/// The status bar when Homebrew could not: said, what it printed behind copy output.
+/// The notice when Homebrew could not update oyez: that it is Homebrew on this Mac, why in its
+/// words (its first `Error:` line), and what it printed behind copy output.
 pub fn failed_said(output: &str) -> String {
-    let said = crate::words::Trouble::new(say!("oyez could not update itself: Homebrew said no."));
-    said.printed(output.trim_end()).to_string()
+    let words = match homebrews_error(output) {
+        Some(why) => say!("Homebrew could not update oyez: {why}."),
+        None => say!("Homebrew could not update oyez."),
+    };
+    crate::words::Trouble::new(words).printed(output.trim_end()).to_string()
 }
+
+/// The longest of Homebrew's `Error:` lines said in a notice: past it, its output says it.
+const ERROR_MOST: usize = 160;
+
+/// Homebrew's first `Error:` line, read as the end of a sentence: its colours left out, its first
+/// word lowercase unless a name (`Xcode`) or in capitals (`SHA256`), no stop or colon at its end.
+fn homebrews_error(output: &str) -> Option<String> {
+    let line = output.lines().find_map(|line| {
+        let line = crate::histories::plain(line);
+        line.trim_start().strip_prefix("Error:").map(|why| crate::words::shown(why.trim()))
+    })?;
+    let why = line.trim_end_matches(['.', ':']).trim_end();
+    if why.is_empty() || why.len() > ERROR_MOST {
+        return None;
+    }
+    let first = why.split(' ').next().unwrap_or_default();
+    let common = first.chars().skip(1).all(|c| !c.is_uppercase()) && !NAMES.contains(&first);
+    let mut chars = why.chars();
+    Some(match chars.next() {
+        Some(c) if common => c.to_lowercase().chain(chars).collect(),
+        _ => why.to_string(),
+    })
+}
+
+/// Names Homebrew's errors start with, which keep their capital.
+const NAMES: [&str; 4] = ["Xcode", "Homebrew", "Git", "Ruby"];
 
 /// The version in a bundle's `Info.plist`, as written: what is on disk now, whatever runs.
 pub fn bundle_version(plist: &str) -> Option<Version> {
@@ -928,14 +998,79 @@ mod tests {
         assert!(LATEST.starts_with("https://github.com/oyez-sh/oyez/releases/"), "what it opens when it cannot");
     }
 
+    /// What Homebrew 7 printed on 31 December 2026, upgrading 0.4.0 on a Mac whose Command Line
+    /// Tools were below its minimum: oyez upgraded, then `pkgconf` rebuilt from source and refused.
+    const CLT_BELOW_MINIMUM: &str = "==> Upgrading 1 outdated package:
+oyez-sh/tap/oyez 0.4.0 -> 0.5.0
+==> Upgrading oyez
+==> Downloading https://github.com/oyez-sh/oyez/releases/download/v0.5.0/oyez-0.5.0.dmg
+==> Removing App '/Applications/oyez.app'
+==> Moving App 'oyez.app' to '/Applications/oyez.app'
+oyez was successfully upgraded!
+==> Fetching downloads for: pkgconf
+Error: Your Command Line Tools are below the minimum supported version.
+Update them from Software Update in System Settings.
+
+If that doesn't show you any updates, run:
+  sudo rm -rf /Library/Developer/CommandLineTools
+  sudo xcode-select --install
+";
+
     #[test]
-    fn an_update_says_where_it_is_and_a_failed_one_says_brews_last_line() {
+    fn an_update_says_where_it_is_and_a_failed_one_says_homebrews_first_error() {
         assert_eq!(updating_said(version("0.4.0")), "updating oyez to 0.4");
-        let output = "==> Upgrading oyez\nError: Download failed on Cask 'oyez'\n\n";
+        let said = crate::words::Trouble::read(&failed_said(CLT_BELOW_MINIMUM));
+        assert_eq!(
+            said.words,
+            "Homebrew could not update oyez: your Command Line Tools are below the minimum supported version."
+        );
+        assert_eq!(said.output.as_deref(), Some(CLT_BELOW_MINIMUM.trim_end()), "behind copy output");
+        let output = "==> Upgrading oyez\nError: Download failed on Cask 'oyez'\nError: another\n";
         let said = crate::words::Trouble::read(&failed_said(output));
-        assert_eq!(said.words, "oyez could not update itself: Homebrew said no.");
-        assert_eq!(said.output.as_deref(), Some("==> Upgrading oyez\nError: Download failed on Cask 'oyez'"));
-        assert_eq!(failed_said(""), "oyez could not update itself: Homebrew said no.");
+        assert_eq!(said.words, "Homebrew could not update oyez: download failed on Cask 'oyez'.", "the first");
+    }
+
+    #[test]
+    fn homebrew_without_an_error_line_is_still_said_as_homebrews() {
+        assert_eq!(failed_said(""), "Homebrew could not update oyez.");
+        let said = crate::words::Trouble::read(&failed_said("==> Upgrading oyez\nWarning: something\n"));
+        assert_eq!(said.words, "Homebrew could not update oyez.");
+        assert!(said.output.is_some(), "behind copy output");
+        let long = format!("Error: {}\n", "word ".repeat(60));
+        assert_eq!(
+            crate::words::Trouble::read(&failed_said(&long)).words,
+            "Homebrew could not update oyez.",
+            "too long a line"
+        );
+        assert_eq!(
+            crate::words::Trouble::read(&failed_said("Error:\n")).words,
+            "Homebrew could not update oyez.",
+            "an empty one"
+        );
+    }
+
+    #[test]
+    fn homebrews_error_reads_as_part_of_the_sentence() {
+        let words = |output: &str| crate::words::Trouble::read(&failed_said(output)).words;
+        assert_eq!(
+            words("\u{1b}[31mError\u{1b}[0m: Your Command Line Tools are too outdated.\n"),
+            "Homebrew could not update oyez: your Command Line Tools are too outdated.",
+            "in colour"
+        );
+        assert_eq!(
+            words("Error: Xcode 15.0 at /Applications/Xcode.app is below the minimum supported version.\n"),
+            "Homebrew could not update oyez: Xcode 15.0 at /Applications/Xcode.app is below the minimum supported version.",
+            "a name keeps its capital"
+        );
+        assert_eq!(
+            words("Error: SHA256 mismatch\n"),
+            "Homebrew could not update oyez: SHA256 mismatch.",
+            "so does a word in capitals"
+        );
+        assert_eq!(
+            words("Error: The following directories are not writable by your user:\n/opt/homebrew\n"),
+            "Homebrew could not update oyez: the following directories are not writable by your user."
+        );
     }
 
     #[test]
@@ -1026,7 +1161,7 @@ mod tests {
     #[test]
     fn a_check_asks_the_site_once_and_is_answered() {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
-        let (found, answered) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, counted: answered, .. } = check(version("0.3.0"), true, get, good);
         assert!(matches!(&found, Checked::Out(release) if release.version == version("0.4.0")), "{found:?}");
         assert!(answered, "the day's check is done");
         assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0"], "once, never the old feed beside it");
@@ -1035,7 +1170,7 @@ mod tests {
     #[test]
     fn a_check_asked_for_is_not_counted() {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
-        let (found, _) = check(version("0.4.0"), false, get, good);
+        let Found { checked: found, .. } = check(version("0.4.0"), false, get, good);
         assert_eq!(found, Checked::UpToDate);
         assert_eq!(*asked.borrow(), ["https://oyez.sh/latest"], "no version");
     }
@@ -1043,7 +1178,7 @@ mod tests {
     #[test]
     fn a_check_the_site_does_not_answer_reads_the_old_feed_uncounted() {
         let (get, asked) = site(Err("The requested URL returned error: 500".into()), Ok(feed(LINE, "good")));
-        let (found, answered) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, counted: answered, .. } = check(version("0.3.0"), true, get, good);
         assert!(matches!(found, Checked::Out(_)), "an update never hidden by the count's endpoint");
         assert!(!answered, "not counted, so tried again");
         assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0", "https://oyez.sh/releases/latest.txt"]);
@@ -1052,19 +1187,49 @@ mod tests {
     #[test]
     fn a_check_answered_with_nothing_oyez_reads_reads_the_old_feed_its_day_done() {
         let (get, _) = site(Ok("<html>not a feed</html>".into()), Ok(feed(LINE, "good")));
-        let (found, answered) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, counted: answered, .. } = check(version("0.3.0"), true, get, good);
         assert!(matches!(found, Checked::Out(_)));
         assert!(answered, "the site answered, so it counted: never asked again today");
         let (get, _) = site(Ok(feed(LINE, "forged")), Ok(feed(LINE, "forged")));
-        let (found, _) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, .. } = check(version("0.3.0"), true, get, good);
         assert_eq!(found, Checked::Refused(Refused::NotVerified), "neither verifies: refused, as ever");
+    }
+
+    #[test]
+    fn a_check_gives_the_feed_it_read_only_when_it_verified() {
+        let (get, _) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
+        assert_eq!(check(version("0.3.0"), false, get, good).feed, Some(feed(LINE, "good")), "to keep");
+        let (get, _) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
+        assert_eq!(check(version("0.4.0"), false, get, good).feed, Some(feed(LINE, "good")), "up to date too");
+        let (get, _) = site(Err("Could not resolve host: oyez.sh".into()), Ok(feed(LINE, "good")));
+        assert_eq!(check(version("0.3.0"), false, get, good).feed, Some(feed(LINE, "good")), "the old feed's");
+        let (get, _) = site(Ok(feed(LINE, "forged")), Ok("<html>not a feed</html>".into()));
+        assert_eq!(check(version("0.3.0"), false, get, good).feed, None, "nothing verified, nothing kept");
+        let (get, _) = site(Err("offline".into()), Err("offline".into()));
+        assert_eq!(check(version("0.3.0"), false, get, good).feed, None);
+    }
+
+    #[test]
+    fn the_last_feed_that_verified_is_kept_in_oyezs_folder_and_read_within_its_bound() {
+        let dir = std::env::temp_dir().join(format!("oyez-feed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = feed_file(&dir.join("home"));
+        assert_eq!(file, dir.join("home/Library/Application Support/oyez/update-feed"));
+        assert_eq!(kept_feed(&file), None, "none yet");
+        keep_feed(&file, &feed(LINE, "good")).unwrap();
+        assert_eq!(kept_feed(&file), Some(feed(LINE, "good")), "the folder made, the feed as read");
+        std::fs::write(&file, "x".repeat(MAX_FEED + 1)).unwrap();
+        assert_eq!(kept_feed(&file), None, "past the bound a fetch has: never read");
+        std::fs::write(&file, [0xff, 0xfe]).unwrap();
+        assert_eq!(kept_feed(&file), None, "not text");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_check_reaching_neither_is_unreachable() {
         let (get, _) =
             site(Err("Could not resolve host: oyez.sh".into()), Err("Could not resolve host: oyez.sh".into()));
-        let (found, answered) = check(version("0.3.0"), true, get, good);
+        let Found { checked: found, counted: answered, .. } = check(version("0.3.0"), true, get, good);
         assert_eq!(found, Checked::Unreachable("Could not resolve host: oyez.sh".into()));
         assert!(!answered);
     }
@@ -1085,15 +1250,19 @@ mod tests {
     }
 
     #[test]
-    fn a_check_of_its_own_done_today_asks_nothing_and_one_due_is_counted() {
+    fn a_check_of_its_own_done_today_still_asks_uncounted_and_one_due_is_counted() {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
         let today = "2026-12-29";
-        assert_eq!(day_check(false, version("0.3.0"), today, &[None, Some(today)], &get, good), None);
-        assert!(asked.borrow().is_empty(), "no request at all");
-        let (found, done) = day_check(false, version("0.3.0"), today, &[None, Some("2026-12-28")], &get, good).unwrap();
+        let Found { checked: found, counted: done, .. } =
+            day_check(false, version("0.3.0"), today, &[None, Some(today)], &get, good);
+        assert!(matches!(found, Checked::Out(_)), "a release out is seen at every launch: {found:?}");
+        assert!(!done, "uncounted: the day as it was");
+        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest"], "no version: counted once a day only");
+        let Found { checked: found, counted: done, .. } =
+            day_check(false, version("0.3.0"), today, &[None, Some("2026-12-28")], &get, good);
         assert!(matches!(found, Checked::Out(_)));
         assert!(done, "answered: the day is done");
-        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0"]);
+        assert_eq!(asked.borrow().last().map(String::as_str), Some("https://oyez.sh/latest?v=0.3.0"));
     }
 
     #[test]
@@ -1101,7 +1270,8 @@ mod tests {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
         let today = "2026-12-29";
         for remembered in [[None, Some(today)], [None, None]] {
-            let (found, done) = day_check(true, version("0.3.0"), today, &remembered, &get, good).unwrap();
+            let Found { checked: found, counted: done, .. } =
+                day_check(true, version("0.3.0"), today, &remembered, &get, good);
             assert!(matches!(found, Checked::Out(_)), "{remembered:?}");
             assert!(!done, "{remembered:?}: the day as it was");
         }
@@ -1109,7 +1279,7 @@ mod tests {
     }
 
     #[test]
-    fn a_check_of_its_own_is_due_once_a_utc_day() {
+    fn a_check_of_its_own_is_counted_once_a_utc_day() {
         assert!(due("2026-12-28", &[None, None]), "never checked");
         assert!(due("2026-12-28", &[None, Some("2026-12-27")]), "yesterday's");
         assert!(!due("2026-12-28", &[None, Some("2026-12-28")]), "this Mac checked today");

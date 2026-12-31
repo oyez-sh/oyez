@@ -15,6 +15,9 @@ pub struct Chrome {
     pub main: Option<Slot>,
     /// What the status bar says.
     pub status: Option<Slot>,
+    /// What needs you, as notices at the main area's bottom right, over what is there
+    /// (`oyez-notice`).
+    pub notices: Option<Slot>,
     /// The sidebar's list: the boards.
     pub sidebar: Option<Slot>,
     /// The title bar's breadcrumb: where you are.
@@ -32,6 +35,16 @@ pub struct Chrome {
     pub title: Option<SharedString>,
     /// The `+` menu (`oyez-new-menu`): open while the pointer is on it or its button.
     pub new_menu: NewMenu,
+    /// The sidebar's ? menu (`oyez-send-feedback`): open from a click on its button.
+    pub help_menu: HelpMenu,
+}
+
+/// The ? menu: whether it is open, and where the press that last closed it was, so the press on
+/// its button that closed it does not open it again as its click.
+#[derive(Default)]
+pub struct HelpMenu {
+    open: bool,
+    shut_at: Option<gpui::Point<gpui::Pixels>>,
 }
 
 /// The title bar's `+` menu: whether the pointer is on its button or on it, and the close that
@@ -46,12 +59,16 @@ pub struct NewMenu {
 
 actions!(chrome, [ToggleSidebar]);
 
+/// The docs, on the site: the ? menu's Read the docs.
+pub const DOCS: &str = "https://oyez.sh/docs";
+
 impl Default for Chrome {
     /// Empty slots around a padded main area, the sidebar shown.
     fn default() -> Chrome {
         Chrome {
             main: None,
             status: None,
+            notices: None,
             sidebar: None,
             breadcrumb: None,
             actions: None,
@@ -60,6 +77,7 @@ impl Default for Chrome {
             bare: false,
             title: None,
             new_menu: NewMenu::default(),
+            help_menu: HelpMenu::default(),
         }
     }
 }
@@ -71,6 +89,7 @@ impl Render for Chrome {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = self.main.as_ref().map(|main| main(window, cx));
         let status = self.status.as_ref().map(|status| status(window, cx));
+        let notices = self.notices.as_ref().filter(|_| !self.bare).map(|notices| notices(window, cx));
         let boards = self.sidebar.as_ref().map(|sidebar| sidebar(window, cx));
         let breadcrumb = self.breadcrumb.as_ref().map(|breadcrumb| breadcrumb(window, cx));
         let actions = self.actions.as_ref().map(|actions| actions(window, cx));
@@ -82,6 +101,14 @@ impl Render for Chrome {
             // what it reaches.
             .capture_any_mouse_down(|_, _, cx| crate::hints::dismiss(cx))
             .capture_key_down(|_, _, cx| crate::hints::dismiss(cx))
+            // Escape closes the ? menu, and is not also what the focus hears (a terminal behind it).
+            .capture_key_down(cx.listener(|chrome, event: &gpui::KeyDownEvent, _, cx| {
+                if chrome.help_menu.open && event.keystroke.key == "escape" {
+                    chrome.help_menu = HelpMenu::default();
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             // The window's text selection (a preview's text, selected and copied): first, as it
             // asks to be.
             .child(gpui_base::TextSelectionLayer)
@@ -116,22 +143,31 @@ impl Render for Chrome {
             .line_height(relative(text::LINE_HEIGHT))
             .child(title_bar(breadcrumb, actions, self.bare, self.title.clone(), self.new_button(cx)))
             .child(
-                div().flex_1().min_h_0().flex().when(visible && !self.bare, |row| row.child(sidebar(boards))).child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .debug_selector(|| "main".into())
-                                .flex_1()
-                                .min_h_0()
-                                .when(self.padded, |main| main.pt(px(MAIN_PAD.0)).px(px(MAIN_PAD.1)).pb(px(MAIN_PAD.2)))
-                                .children(main),
-                        )
-                        .when(!self.bare, |column| column.child(status_bar(status))),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when(visible && !self.bare, |row| row.child(sidebar(boards, self.help_button(cx))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .debug_selector(|| "main".into())
+                                    .flex_1()
+                                    .min_h_0()
+                                    .when(self.padded, |main| {
+                                        main.pt(px(MAIN_PAD.0)).px(px(MAIN_PAD.1)).pb(px(MAIN_PAD.2))
+                                    })
+                                    .children(main),
+                            )
+                            .when(!self.bare, |column| column.child(status_bar(status)))
+                            .children(notices.map(notices_corner)),
+                    ),
             )
     }
 }
@@ -194,6 +230,47 @@ impl Chrome {
                 .on_hover(cx.listener(|chrome, hovered: &bool, _, cx| chrome.hover_new(None, Some(*hovered), cx)))
                 .child(item("new-menu-task", "Task", crate::keymap::Command::NewTask))
                 .child(item("new-menu-board", "Board", crate::keymap::Command::NewBoard));
+            gpui::deferred(panel).with_priority(2)
+        });
+        div().relative().child(button).children(menu).into_any_element()
+    }
+
+    /// The ? beside settings: a click opens its menu above it (Send feedback, Read the docs, each
+    /// to the browser); a click on it again, anywhere else, or on a choice closes it.
+    fn help_button(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.help_menu.open;
+        let button = icon_button("help", "icons/help.svg").when(open, |button| button.bg(colour::HOVER)).on_click(
+            cx.listener(|chrome, event: &gpui::ClickEvent, _, cx| {
+                let menu = &mut chrome.help_menu;
+                let shut_by_this = menu.shut_at.take().is_some_and(|at| at == event.position());
+                menu.open = !shut_by_this;
+                cx.notify();
+            }),
+        );
+        let item = |selector: &str, title: &'static str, chosen: fn(&mut gpui::Window, &mut gpui::App)| {
+            crate::menu::item(selector.to_string(), title, "\u{2197}", true, false).on_click(cx.listener(
+                move |chrome, _, window, cx| {
+                    chrome.help_menu = HelpMenu::default();
+                    chosen(window, cx);
+                    cx.notify();
+                },
+            ))
+        };
+        let menu = open.then(|| {
+            let panel = crate::menu::panel(HELP_MENU_WIDTH)
+                .id("help-menu")
+                .debug_selector(|| "help-menu".into())
+                .absolute()
+                .bottom(px(ICON_BUTTON + SIDEBAR_FOOTER_PAD.0 + HELP_MENU_ABOVE))
+                .left(px(HELP_MENU_INSET - SIDEBAR_FOOTER_PAD.1 - ICON_BUTTON - ICON_GAP))
+                .on_mouse_down_out(cx.listener(|chrome, event: &gpui::MouseDownEvent, _, cx| {
+                    chrome.help_menu = HelpMenu { open: false, shut_at: Some(event.position) };
+                    cx.notify();
+                }))
+                .child(item("help-menu-feedback", "Send feedback", |window, cx| {
+                    window.dispatch_action(Box::new(crate::feedback::SendFeedback), cx)
+                }))
+                .child(item("help-menu-docs", "Read the docs", |_, cx| cx.open_url(DOCS)));
             gpui::deferred(panel).with_priority(2)
         });
         div().relative().child(button).children(menu).into_any_element()
@@ -290,7 +367,7 @@ fn title_bar(
         })
 }
 
-fn sidebar(boards: Option<AnyElement>) -> impl IntoElement {
+fn sidebar(boards: Option<AnyElement>, help: AnyElement) -> impl IntoElement {
     div()
         .debug_selector(|| "sidebar".into())
         .flex_none()
@@ -320,6 +397,7 @@ fn sidebar(boards: Option<AnyElement>) -> impl IntoElement {
                 .border_color(colour::HAIRLINE)
                 .py(px(SIDEBAR_FOOTER_PAD.0))
                 .px(px(SIDEBAR_FOOTER_PAD.1))
+                .gap(px(ICON_GAP))
                 .child(
                     crate::hints::hinted(
                         icon_button("settings", "icons/settings.svg"),
@@ -327,8 +405,23 @@ fn sidebar(boards: Option<AnyElement>) -> impl IntoElement {
                         crate::keymap::Command::Settings,
                     )
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::settings_view::OpenSettings), cx)),
-                ),
+                )
+                .child(help),
         )
+}
+
+/// The notices, at the main area's bottom right above the status bar, `NOTICE_EDGE` from each; drawn
+/// after what is under them, so they are over it.
+fn notices_corner(notices: AnyElement) -> impl IntoElement {
+    div()
+        .absolute()
+        .left(px(NOTICE_EDGE))
+        .right(px(NOTICE_EDGE))
+        .bottom(px(STATUS_BAR_HEIGHT + NOTICE_EDGE))
+        .flex()
+        .flex_col()
+        .items_end()
+        .child(gpui::deferred(notices).with_priority(1))
 }
 
 /// One line of meta text tall even when it has nothing to say, so it meets the sidebar's bottom row.

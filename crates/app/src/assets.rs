@@ -21,10 +21,12 @@ pub const APP_ICON: &[u8] = include_bytes!("../icon/AppIcon.icns");
 /// The same flag in the dark appearance, night.
 pub const APP_ICON_DARK: &[u8] = include_bytes!("../icon/AppIcon-dark.icns");
 
-const ICONS: [(&str, &[u8]); 12] = [
+const ICONS: [(&str, &[u8]); 14] = [
     ("icons/sidebar.svg", include_bytes!("../assets/icons/sidebar.svg")),
     ("icons/plus.svg", include_bytes!("../assets/icons/plus.svg")),
     ("icons/settings.svg", include_bytes!("../assets/icons/settings.svg")),
+    // The ? beside settings (`oyez-send-feedback`).
+    ("icons/help.svg", include_bytes!("../assets/icons/help.svg")),
     ("icons/file.svg", include_bytes!("../assets/icons/file.svg")),
     // A tab's close (`oyez-tabs`), drawn heavier than the 1.2 px of the others.
     ("icons/close.svg", include_bytes!("../assets/icons/close.svg")),
@@ -37,6 +39,8 @@ const ICONS: [(&str, &[u8]); 12] = [
     ("icons/preview.svg", include_bytes!("../assets/icons/preview.svg")),
     // Before an address sent without https, in the status bar (`oyez-link-address`).
     ("icons/lock-open.svg", include_bytes!("../assets/icons/lock-open.svg")),
+    // The mark of a notice of what needs you, in coral (`oyez-notice`).
+    ("icons/needs-you.svg", include_bytes!("../assets/icons/needs-you.svg")),
     // The box's letters, `OYEZ.`, from its master (`brand/oyez/assets/Logos/oyez-box-bone.svg`),
     // drawn over a bone slab in About (`oyez-about`).
     ("icons/box.svg", include_bytes!("../assets/icons/box.svg")),

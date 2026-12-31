@@ -19,10 +19,28 @@ use crate::theme::{colour, layout};
 /// What a click on an action does.
 pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// What a trouble offers to do about it: its words, in blue, and what a click does.
+/// What a trouble offers to do about it: its words, in blue, the key it has if any, and what a
+/// click does.
 pub struct Action {
     pub label: &'static str,
+    pub key: Option<SharedString>,
     pub act: Act,
+}
+
+impl Action {
+    pub fn new(label: &'static str, act: Act) -> Action {
+        Action { label, key: None, act }
+    }
+
+    /// With the key that does it too, shown beside it (`Try again ⌘↵`).
+    pub fn key(self, key: impl Into<SharedString>) -> Action {
+        Action { key: Some(key.into()), ..self }
+    }
+
+    /// Its selector, after its trouble's: `folder-trouble-0-try-again`.
+    pub fn id(&self, selector: &str) -> String {
+        format!("{selector}-{}", self.label.to_lowercase().replace(' ', "-"))
+    }
 }
 
 /// The output copied last, by the trouble's selector: its link says `copied` for a moment.
@@ -41,10 +59,30 @@ pub fn element(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
+    let copy = copy(trouble, &selector, ("copy output", "copied"), cx);
+    let mut line = div()
+        .debug_selector({
+            let selector = selector.clone();
+            move || selector
+        })
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(layout::STATUS_DOT_GAP))
+        .child(words(trouble, &selector, view, window, cx));
+    for action in actions.into_iter().chain(copy) {
+        line = line.child(div().text_color(colour::QUIET).child("\u{b7}")).child(link(action, &selector));
+    }
+    line.into_any_element()
+}
+
+/// `trouble`'s words, found as `<selector>-words`: the folder they name a link under ⌘, `view`
+/// saying where it goes.
+pub fn words(trouble: &Trouble, selector: &str, view: EntityId, window: &Window, cx: &App) -> AnyElement {
     let words = SharedString::from(trouble.words.clone());
     let link = trouble.folder.clone().and_then(|folder| Some((named(&words, &folder)?, folder)));
     let words_selector = format!("{selector}-words");
-    let said: AnyElement = match link {
+    match link {
         None => div().debug_selector(move || words_selector).child(words).into_any_element(),
         Some((range, folder)) => {
             let opens = Opens::Folder(folder.clone());
@@ -70,38 +108,37 @@ pub fn element(
                 });
             div().debug_selector(move || words_selector).child(text).into_any_element()
         }
-    };
-    let copied = cx.try_global::<Copied>().and_then(|copied| copied.0.as_deref()) == Some(selector.as_str());
-    let copy = trouble.output.clone().map(|output| {
-        let (selector, label) = (selector.clone(), if copied { "copied" } else { "copy output" });
-        let act: Act = Rc::new(move |_, cx| copy_output(&output, &selector, cx));
-        Action { label, act }
-    });
-    let mut line = div()
-        .debug_selector({
-            let selector = selector.clone();
-            move || selector
-        })
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(layout::STATUS_DOT_GAP))
-        .child(said);
-    for action in actions.into_iter().chain(copy) {
-        let id = format!("{selector}-{}", action.label.replace(' ', "-"));
-        let done = action.label == "copied";
-        let act = action.act.clone();
-        line = line.child(div().text_color(colour::QUIET).child("\u{b7}")).child(
-            div()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id)
-                .text_color(if done { colour::TEXT_SECONDARY } else { colour::YOU })
-                .when(!done, |link| link.cursor_pointer().hover(|link| link.text_color(colour::YOU_HOVER)))
-                .on_click(move |_, window, cx| act(window, cx))
-                .child(action.label),
-        );
     }
-    line.into_any_element()
+}
+
+/// Copy output, when a tool printed anything: its label, then what it says for a moment once
+/// it has (`labels`, as where it shows writes them).
+pub fn copy(trouble: &Trouble, selector: &str, labels: (&'static str, &'static str), cx: &App) -> Option<Action> {
+    let copied = cx.try_global::<Copied>().and_then(|copied| copied.0.as_deref()) == Some(selector);
+    trouble.output.clone().map(|output| {
+        let selector = selector.to_string();
+        let act: Act = Rc::new(move |_, cx| copy_output(&output, &selector, cx));
+        Action::new(if copied { labels.1 } else { labels.0 }, act)
+    })
+}
+
+/// An action, in blue, lighter under the pointer, its key beside it; once copied, in grey.
+pub fn link(action: Action, selector: &str) -> AnyElement {
+    let id = action.id(selector);
+    let done = action.label.eq_ignore_ascii_case("copied");
+    let act = action.act.clone();
+    div()
+        .id(SharedString::from(id.clone()))
+        .debug_selector(move || id)
+        .flex()
+        .items_center()
+        .gap(px(layout::STATUS_LINK_GAP))
+        .text_color(if done { colour::TEXT_SECONDARY } else { colour::YOU })
+        .when(!done, |link| link.cursor_pointer().hover(|link| link.text_color(colour::YOU_HOVER)))
+        .on_click(move |_, window, cx| act(window, cx))
+        .child(action.label)
+        .children(action.key.map(crate::chrome::key_hint))
+        .into_any_element()
 }
 
 /// What a tool printed, to the clipboard; its link says `copied` for a moment.

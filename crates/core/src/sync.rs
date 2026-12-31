@@ -18,9 +18,6 @@ pub const SYNC_FOCUS_GAP: Duration = Duration::from_secs(30);
 /// A sync is said (`pushing 2 changes…`) only once it has run this long.
 pub const SYNCING_AFTER: Duration = Duration::from_secs(1);
 
-/// How long `pulled 2 changes`, or a clash, stays once the window is in front to see it.
-pub const PULLED_FADE: Duration = Duration::from_secs(10);
-
 /// What a sync is doing, for the status bar while it takes long.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {

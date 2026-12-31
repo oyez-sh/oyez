@@ -28,6 +28,12 @@ branchy decisions inside `app` (pane layout, drag targets, key dispatch) are pur
 their own tests. Tests sit next to the code (`#[cfg(test)]`); cross-crate and real-process tests
 (PTY, git, socket) go in each crate's `tests/`.
 
+**Run only what you need; several tasks share one Mac.** While iterating, run the one test you
+are working on (`cargo test -p oyez-core fuzzy::`). Before a commit, `cargo xtask check` (format,
+clippy, the tests of what is not committed); before review, `cargo xtask check --since main` (the
+branch's whole change). `--all` runs every test and belongs to a release's review. A check waits
+its turn, one at a time on the Mac, and leaves four cores free (half, on a Mac of 8 or fewer).
+
 ## Focus: fewer features, done great (read before proposing any feature)
 
 One loop is the product: **an agent works visibly in a task's pane, its dot tells you everywhere

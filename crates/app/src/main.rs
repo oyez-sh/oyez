@@ -16,6 +16,7 @@ mod delete_sheet;
 mod diff_pane;
 mod dock_icon;
 mod dot;
+mod feedback;
 mod file_drop;
 mod file_links;
 mod find_bar;
@@ -31,6 +32,7 @@ mod menu_bar;
 mod move_flow;
 mod new_board;
 mod new_task;
+mod notices;
 mod notifications;
 mod own_thread;
 mod palette;
@@ -63,6 +65,7 @@ mod vault_git;
 mod vault_model;
 mod vaults;
 mod watch;
+mod whats_new;
 mod window;
 mod workspace;
 
@@ -187,6 +190,7 @@ fn command_action(command: keymap::Command) -> Box<dyn gpui::Action> {
         SyncNow => Box::new(vault_git::SyncNow),
         CheckForUpdates => Box::new(updates::CheckForUpdates),
         About => Box::new(about::OpenAbout),
+        SendFeedback => Box::new(feedback::SendFeedback),
         DoneTimeline => Box::new(workspace::DoneTimeline),
         EditReposFile => Box::new(workspace::EditReposFile),
         EditBoardFile => Box::new(workspace::EditBoardYml),
@@ -200,15 +204,19 @@ fn command_action(command: keymap::Command) -> Box<dyn gpui::Action> {
 }
 
 /// The app's menu. macOS writes each item's keys as the keymap has them when it is set: set again
-/// when your keys change, or ⌘Q would still quit from a menu that says so.
+/// when your keys change, or ⌘Q would still quit from a menu that says so. Help holds Send
+/// feedback, and macOS's own search of the menus.
 pub fn set_menus(cx: &mut App) {
-    cx.set_menus([Menu::new("oyez").items([
-        MenuItem::action("About oyez", about::OpenAbout),
-        MenuItem::separator(),
-        MenuItem::action("Settings\u{2026}", settings_view::OpenSettings),
-        MenuItem::action("Check for updates", updates::CheckForUpdates),
-        MenuItem::action("Quit", Quit),
-    ])]);
+    cx.set_menus([
+        Menu::new("oyez").items([
+            MenuItem::action("About oyez", about::OpenAbout),
+            MenuItem::separator(),
+            MenuItem::action("Settings\u{2026}", settings_view::OpenSettings),
+            MenuItem::action("Check for updates", updates::CheckForUpdates),
+            MenuItem::action("Quit", Quit),
+        ]),
+        Menu::new("Help").items([MenuItem::action("Send feedback\u{2026}", feedback::SendFeedback)]),
+    ]);
 }
 
 fn main() {
@@ -256,8 +264,11 @@ fn main() {
         keymap::apply(command_action, cx);
         cx.on_action(|_: &settings_view::OpenSettings, cx| settings_view::open(cx));
         cx.on_action(|_: &about::OpenAbout, cx| about::open(cx));
+        feedback::init(cx);
         // Whether a newer oyez is out: a release checks on its own, any build when asked.
         updates::start(cx);
+        // The first launch of a new version says what is new in it.
+        whats_new::start(cx);
         set_menus(cx);
 
         // Before the first pane starts a shell.

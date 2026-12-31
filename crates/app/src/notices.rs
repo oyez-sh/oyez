@@ -1,0 +1,341 @@
+//! What needs you, as a notice at the window's bottom right (decisions.md §16 "Messages",
+//! `mockups/oyez-trouble-notice.html`): its words in the text's tone after a coral mark, what you
+//! can do in blue under them, × to close it. The status bar keeps the agents, what runs and what
+//! was just done.
+
+use std::collections::{HashMap, HashSet};
+
+use gpui::{
+    AnyElement, App, EntityId, Global, Hsla, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, WindowId, div, prelude::FluentBuilder, px, relative, svg,
+};
+use oyez_core::words::Trouble;
+
+use crate::theme::{colour, layout, text};
+use crate::trouble::{Act, Action};
+
+/// The most notices shown at once; older ones fold into `N more`.
+pub const MOST: usize = 3;
+
+/// A window's notices as you left them: those closed (by what they say), and whether `N more` was
+/// opened.
+#[derive(Default, Debug)]
+pub struct Kept {
+    closed: HashSet<String>,
+    all: bool,
+}
+
+/// Which of `keys` (each notice's identity, oldest first) show: those not closed, the newest
+/// `MOST` unless `N more` was opened; and how many older ones fold into it. A notice closed and no
+/// longer there is forgotten, so it shows again if it happens again; with `MOST` or fewer left,
+/// `N more` is closed again.
+pub fn shown(keys: &[String], kept: &mut Kept) -> (Vec<usize>, usize) {
+    kept.closed.retain(|key| keys.contains(key));
+    let open: Vec<usize> = (0..keys.len()).filter(|&at| !kept.closed.contains(&keys[at])).collect();
+    if open.len() <= MOST {
+        kept.all = false;
+    }
+    if kept.all || open.len() <= MOST {
+        return (open, 0);
+    }
+    let more = open.len() - MOST;
+    (open[more..].to_vec(), more)
+}
+
+/// Something that needs you, for a notice: its words (the folder they name a link under ⌘, what
+/// a tool printed behind Copy output), what is only so under them in grey, what you can do.
+pub struct Notice {
+    /// Found in tests by it; its actions' selectors start with it.
+    pub selector: String,
+    pub trouble: Trouble,
+    pub sub: Option<String>,
+    pub actions: Vec<Action>,
+    /// What × does as well as close it: a crash report marked as said.
+    pub closing: Option<Act>,
+}
+
+impl Notice {
+    pub fn new(selector: impl Into<String>, trouble: Trouble) -> Notice {
+        Notice { selector: selector.into(), trouble, sub: None, actions: Vec::new(), closing: None }
+    }
+
+    pub fn sub(self, sub: impl Into<String>) -> Notice {
+        Notice { sub: Some(sub.into()), ..self }
+    }
+
+    pub fn action(mut self, action: Action) -> Notice {
+        self.actions.push(action);
+        self
+    }
+
+    pub fn closing(self, act: Act) -> Notice {
+        Notice { closing: Some(act), ..self }
+    }
+
+    /// What it is, for closing it: where it comes from and what it says.
+    fn key(&self) -> String {
+        format!("{}\n{}", self.selector, self.trouble.words)
+    }
+}
+
+/// A note's fact and why the rest did not happen, as one notice says them: a sentence after a full
+/// stop, a reason after a colon (`board core not renamed: board web already exists`).
+pub fn fact_then_why(fact: &str, why: &str) -> String {
+    match why.chars().next().is_some_and(char::is_uppercase) {
+        true => format!("{fact}. {why}"),
+        false => format!("{fact}: {why}"),
+    }
+}
+
+/// Each window's notices as you left them.
+#[derive(Default)]
+struct Windows(HashMap<WindowId, Kept>);
+
+impl Global for Windows {}
+
+/// `notices` (oldest first) in `window`, newest nearest the status bar, `view` saying where a
+/// folder they name goes; nothing when none shows.
+pub fn stack(notices: Vec<Notice>, view: EntityId, window: &Window, cx: &mut App) -> Option<AnyElement> {
+    let id = window.window_handle().window_id();
+    let keys: Vec<String> = notices.iter().map(Notice::key).collect();
+    // A window closed takes its notices as you left them with it.
+    let open: Vec<WindowId> = cx.windows().iter().map(|window| window.window_id()).collect();
+    cx.default_global::<Windows>().0.retain(|window, _| open.contains(window));
+    let (open, more) = shown(&keys, cx.default_global::<Windows>().0.entry(id).or_default());
+    if open.is_empty() {
+        return None;
+    }
+    let mut notices: Vec<Option<Notice>> = notices.into_iter().map(Some).collect();
+    let shown = open.into_iter().filter_map(|at| Some((notices[at].take()?, keys[at].clone())));
+    let shown: Vec<AnyElement> = shown.map(|(notice, key)| element(notice, key, id, view, window, cx)).collect();
+    let stack = div()
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap(px(layout::NOTICE_STACK_GAP))
+        .when(more > 0, |stack| stack.child(more_element(more, id)))
+        .children(shown);
+    Some(stack.into_any_element())
+}
+
+/// A notice's panel: a menu's, its padding and its type.
+fn panel() -> gpui::Div {
+    let (top, right, bottom, left) = layout::NOTICE_PAD;
+    crate::menu::panel(layout::NOTICE_WIDTH)
+        .max_w_full()
+        .flex_row()
+        .pt(px(top))
+        .pr(px(right))
+        .pb(px(bottom))
+        .pl(px(left))
+        .text_size(px(text::META))
+        .line_height(relative(text::LINE_HEIGHT))
+}
+
+/// One notice: its mark, its words, its grey line and its actions, its ×.
+fn element(notice: Notice, key: String, window_id: WindowId, view: EntityId, window: &Window, cx: &App) -> AnyElement {
+    let Notice { selector, trouble, sub, actions, closing } = notice;
+    let copy = crate::trouble::copy(&trouble, &selector, ("Copy output", "Copied"), cx);
+    let actions: Vec<AnyElement> =
+        actions.into_iter().chain(copy).map(|action| crate::trouble::link(action, &selector)).collect();
+    let close_id = format!("{selector}-close");
+    let close = div()
+        .id(SharedString::from(close_id.clone()))
+        .debug_selector(move || close_id)
+        .flex_none()
+        .size(px(layout::NOTICE_CLOSE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(layout::RADIUS))
+        .cursor_pointer()
+        .text_color(colour::TEXT_SECONDARY)
+        .hover(|close| close.bg(colour::HOVER).text_color(colour::TEXT))
+        .on_click(move |_, window, cx| {
+            if let Some(closing) = &closing {
+                closing(window, cx);
+            }
+            close(window_id, &key, cx);
+        })
+        .child(
+            svg()
+                .path("icons/close.svg")
+                .size(px(layout::NOTICE_CLOSE_ICON))
+                .text_color(Hsla::from(colour::TEXT_SECONDARY)),
+        );
+    let body = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(layout::NOTICE_LINE_GAP))
+        .child(crate::trouble::words(&trouble, &selector, view, window, cx))
+        .children(sub.map(|sub| div().text_color(colour::TEXT_SECONDARY).child(sub)))
+        .when(!actions.is_empty(), |body| {
+            body.child(
+                div()
+                    .pt(px(layout::NOTICE_LINE_GAP))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(layout::NOTICE_ACTION_GAP))
+                    .children(actions),
+            )
+        });
+    let mark = div()
+        .flex_none()
+        .pt(px(layout::NOTICE_MARK_DOWN))
+        .child(svg().path("icons/needs-you.svg").size(px(layout::NOTICE_MARK)).text_color(colour::FAILED));
+    panel()
+        .id(SharedString::from(format!("{selector}-notice")))
+        .debug_selector(move || selector)
+        .gap(px(layout::NOTICE_MARK_GAP))
+        .child(mark)
+        .child(body)
+        .child(close)
+        .into_any_element()
+}
+
+/// `N more`: the older notices folded, a click opens them.
+fn more_element(more: usize, window_id: WindowId) -> AnyElement {
+    panel()
+        .id("notices-more")
+        .debug_selector(|| "notices-more".into())
+        .cursor_pointer()
+        .text_color(colour::YOU)
+        .hover(|more| more.text_color(colour::YOU_HOVER))
+        .on_click(move |_, _, cx| {
+            cx.default_global::<Windows>().0.entry(window_id).or_default().all = true;
+            cx.refresh_windows();
+        })
+        .child(oyez_core::say!("{more} more"))
+        .into_any_element()
+}
+
+/// Closes the notice `key` in the window: it stays closed while it says the same.
+fn close(window_id: WindowId, key: &str, cx: &mut App) {
+    cx.default_global::<Windows>().0.entry(window_id).or_default().closed.insert(key.to_string());
+    cx.refresh_windows();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext};
+
+    struct Shown(Vec<(&'static str, Trouble)>);
+
+    impl gpui::Render for Shown {
+        fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+            let view = cx.entity_id();
+            let again: Act = std::rc::Rc::new(|_, _| {});
+            let notices = self
+                .0
+                .iter()
+                .map(|(selector, trouble)| {
+                    Notice::new(*selector, trouble.clone()).action(Action::new("Try again", again.clone()))
+                })
+                .collect();
+            div().size_full().children(stack(notices, view, window, cx))
+        }
+    }
+
+    #[gpui::test]
+    fn a_notice_says_its_words_and_what_to_do_and_closed_it_stays_closed_while_it_says_the_same(
+        cx: &mut TestAppContext,
+    ) {
+        let printed = Trouble::new("acme/api could not be cloned.").printed("fatal: repository not found\n");
+        let (shown, cx) = cx.add_window_view(|_, _| Shown(vec![("clone", printed)]));
+        cx.run_until_parked();
+        let words = cx.debug_bounds("clone-words").expect("its words");
+        let again = cx.debug_bounds("clone-try-again").expect("what to do, in blue");
+        let copy = cx.debug_bounds("clone-copy-output").expect("what git printed, behind Copy output");
+        assert!(words.bottom() <= again.top() && again.top() == copy.top(), "the words, then the actions on a line");
+        let close = cx.debug_bounds("clone-close").expect("its \u{d7}");
+        cx.simulate_click(close.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("clone").is_none(), "closed");
+        shown.update(cx, |shown, cx| {
+            shown.0.push(("sync", Trouble::new("The vault is not synced.")));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("clone").is_none(), "still saying it: still closed");
+        assert!(cx.debug_bounds("sync").is_some());
+        shown.update(cx, |shown, cx| {
+            shown.0[0].1 = Trouble::new("acme/api could not be cloned again.");
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("clone").is_some(), "it says otherwise: shown again");
+    }
+
+    #[gpui::test]
+    fn a_window_closed_takes_its_notices_as_left_with_it(cx: &mut TestAppContext) {
+        let one = || Shown(vec![("sync", Trouble::new("The vault is not synced."))]);
+        let first = cx.add_window(|_, _| one());
+        let mut seen = gpui::VisualTestContext::from_window(*first, cx);
+        seen.run_until_parked();
+        let gone = first.window_id();
+        let close = seen.debug_bounds("sync-close").unwrap().center();
+        seen.simulate_click(close, Modifiers::default());
+        seen.run_until_parked();
+        let kept = |cx: &mut TestAppContext| cx.update(|cx| cx.global::<Windows>().0.contains_key(&gone));
+        assert!(kept(cx), "closed in it: kept for it");
+        first.update(cx, |_, window, _| window.remove_window()).unwrap();
+        let second = cx.add_window(|_, _| one());
+        gpui::VisualTestContext::from_window(*second, cx).run_until_parked();
+        assert!(!kept(cx), "gone with its window");
+    }
+
+    #[gpui::test]
+    fn past_three_the_oldest_fold_into_more_which_opens_them(cx: &mut TestAppContext) {
+        let five = ["a", "b", "c", "d", "e"].map(|selector| (selector, Trouble::new(format!("{selector} failed."))));
+        let (_, cx) = cx.add_window_view(|_, _| Shown(five.to_vec()));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("a").is_none() && cx.debug_bounds("b").is_none(), "the oldest, folded");
+        let (c, e) = (cx.debug_bounds("c").unwrap(), cx.debug_bounds("e").unwrap());
+        assert!(c.bottom() <= e.top(), "the newest nearest the bar");
+        let more = cx.debug_bounds("notices-more").expect("2 more");
+        assert!(more.bottom() <= c.top(), "above them");
+        cx.simulate_click(more.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("a").is_some() && cx.debug_bounds("notices-more").is_none(), "opened");
+    }
+
+    fn keys(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn a_fact_and_its_why_read_as_one() {
+        assert_eq!(
+            fact_then_why("board core not renamed", "board `web` already exists"),
+            "board core not renamed: board `web` already exists"
+        );
+        assert_eq!(
+            fact_then_why("fix-auth moved to web", "This task's folder stayed on core."),
+            "fix-auth moved to web. This task's folder stayed on core."
+        );
+    }
+
+    #[test]
+    fn the_newest_three_show_and_the_rest_fold_into_more() {
+        let mut kept = Kept::default();
+        assert_eq!(shown(&keys(&["a", "b"]), &mut kept), (vec![0, 1], 0));
+        assert_eq!(shown(&keys(&["a", "b", "c", "d", "e"]), &mut kept), (vec![2, 3, 4], 2));
+        kept.all = true;
+        assert_eq!(shown(&keys(&["a", "b", "c", "d", "e"]), &mut kept), (vec![0, 1, 2, 3, 4], 0), "2 more, opened");
+        assert_eq!(shown(&keys(&["a", "b"]), &mut kept), (vec![0, 1], 0));
+        assert!(!kept.all, "three or fewer: more closes again");
+    }
+
+    #[test]
+    fn a_notice_closed_stays_closed_while_it_says_the_same_and_shows_again_once_it_happens_again() {
+        let mut kept = Kept::default();
+        kept.closed.insert("b".into());
+        assert_eq!(shown(&keys(&["a", "b"]), &mut kept), (vec![0], 0), "closed");
+        assert_eq!(shown(&keys(&["a", "b2"]), &mut kept), (vec![0, 1], 0), "it says otherwise: shown");
+        assert_eq!(shown(&keys(&["a", "b"]), &mut kept), (vec![0, 1], 0), "gone, then back: shown");
+    }
+}

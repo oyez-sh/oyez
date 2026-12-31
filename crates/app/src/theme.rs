@@ -181,7 +181,8 @@ pub mod layout {
     /// `gap: 8px`); and the lock's size.
     pub const STATUS_LINK_GAP: f32 = S8;
     pub const LINK_LOCK: f32 = 12.0;
-    /// Between dots side by side (a board's agents in the sidebar, `gap: 4px`).
+    /// Between dots side by side (a board's agents in the sidebar, `gap: 4px`), and stacked (a
+    /// card's agents, `oyez-board`): the same gap, turned.
     pub const DOT_GAP: f32 = S4;
     /// Between a sidebar entry's name and its dots.
     pub const SIDEBAR_ITEM_GAP: f32 = S8;
@@ -235,6 +236,11 @@ pub mod layout {
     pub const NEW_MENU_WIDTH: f32 = 200.0;
     pub const NEW_MENU_BELOW: f32 = 6.0;
     pub const NEW_MENU_LEFT: f32 = -S4;
+    /// The sidebar's ? menu (`oyez-send-feedback`): 12 px in from either edge of the sidebar, and
+    /// the space up to it from the footer.
+    pub const HELP_MENU_INSET: f32 = 12.0;
+    pub const HELP_MENU_WIDTH: f32 = SIDEBAR_WIDTH - 2.0 * HELP_MENU_INSET;
+    pub const HELP_MENU_ABOVE: f32 = NEW_MENU_BELOW;
     /// A shortcut hint (`oyez-tip-rules`'s `.tip`): its space from its control, height (its 18
     /// px line, padding and border), side padding, the gap between its name and keys, its shadow.
     pub const HINT_BELOW: f32 = 6.0;
@@ -291,6 +297,8 @@ pub mod layout {
     /// How far its ring reaches past its column: the grey and the hairline around it. What clips
     /// the columns (the board's sideways scroll, a column's list) reaches this far past them.
     pub const ROW_RING_REACH: f32 = ROW_SELECTED_OUTSET + HAIRLINE;
+    /// A tooltip (a card's failed hook, `oyez-task-states`): its padding (vertical, horizontal).
+    pub const TOOLTIP_PAD: (f32, f32) = (S4, S8);
     // The diff pane (`oyez-review`, `oyez-review-comment`).
     /// A file's header: its padding (vertical, horizontal) and the gap between its parts.
     pub const DIFF_FILE_PAD: (f32, f32) = (10.0, S16);
@@ -527,11 +535,32 @@ pub mod layout {
     /// `is out · update`, its right edge this far past the line's, and drawn without a shadow; the
     /// line's padding under the hover grey; between a release's version, title and arrow; the
     /// padding of `new since your` (top, sides, bottom).
+    /// What needs you, as a notice (`oyez-notice`): drawn as a menu is, this wide (or the
+    /// window less its edges); its padding (top, right, bottom, left); its coral mark, how far it
+    /// sits down to meet the first line, and the gap after it; between its words, its grey line
+    /// and its actions; between actions; its close and the cross in it; from the window's right
+    /// edge and the status bar; between notices.
+    pub const NOTICE_WIDTH: f32 = 360.0;
+    pub const NOTICE_PAD: (f32, f32, f32, f32) = (12.0, 12.0, 12.0, S16);
+    pub const NOTICE_MARK: f32 = 14.0;
+    pub const NOTICE_MARK_DOWN: f32 = 2.0;
+    pub const NOTICE_MARK_GAP: f32 = 12.0;
+    pub const NOTICE_LINE_GAP: f32 = S4;
+    pub const NOTICE_ACTION_GAP: f32 = S16;
+    pub const NOTICE_CLOSE: f32 = S16;
+    pub const NOTICE_CLOSE_ICON: f32 = 10.0;
+    pub const NOTICE_EDGE: f32 = S16;
+    pub const NOTICE_STACK_GAP: f32 = S8;
     pub const UPDATE_CARD_WIDTH: f32 = 640.0;
     pub const UPDATE_CARD_RIGHT: f32 = S4;
     pub const UPDATE_LINE_PAD: f32 = S4;
     pub const UPDATE_ROW_GAP: f32 = 12.0;
     pub const UPDATE_SINCE_PAD: (f32, f32, f32) = (6.0, 10.0, 2.0);
+    /// What's new (`oyez-whats-new`): between `new in 0.4` and its arrow, between them and the
+    /// close, and the close's square, the status bar's line.
+    pub const WHATS_NEW_ARROW_GAP: f32 = S8;
+    pub const WHATS_NEW_CLOSE_GAP: f32 = S4;
+    pub const WHATS_NEW_CLOSE: f32 = super::text::META * super::text::LINE_HEIGHT;
 
     // A sheet over the board (`oyez-new-task`).
     pub const SHEET_WIDTH: f32 = 600.0;
@@ -727,6 +756,7 @@ pub mod terminal {
         foreground: TEXT_HEX,
         background: GROUND_HEX,
         dim_foreground: TEXT_SECONDARY_HEX,
+        link: oyez_core::ink::YOU,
     };
 }
 
@@ -745,6 +775,11 @@ pub mod motion {
     pub const NEW_MENU_GRACE: Duration = Duration::from_millis(250);
     /// How long a pane says `copied` once a selection let go of is copied. A feel dial.
     pub const COPIED_SAID: Duration = Duration::from_millis(1500);
+    /// How long the status bar says what is said for a moment: what was just done, when nothing of
+    /// it failed (David, 30 December 2026: `copied` never went), a pull or a clash once the window
+    /// is in front, an answer to Check for updates, a restart asking. One number for all. A feel
+    /// dial.
+    pub const NOTE_SAID: Duration = Duration::from_secs(5);
     /// With find open, how often output finds again at most: a flood is searched a few times a
     /// second, not once per batch, and the pane's reader is not kept waiting for its grid.
     pub const REFIND: Duration = Duration::from_millis(150);

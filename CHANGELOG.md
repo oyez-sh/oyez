@@ -4,6 +4,21 @@ Each version's entry opens with its headline, what a user would feel, at most 14
 the what's-new banner and the update card say it, and the release's notes start with it. `cargo xtask release` refuses a
 version whose entry is missing or has none.
 
+## 0.5.0 · 2026-12-31
+What needs you comes up as a notice in the window's corner, a card shows a dot per agent, and oyez has a new icon: a flag.
+
+- What needs you is a notice at the window's bottom right, not a coral line of the status bar: what happened, why, and what you can do, `Try again ⌘↵`, `Copy output`, `Move anyway`. × closes it; three show at most, the rest fold into `2 more`. The status bar keeps the agents and what runs.
+- Grey notes in the status bar (`copied`, a pull, an update's answer) go after 5 seconds.
+- A card with several agents shows a dot for each, waiting on you first, up to three, the lime ones breathing together.
+- A card's line says only what its dot can't: one agent at work shows how long, `release-notes · 3m`, not `thinking`. A failed hook reads `hook failed` in coral, whole even in the narrowest column; hover it for which hook, where and when.
+- A space's title bar says its task's column, `oyez / Fix auth · review`, and follows every move.
+- Links in a pane are blue before you hold ⌘: URLs and your tasks (`board/id`, `task/<id>`, an id like `fix-auth`). ⌘-click opens them, as before.
+- Drop files from Finder on a pane and their paths are typed at its prompt, quoted as ⌘V types them, so a screenshot dropped on an agent's pane gives it the path. The pane under the pointer takes them, and the keyboard.
+- Send feedback from the ? beside settings, ⇧⌘P or the new Help menu: it opens a GitHub issue with your oyez, macOS and Mac filled in, sent only when you submit it there. The ? also opens the docs.
+- After a crash, *Report it* opens an issue with the report in it, your home folder written `~`.
+- A new icon: a flag that says OYEZ. In the Dock it follows your Mac's appearance, light or dark.
+- When a program in a pane asks macOS for your Desktop, Documents or Downloads, the prompt now says why: `A program in an oyez pane wants to read your Desktop.`
+
 ## 0.4.0 · 2026-12-29
 oyez is open source, under MIT. A hook stops at the line that failed and says which, and a wide board scrolls sideways.
 

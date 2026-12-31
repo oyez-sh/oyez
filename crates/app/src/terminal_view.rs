@@ -162,6 +162,9 @@ pub struct TerminalView {
     window: gpui::WindowId,
     /// Where a task named on screen is found, once its space says.
     tasks: Option<crate::file_links::TaskScope>,
+    /// The tasks its session was last told of, and what tells it again when the vault changes.
+    names_told: Option<crate::file_links::Tasks>,
+    _vault_followed: Option<Subscription>,
     /// Its space's panes, by handle: ⌘ over one underlines it.
     handles: Option<SpaceHandles>,
     /// What the pane's agent last said (decisions.md §7), shown in the header.
@@ -488,6 +491,8 @@ impl TerminalView {
             link: LinkHover::default(),
             window: window.window_handle().window_id(),
             tasks: None,
+            names_told: None,
+            _vault_followed: None,
             handles: None,
             agent: None,
             _agent_tick: None,
@@ -613,9 +618,26 @@ impl TerminalView {
         self.name.as_deref()
     }
 
-    /// Its tasks are `scope`'s: ⌘ over one's id underlines it.
-    pub fn set_tasks(&mut self, scope: crate::file_links::TaskScope) {
+    /// Its tasks are `scope`'s: ⌘ over one's id underlines it, and one named on a row is blue,
+    /// as the vault says now and after each change of it.
+    pub fn set_tasks(&mut self, scope: crate::file_links::TaskScope, cx: &mut Context<Self>) {
+        self._vault_followed = Some(cx.observe(&scope.model, |view, _, cx| view.tell_names(cx)));
         self.tasks = Some(scope);
+        self.tell_names(cx);
+    }
+
+    /// Tells its session the tasks a row may name, unless they are those it was told last: only a
+    /// task come, gone or moved lights its rows again.
+    fn tell_names(&mut self, cx: &mut Context<Self>) {
+        let Some(tasks) = self.tasks.as_ref().map(|scope| scope.tasks(cx)) else { return };
+        if self.names_told.as_ref() == Some(&tasks) {
+            return;
+        }
+        self.names_told = Some(tasks.clone());
+        if let Ok(session) = &self.session {
+            session.set_names(Some(std::sync::Arc::new(move |written: &str| tasks.find(written).is_some())));
+        }
+        cx.notify();
     }
 
     /// Its space's panes' handles: ⌘ over one underlines it.
@@ -2339,6 +2361,40 @@ mod tests {
         };
         assert!(wait_for(&view, cx, started), "{}", view.read_with(cx, |view, _| view.screen_text()));
         assert_eq!(view.read_with(cx, |view, _| view.title.clone()), header_title(None), "the header names your shell");
+    }
+
+    /// The text on screen drawn in the link colour, run by run.
+    fn lit(view: &Entity<TerminalView>, cx: &mut VisualTestContext) -> Vec<String> {
+        view.read_with(cx, |view, _| {
+            let runs = view.rows.iter().flat_map(|row| &row.runs);
+            runs.filter(|run| run.foreground == oyez_core::ink::YOU).map(|run| run.text.clone()).collect()
+        })
+    }
+
+    #[gpui::test]
+    fn the_tasks_a_pane_names_are_blue_and_follow_the_vault(cx: &mut TestAppContext) {
+        use crate::test_support::TempDir;
+        let dir = TempDir::vault(&[("boards/b/fix-auth.md", "# Fix auth\n")]);
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            TerminalView::fed(b"see fix-auth and m5-4 at https://a.io".to_vec(), window, cx)
+        });
+        let draw = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        draw(cx);
+        assert_eq!(lit(&view, cx), ["https://a.io"], "no vault told yet");
+        let loaded = oyez_core::vault::Vault::load(&dir.0).unwrap();
+        let root = dir.0.clone();
+        let model = cx.update(|_, cx| cx.new(|cx| crate::vault_model::VaultModel::new(root, loaded, cx)));
+        view.update(cx, |view, cx| {
+            view.set_tasks(crate::file_links::TaskScope { model: model.clone(), task: None }, cx)
+        });
+        draw(cx);
+        assert_eq!(lit(&view, cx), ["fix-auth", "https://a.io"]);
+        model.update(cx, |model, cx| model.created("boards/b/m5-4.md".into(), "# M5.4\n".into(), cx));
+        draw(cx);
+        assert_eq!(lit(&view, cx), ["fix-auth", "m5-4", "https://a.io"], "a task just made");
     }
 
     #[gpui::test]

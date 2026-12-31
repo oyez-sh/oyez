@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oyez · what needs you, as a notice</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+body{margin:0;background:var(--ground);font-family:'JetBrains Mono',ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+a{color:var(--you);text-decoration:none}a:hover{color:var(--you-hover)}
+@keyframes breathe{0%,100%{opacity:.3}50%{opacity:1}}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;display:inline-block}
+.thinking{background:var(--agent);animation:breathe 2.4s ease-in-out infinite}
+.waiting{background:var(--you)}
+@media (prefers-reduced-motion:reduce){.thinking{animation:none}}
+.g{color:var(--text-secondary)}.q{color:var(--quiet)}
+.k{display:inline-flex;align-items:center;justify-content:center;min-width:12px;height:18px;padding:0 5px;border:1px solid var(--border);border-radius:4px;font-size:11px;color:var(--you)}
+.page{width:1440px;box-sizing:border-box;padding:80px 96px;color:var(--text);font-size:14px;line-height:1.5;display:flex;flex-direction:column;gap:48px}
+.head{display:flex;align-items:baseline;gap:24px}
+.s{font-size:12px;color:var(--text-secondary)}
+/* the notice: a menu's ground, border, radius and shadow (MENU_RADIUS, MENU_SHADOW) */
+.notice{width:360px;max-width:100%;box-sizing:border-box;display:grid;grid-template-columns:14px minmax(0,1fr) 16px;column-gap:12px;padding:12px 12px 12px 16px;background:var(--sheet);border:1px solid var(--hairline);border-radius:6px;box-shadow:0 16px 40px rgba(0,0,0,.45);font-size:12px;line-height:1.5;color:var(--text);text-align:left}
+.notice .ic{margin-top:2px}
+.cb{display:flex;flex-direction:column;gap:4px;min-width:0}
+.acts{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:4px}
+.acts a{display:inline-flex;align-items:center;gap:8px}
+.x{all:unset;cursor:pointer;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;color:var(--text-secondary)}.x:hover{color:var(--text);background:var(--hover)}
+.stack{position:absolute;right:16px;bottom:50px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:calc(100% - 32px)}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;padding:8px 48px;font-size:12px;line-height:18px;white-space:nowrap;box-sizing:border-box}
+.bar.framed{border:1px solid var(--hairline);border-radius:4px}
+.el{display:inline-flex;align-items:center;gap:8px}
+.right{margin-left:auto;display:inline-flex;align-items:center;gap:16px;color:var(--text-secondary)}
+.right .el{color:var(--text-secondary)}
+/* a window, as the app draws it */
+.win{position:relative;height:620px;display:flex;flex-direction:column;border:1px solid var(--hairline);border-radius:10px;overflow:hidden;background:var(--ground)}
+.tb{height:40px;flex:none;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--hairline);font-size:12px}
+.tl{width:12px;height:12px;border-radius:50%;display:inline-block}
+.body{flex:1;display:flex;min-height:0}
+.side{flex:0 0 200px;border-right:1px solid var(--hairline);padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.side a{padding:6px 8px;border-radius:4px;color:var(--text-secondary);display:flex;align-items:center;gap:8px}
+.side a.on{background:var(--selected);color:var(--text)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.panes{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px;background:var(--hairline)}
+.pane{background:var(--ground);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;align-items:stretch;height:34px;flex:none;background:var(--strip);border-bottom:1px solid var(--hairline);font-size:12px;color:var(--text-secondary)}
+.tab{display:flex;align-items:center;gap:8px;padding:0 14px;border-right:1px solid var(--hairline);color:var(--text);background:var(--ground)}
+.term{margin:0;padding:16px;font:inherit;font-size:12px;line-height:1.7;color:var(--text);white-space:pre-wrap;overflow:hidden;flex:1}
+.m{color:var(--text-secondary)}
+.cols{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;padding:24px 48px;font-size:12px}
+.col h3{margin:0 0 4px;font-size:12px;font-weight:400;color:var(--text-secondary);padding-bottom:8px;border-bottom:1px solid var(--hairline)}
+.row{padding:12px 0;border-bottom:1px solid var(--hairline);display:flex;flex-direction:column;gap:4px}
+.row b{font-weight:600}
+.wbar{border-top:1px solid var(--hairline)}
+.scene{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px}
+.cap{grid-column:span 3;display:flex;flex-direction:column;gap:8px;font-size:12px}
+.shot{grid-column:span 9}
+.entry{display:flex;flex-direction:column;gap:12px;padding:24px 0;border-bottom:1px solid var(--hairline);font-size:12px}
+h2{margin:32px 0 0;font-size:14px;font-weight:400;display:flex;align-items:baseline;gap:24px;padding-bottom:8px;border-bottom:1px solid var(--hairline)}
+h2 .g{font-size:12px}
+.pair{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;align-items:start}
+.pair .t{grid-column:span 4;color:var(--text);font-size:12px}
+.pair .c{grid-column:span 8;display:flex;justify-content:flex-end}
+.rules{display:flex;flex-direction:column;gap:8px;font-size:12px;max-width:980px}
+.rules div b{font-weight:400;color:var(--text)}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="head"><div>What needs you, as a notice</div><div class="s">built · 30 December 2026 · decisions.md §16 "Messages" 8</div></div>
+<div class="rules g"><div>What needs you leaves the status bar: it comes up as a notice at the window's bottom right, over what is there, and the bar keeps the agents, what runs and what was just done. Less red: coral is only the mark at the notice's top left; the words are in the text's tone, the actions in blue.</div></div>
+<div class="scene"><div class="cap"><div>A copy that cannot be made</div><div class="g">You open drag-cards; a folder of its name is in the way. Today: a coral sentence across the bar, try again beside it. Now: a notice at the bottom right, its words whole, the bar back to the agents and the branch.</div></div><div class="shot"><div class="win"><div class="tb"><span style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="display: flex; gap: 12px"><span class="g">native-app</span><span class="q">/</span><span>Drag tasks between columns</span></span></div><div class="body"><nav class="side"><a class="on">native-app<span style="margin-left: auto; display: flex; gap: 4px"><span class="dot thinking"></span><span class="dot thinking"></span><span class="dot waiting"></span></span></a><a>website</a><a>infra</a></nav><div class="main"><div class="panes"><section class="pane"><div class="tabs"><span class="tab"><span class="dot thinking"></span>tamo <span class="m">claude</span></span></div>
+<pre class="term"><span class="m">$</span> claude "Drag a task to another column"
+
+<span class="m">read</span>   src/board/view.rs
+<span class="m">edit</span>   src/board/drag.rs  <span class="m">+38 −2</span>
+
+<span class="m">run</span>    cargo check  <span class="m">ok · 3.4s</span>
+
+<span style="color: var(--agent)">thinking</span> <span class="m">· drop-target highlight</span></pre></section>
+<section class="pane"><div class="tabs"><span class="tab"><span class="dot waiting"></span>rizu <span class="m">claude</span></span></div>
+<pre class="term"><span class="m">$</span> claude --model haiku "Write tests for DragState"
+
+<span class="m">write</span>  tests/board/drag_test.rs  <span class="m">+64</span>
+
+Allow Bash: cargo test board::drag ?
+<span style="color: var(--you)">›</span> 1. Yes
+  2. Yes, and don't ask again for cargo test
+  3. No, tell Claude what to do differently</pre></section></div><div class="wbar"><div class="bar"><span class="el"><span class="dot thinking"></span>2 agents working</span><span class="q">·</span><span class="el" style="color: var(--you)"><span class="dot waiting"></span>1 waiting on you</span><span class="right"><span class="el"><span class="g">task/drag-cards · 2 ahead · 1 behind main</span></span></span></div></div></div></div><div class="stack"><div class="notice"><svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--failed)" stroke-width="1.3" aria-hidden="true"><circle cx="7" cy="7" r="6"></circle><path d="M7 3.8v3.7"></path><path d="M7 9.6v.6"></path></svg><div class="cb"><div>The skills folder in this task is not a copy of acme/skills, so oyez left it alone. Move it away, then try again.</div><div class="acts"><a href="#">Try again</a></div></div><button type="button" class="x" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"></path></svg></button></div></div></div></div></div>
+<div class="scene"><div class="cap"><div>A hook stopped the move</div><div class="g">cargo test fails as drag-cards lands in done. Today it takes the agents&#x27; place (oyez-check-failed). Now the agents stay where they are; the notice says what happened, then where the task is, and both ways on.</div></div><div class="shot"><div class="win"><div class="tb"><span style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="display: flex; gap: 12px"><span class="g">native-app</span><span class="q">/</span><span>Drag tasks between columns</span></span></div><div class="body"><nav class="side"><a class="on">native-app<span style="margin-left: auto; display: flex; gap: 4px"><span class="dot thinking"></span><span class="dot thinking"></span><span class="dot waiting"></span></span></a><a>website</a><a>infra</a></nav><div class="main"><div class="panes"><section class="pane"><div class="tabs"><span class="tab"><span class="dot thinking"></span>tamo <span class="m">claude</span></span></div>
+<pre class="term"><span class="m">$</span> claude "Drag a task to another column"
+
+<span class="m">read</span>   src/board/view.rs
+<span class="m">edit</span>   src/board/drag.rs  <span class="m">+38 −2</span>
+
+<span class="m">run</span>    cargo check  <span class="m">ok · 3.4s</span>
+
+<span style="color: var(--agent)">thinking</span> <span class="m">· drop-target highlight</span></pre></section>
+<section class="pane"><div class="tabs"><span class="tab"><span class="dot waiting"></span>rizu <span class="m">claude</span></span></div>
+<pre class="term"><span class="m">$</span> claude --model haiku "Write tests for DragState"
+
+<span class="m">write</span>  tests/board/drag_test.rs  <span class="m">+64</span>
+
+Allow Bash: cargo test board::drag ?
+<span style="color: var(--you)">›</span> 1. Yes
+  2. Yes, and don't ask again for cargo test
+  3. No, tell Claude what to do differently</pre></section></div><div class="wbar"><div class="bar"><span class="el"><span class="dot thinking"></span>2 agents working</span><span class="q">·</span><span class="el" style="color: var(--you)"><span class="dot waiting"></span>1 waiting on you</span><span class="right"><span class="el"><span class="g">task/drag-cards · 2 ahead · 1 behind main</span></span></span></div></div></div></div><div class="stack"><div class="notice"><svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--failed)" stroke-width="1.3" aria-hidden="true"><circle cx="7" cy="7" r="6"></circle><path d="M7 3.8v3.7"></path><path d="M7 9.6v.6"></path></svg><div class="cb"><div>Not moved to done: cargo test failed</div><div class="g">back in review · nothing else ran</div><div class="acts"><a href="#">Try again <span class="k">⌘↵</span></a><a href="#">Move anyway</a></div></div><button type="button" class="x" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"></path></svg></button></div></div></div></div></div>
+<div class="scene"><div class="cap"><div>Two at once, on the board</div><div class="g">The vault&#x27;s remote refuses this Mac, then an update cannot be put in place. Each its own notice, the newest nearest the bar; what git or the update printed behind Copy output.</div></div><div class="shot"><div class="win"><div class="tb"><span style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="display: flex; gap: 12px">native-app <span class="g">7 tasks</span></span></div><div class="body"><nav class="side"><a class="on">native-app<span style="margin-left: auto; display: flex; gap: 4px"><span class="dot thinking"></span><span class="dot thinking"></span><span class="dot waiting"></span></span></a><a>website</a><a>infra</a></nav><div class="main"><div class="cols"><div class="col"><h3>todo <span>2</span></h3><div class="row"><b>Keyboard shortcuts for moving tasks</b><span class="g">shortcuts · 2m ago</span></div><div class="row"><b>Empty state for a new board</b><span class="g">empty-board · 1h ago</span></div></div><div class="col"><h3>ongoing <span>2</span></h3><div class="row"><b>Drag tasks between columns</b><span class="g">drag-cards · thinking 2m</span></div><div class="row"><b>Write tests for DragState</b><span class="g">drag-tests · needs you</span></div></div><div class="col"><h3>review <span>2</span></h3><div class="row"><b>Persist pane layout per task</b><span class="g">pane-layout · 12m ago</span></div><div class="row"><b>Export a board to markdown</b><span class="g">export-md · 1h ago</span></div></div><div class="col"><h3>done <span>1</span></h3><div class="row"><b>Resize the PTY on pane split</b><span class="g">pty-resize · 2d ago</span></div></div></div><div class="wbar"><div class="bar"><span class="el"><span class="dot thinking"></span>2 agents working</span><span class="q">·</span><span class="el" style="color: var(--you)"><span class="dot waiting"></span>1 waiting on you</span><span class="right"><span class="el"><span class="g">pulled 2 changes</span><span class="q">·</span><a href="#">1 task assigned to you</a></span></span></div></div></div></div><div class="stack"><div class="notice"><svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--failed)" stroke-width="1.3" aria-hidden="true"><circle cx="7" cy="7" r="6"></circle><path d="M7 3.8v3.7"></path><path d="M7 9.6v.6"></path></svg><div class="cb"><div>The vault is not synced: its remote did not let this Mac in. Check that git reaches it (git pull in the vault).</div><div class="acts"><a href="#">Copy output</a></div></div><button type="button" class="x" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"></path></svg></button></div><div class="notice"><svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--failed)" stroke-width="1.3" aria-hidden="true"><circle cx="7" cy="7" r="6"></circle><path d="M7 3.8v3.7"></path><path d="M7 9.6v.6"></path></svg><div class="cb"><div>oyez could not update itself: the new oyez is not signed by its developer.</div><div class="acts"><a href="#">Download</a></div></div><button type="button" class="x" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"></path></svg></button></div></div></div></div></div>
+<div class="scene"><div class="cap"><div>Half a 13-inch screen</div><div class="g">At 735 px the bar keeps the agents and nothing is cut; the notice is as wide as the window lets it be, 16 px from each edge, its words wrapping.</div></div><div class="shot"><div class="win" style="width: 735px"><div class="tb"><span style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="display: flex; gap: 12px"><span class="g">native-app</span><span class="q">/</span><span>Drag tasks between columns</span></span></div><div class="body"><div class="main"><div class="panes"><section class="pane"><div class="tabs"><span class="tab"><span class="dot thinking"></span>tamo <span class="m">claude</span></span></div>
+<pre class="term"><span class="m">$</span> claude "Drag a task to another column"
+
+<span class="m">read</span>   src/board/view.rs
+<span class="m">edit</span>   src/board/drag.rs  <span class="m">+38 −2</span>
+
+<span class="m">run</span>    cargo check  <span class="m">ok · 3.4s</span>
+
+<span style="color: var(--agent)">thinking</span> <span class="m">· drop-target highlight</span></pre></section>
+<section class="pane"><div class="tabs"><span class="tab"><span class="dot waiting"></span>rizu <span class="m">claude</span></span></div>
+<pre class="term"><span class="m">$</span> claude --model haiku "Write tests for DragState"
+
+<span class="m">write</span>  tests/board/drag_test.rs  <span class="m">+64</span>
+
+Allow Bash: cargo test board::drag ?
+<span style="color: var(--you)">›</span> 1. Yes
+  2. Yes, and don't ask again for cargo test
+  3. No, tell Claude what to do differently</pre></section></div><div class="wbar"><div class="bar"><span class="el"><span class="dot thinking"></span>2 agents working</span><span class="q">·</span><span class="el" style="color: var(--you)"><span class="dot waiting"></span>1 waiting on you</span><span class="right"><span class="el"><span class="g">2 ahead</span></span></span></div></div></div></div><div class="stack"><div class="notice"><svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--failed)" stroke-width="1.3" aria-hidden="true"><circle cx="7" cy="7" r="6"></circle><path d="M7 3.8v3.7"></path><path d="M7 9.6v.6"></path></svg><div class="cb"><div>Your default hooks did not run: oyez&#x27;s hooks.yml cannot be read. Fix it, and they run on the next move.</div><div class="acts"><a href="#">Copy output</a></div></div><button type="button" class="x" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"></path></svg></button></div></div></div></div></div>
+<div class="scene"><div class="cap"><div>The notice</div><div class="g">Drawn with what a menu is drawn with.</div></div><div class="shot" style="display: flex; gap: 48px; align-items: flex-start"><div style="flex: none"><div class="notice"><svg class="ic" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--failed)" stroke-width="1.3" aria-hidden="true"><circle cx="7" cy="7" r="6"></circle><path d="M7 3.8v3.7"></path><path d="M7 9.6v.6"></path></svg><div class="cb"><div>The skills folder in this task is not a copy of acme/skills, so oyez left it alone. Move it away, then try again.</div><div class="acts"><a href="#">Try again</a><a href="#">Copy output</a></div></div><button type="button" class="x" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"></path></svg></button></div></div><div class="rules g"><div><b>360 px</b> wide, or the window less 32; 16 px from its right edge and from the status bar.</div><div><b>A menu's</b> ground (sheet), hairline border, 6 px radius and shadow (MENU_RADIUS, MENU_SHADOW).</div><div><b>Padding</b> 12 px, 16 at the left; the mark 14 px, coral, 12 px before the words.</div><div><b>The words</b> at 12 px in the text's tone, wrapping; what is only so (back in review) in grey under them.</div><div><b>The actions</b> in blue under the words, 16 px apart, in a button's sentence case; the first one's key beside it.</div><div><b>×</b> at the top right, grey, primary under the pointer.</div></div></div></div>
+<div class="scene"><div class="cap"><div>How it behaves</div><div class="g">As built.</div></div><div class="shot rules g"><div><b>What becomes a notice:</b> what needs you, everything coral today (68 lines), and the two that need you in grey or primary (a repo not on this Mac, no assignee set). Nothing else: a state or a fact stays in the bar.</div><div><b>How it goes:</b> on its own once what it says is fixed (the folder moved away, the sync through, the file read), or with ×; gone, it comes back only if it happens again.</div><div><b>Several:</b> one notice each, newest nearest the bar, at most three; past that the oldest folds into a fourth line, 2 more, which opens them.</div><div><b>Where:</b> in the window of the vault it is about; in another vault's window, its vault's name first (work · cargo test failed), Open going there.</div><div><b>Taken as drawn, for now:</b> a closed notice leaves nothing in the bar; a notice is over a pane's last lines, the space makes no room; a note's failure is a notice of its own. Not built yet: a repo's notice for a failed link or clone keeps Try again, not the repo's Link a folder and Clone drawn on oyez-messages-notices.</div></div></div>
+</div>
+</body>
+</html>

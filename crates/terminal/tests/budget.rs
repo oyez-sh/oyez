@@ -21,7 +21,8 @@ use oyez_terminal::session::{Options, Session};
 use oyez_terminal::size::GridSize;
 use oyez_terminal::wakeup::Wakeup;
 
-const PALETTE: Palette = Palette { ansi: [0; 16], foreground: 0xffffff, background: 0, dim_foreground: 0x888888 };
+const PALETTE: Palette =
+    Palette { ansi: [0; 16], foreground: 0xffffff, background: 0, dim_foreground: 0x888888, link: 0x7c9cff };
 
 fn session(program: &str, args: &[&str]) -> Session {
     session_with(program, args, GridSize { columns: 120, lines: 40 }, true)
@@ -318,4 +319,105 @@ fn one_look_at_a_full_screen() {
     let factor: f64 = std::env::var("OYEZ_BUDGET_FACTOR").ok().and_then(|f| f.parse().ok()).unwrap_or(1.0);
     let limit = Duration::from_micros(100).mul_f64(factor);
     assert!(new.max(same) < limit, "a look takes {:?}, over {limit:?}", new.max(same));
+}
+
+/// A vault's names: `count` tasks, each written three ways, as `TaskNames` holds them.
+fn names(count: usize) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
+    let names: std::collections::HashSet<String> =
+        (0..count).flat_map(|i| [format!("fix-{i}"), format!("oyez/fix-{i}"), format!("task/fix-{i}")]).collect();
+    Arc::new(move |written: &str| names.contains(written))
+}
+
+/// A row an agent writes about its work: tasks named every way, a URL, and words.
+fn row_of_links(row: usize) -> String {
+    format!(
+        "{row:>4} moved oyez/fix-{row} and fix-{} to review, see task/fix-7 and https://github.com/o/y/pull/{row} for m5-4",
+        row + 1
+    )
+}
+
+#[test]
+#[ignore = "a benchmark: run with --release, see the module docs"]
+fn a_full_frame_of_links_is_lit_within_a_fraction_of_a_frame() {
+    use alacritty_terminal::event::VoidListener;
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    use oyez_terminal::screen::{frame_naming, new_term};
+
+    let full = |text: String, names: &dyn Fn(&str) -> bool| {
+        let mut term = new_term(200, 50, 0, VoidListener);
+        Processor::<StdSyncHandler>::new().advance(&mut term, text.as_bytes());
+        const FRAMES: u32 = 1000;
+        let start = Instant::now();
+        for _ in 0..FRAMES {
+            let _ = frame_naming(&mut term, &PALETTE, true, names);
+        }
+        start.elapsed() / FRAMES
+    };
+    let names = names(1000);
+    let links: String = (0..50).map(|row| format!("{}\r\n", row_of_links(row))).collect();
+    let words: String = (0..50).map(|row| format!("{row:>4} {}\r\n", "abcdefghij ".repeat(10))).collect();
+    let (lit, plain) = (full(links.trim_end().into(), &*names), full(words.trim_end().into(), &*names));
+    println!("a full frame of 200 x 50: {plain:?} of words, {lit:?} naming 250 tasks and 50 URLs");
+    // A full frame comes with a scroll or a resize: well inside the 8 ms a frame has.
+    let factor: f64 = std::env::var("OYEZ_BUDGET_FACTOR").ok().and_then(|f| f.parse().ok()).unwrap_or(1.0);
+    let limit = Duration::from_millis(1).mul_f64(factor);
+    assert!(lit < limit, "a full frame of links takes {lit:?}, over {limit:?}");
+}
+
+/// An agent streaming `lines` rows that name tasks and URLs, a frame every 8 ms: the CPU it costs,
+/// the vault's names told or not.
+fn links_stream(lines: usize, told: bool) -> Duration {
+    let rows: String = (0..lines).map(|row| format!("{}\n", row_of_links(row))).collect();
+    let file = std::env::temp_dir().join(format!("oyez-budget-links-{}", std::process::id()));
+    std::fs::write(&file, rows).unwrap();
+    let script = format!("while IFS= read -r line; do printf '%s\\n' \"$line\"; done < '{}'", file.display());
+    let session = session("/bin/sh", &["-c", &script]);
+    if told {
+        session.set_names(Some(names(1000)));
+    }
+    let (start, cpu) = (Instant::now(), cpu_time());
+    while session.exit_code().is_none() {
+        sleep(Duration::from_millis(8));
+        let _ = session.frame();
+        assert!(start.elapsed() < Duration::from_secs(60), "the stream never finished");
+    }
+    let _ = std::fs::remove_file(&file);
+    cpu_time() - cpu
+}
+
+#[test]
+#[ignore = "a benchmark: run with --release, see the module docs"]
+fn an_agent_streaming_links_costs_little_more_with_the_vault_told() {
+    const LINES: usize = 20_000;
+    let (mut on, mut off) = (Vec::new(), Vec::new());
+    for _ in 0..3 {
+        off.push(links_stream(LINES, false));
+        on.push(links_stream(LINES, true));
+    }
+    let (on, off) = (*on.iter().min().unwrap(), *off.iter().min().unwrap());
+    println!("{LINES} streamed lines of links: {off:?} CPU without the vault's names, {on:?} with");
+}
+
+#[test]
+#[ignore = "a benchmark: run with --release, see the module docs"]
+fn a_keystroke_reaches_the_grid_within_a_frame_with_the_vault_told() {
+    let session = session("/bin/cat", &[]);
+    session.set_names(Some(names(1000)));
+    sleep(Duration::from_millis(100));
+    let keys: Vec<String> = (0..200).map(|i| format!("fix-{i}")).collect();
+    let mut samples: Vec<Duration> = keys
+        .iter()
+        .map(|key| {
+            let t = echo_time(&session, key);
+            session.write(b"\r".to_vec());
+            sleep(Duration::from_millis(2));
+            let _ = session.frame();
+            t
+        })
+        .collect();
+    let (median, p99) = (percentile(&mut samples, 0.5), percentile(&mut samples, 0.99));
+    println!("keystroke to grid, each a task's id: median {median:?}, p99 {p99:?} (budget 8 ms with drawing)");
+    let factor: f64 = std::env::var("OYEZ_BUDGET_FACTOR").ok().and_then(|f| f.parse().ok()).unwrap_or(1.0);
+    let limit = Duration::from_millis(8).mul_f64(factor);
+    assert!(p99 < limit, "p99 {p99:?} is over {limit:?}");
 }

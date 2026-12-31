@@ -698,6 +698,20 @@ fn setting(id: &'static str, title: &'static str, note: Option<&'static str>, co
     setting_with(id, title, note.map(|note| note.into_any_element()), control)
 }
 
+/// The note under Check for updates automatically: on, what oyez sends; off, what you may miss.
+fn check_updates_note(on: bool) -> &'static str {
+    match on {
+        true => {
+            "oyez looks for a new version at launch, then every hour. Once a day it sends the version you run, \
+                 and nothing else."
+        }
+        false => {
+            "oyez does not look for new versions on its own, so you may miss a security fix. Check for \
+                  updates, in the oyez menu, still looks."
+        }
+    }
+}
+
 /// `setting`, its note any text: one with a command in it shows the command as one.
 fn setting_with(id: &'static str, title: &'static str, note: Option<gpui::AnyElement>, control: Div) -> Stateful<Div> {
     let line = div()
@@ -940,8 +954,7 @@ impl SettingsView {
     /// own, and the version, checked now with a click, with how this copy updates.
     fn general_page(&self, cx: &mut Context<Self>) -> Div {
         let on = crate::prefs::general(cx).check_updates;
-        let note = "Once a day, oyez asks oyez.sh for the latest version. Nothing else is sent. Off: only Check for \
-                    updates asks.";
+        let note = check_updates_note(on);
         let check = setting("check-updates", "Check for updates automatically", Some(note), switch(on)).on_click(
             cx.listener(|_, _, _, cx| {
                 let mut general = crate::prefs::general(cx);
@@ -1222,6 +1235,14 @@ esac
         click(cx, "setting-confirm-hooks");
         assert!(kept(&file, true, cx), "and back");
         assert_eq!(oyez_core::settings::load(&file).unwrap().vaults.len(), 1, "the vaults kept too");
+    }
+
+    #[test]
+    fn the_update_switchs_note_says_what_is_sent_and_off_what_you_may_miss() {
+        let (on, off) = (check_updates_note(true), check_updates_note(false));
+        assert!(on.contains("every hour") && on.contains("nothing else"), "{on}");
+        assert!(!on.contains("security") && !on.contains("Off"), "on, nothing of off: {on}");
+        assert!(off.contains("security fix") && off.contains("Check for updates"), "{off}");
     }
 
     #[gpui::test]

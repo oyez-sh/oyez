@@ -271,6 +271,36 @@ pub fn all_in_text(
     links
 }
 
+/// What on a row is blue before ⌘ is held (decisions.md §6), by its characters: a URL, and a
+/// task `task` says it names, read from the text alone. A bare id is lit only when it cannot be a
+/// word (a `-` or a digit in it: `fix-auth`, not `work`); a file's URL and a path need the disk.
+pub fn lit(text: &str, task: impl Fn(&str) -> bool) -> Vec<Range<usize>> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut lit = Vec::new();
+    for word in words(&chars) {
+        let word = trim(&chars, word);
+        // A URL has a `:`, a task written `board/id` or `task/<id>` a `/`, and a bare id that
+        // cannot be a word a `-` or a digit: any other word is a word, read no further.
+        if !chars[word.clone()].iter().any(|c| matches!(c, '/' | '-' | ':') || c.is_ascii_digit()) {
+            continue;
+        }
+        if is_url(&chars[word.clone()]) {
+            let url: String = chars[word.clone()].iter().collect();
+            if !scheme_is(&url, "file") {
+                lit.push(word);
+            }
+            continue;
+        }
+        if let Some(Candidate { target: Target::Path { path, line: None, column: None }, columns }) =
+            path_at(&chars, word)
+            && task(&path)
+        {
+            lit.push(columns);
+        }
+    }
+    lit
+}
+
 /// A word that reads as a path, not a word: a `/`, an extension, or a leading `~` (a line and
 /// column after it, `:12:3`, aside).
 fn looks_like_path(word: &str) -> bool {
@@ -572,6 +602,47 @@ mod tests {
                 (Opens::Folder("/notes/crates".into()), 27..33),
                 (Opens::Task("fix-auth".into()), 38..46),
             ]
+        );
+    }
+
+    /// The words `lit` finds on `row`, with `fix-auth`, `m5-4` and `work` tasks.
+    fn lit_words(row: &str) -> Vec<String> {
+        let task = |written: &str| {
+            ["fix-auth", "oyez/fix-auth", "task/fix-auth", "m5-4", "work", "oyez/work", "task/work"].contains(&written)
+        };
+        let chars: Vec<char> = row.chars().collect();
+        lit(row, task).into_iter().map(|range| chars[range].iter().collect()).collect()
+    }
+
+    #[test]
+    fn a_row_lights_its_urls_and_the_tasks_it_names() {
+        assert_eq!(lit_words("see https://github.com/o/y/pull/1."), ["https://github.com/o/y/pull/1"]);
+        assert_eq!(
+            lit_words("moved oyez/fix-auth, task/fix-auth and (m5-4)."),
+            ["oyez/fix-auth", "task/fix-auth", "m5-4"]
+        );
+        assert_eq!(lit_words("'task/fix-auth' -> fix-auth"), ["task/fix-auth", "fix-auth"]);
+    }
+
+    #[test]
+    fn a_row_lights_only_what_opens_without_the_disk() {
+        assert!(lit_words("src/main.rs:42 Cargo.toml ~/vault").is_empty(), "paths need the disk");
+        assert!(lit_words("file:///etc/hosts").is_empty(), "a file's URL is a path");
+        assert!(lit_words("github.com:oyez-sh/oyez.git keystroke-to-grid").is_empty(), "no task, no scheme");
+        assert!(lit_words("at fix-auth:12").is_empty(), "a place in a file is no task");
+    }
+
+    #[test]
+    fn a_bare_id_that_could_be_a_word_is_not_lit() {
+        assert!(lit_words("the work is done").is_empty(), "`work` reads as a word");
+        assert_eq!(lit_words("oyez/work and task/work"), ["oyez/work", "task/work"], "written as only a task is");
+    }
+
+    #[test]
+    fn a_task_inside_a_url_is_the_url_s() {
+        assert_eq!(
+            lit_words("https://github.com/o/y/pull/new/task/fix-auth"),
+            ["https://github.com/o/y/pull/new/task/fix-auth"]
         );
     }
 

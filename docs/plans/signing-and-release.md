@@ -84,8 +84,11 @@ apart); notarization reads a profile saved once in the keychain
    says that line, not `brew install --cask oyez`, until the main repository takes it. The
    cask leaves `auto_updates` out (false), so `brew outdated` and `brew upgrade` see oyez, and
    never says `uninstall quit:`, which would make Homebrew quit oyez, and every agent in it, to
-   upgrade (M6.2). It needs macOS 10.15 (`depends_on macos: ">= :catalina"`) and puts the
-   `oyez` command on Homebrew users' `PATH` (`binary`).
+   upgrade (M6.2). It says no `depends_on macos`, which Homebrew 7 refuses (the bundle's
+   `LSMinimumSystemVersion` still holds the floor), and puts the `oyez` command on Homebrew
+   users' `PATH` (`binary`). The tap's cask is what `cargo xtask release` writes (`cask()` in
+   `crates/xtask/src/release.rs`), so a change to it goes there first, never into the tap by
+   hand (31 December 2026).
 
 ## David's part, once (only the account holder can)
 

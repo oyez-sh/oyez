@@ -39,7 +39,7 @@ needs to place the DMG file again in the applications folder ... this flow can't
   rc (common on a fresh install) updates all the same.
 - **`oyez 0.4 installed · restart`**: *restart* quits oyez and opens it again from its bundle,
   the new version. With an agent working or a hook running (as ⌘Q asks, any vault), the line asks
-  first, `2 agents working · restart anyway?`, *restart anyway?* in coral; it goes back after 10 s.
+  first, `2 agents working · restart anyway?`, *restart anyway?* in coral; it goes back after 5 s.
   The new oyez is opened by a small `sh` started at the click, waiting on a pipe whose other end
   oyez holds: the system closing it as oyez exits is what runs `open -n`, nothing polled
   (`core::updates::when_gone`).
@@ -141,11 +141,13 @@ keeps one row, the time and that version, in Turso; nothing about the request is
 - **A copy after 0.3.0 asks `oyez.sh/latest`** (`core::updates::CHECK`); one before keeps asking
   `releases/latest.txt`, uncounted, which stays served and updated by each release.
 - **A check of its own says its version** (`?v=0.4.0`) **once a UTC day**: the day of the last
-  one answered is kept in oyez's folder (`update-checked`, one line, `2026-12-29`) and by the run,
-  so a file not written never makes it ask again. Every hour the app looks whether the day's is
-  due (`core::updates::due`): not at midnight, as a timer's clock stops while the Mac sleeps, and
-  a check that failed is tried again within the hour. A UTC day, not the local one, so each check
-  lands in one day of the count.
+  one counted is kept in oyez's folder (`update-checked`, one line, `2026-12-29`) and by the run,
+  so a file not written never makes it counted twice. A release checks 5 seconds after launch and
+  every hour after, whatever the day (31 December 2026, `oyez/update-notice-always-shown`), and
+  only the first answered of a UTC day says its version (`core::updates::due`); every other asks
+  without it. Hourly, not at midnight, as a timer's clock stops while the Mac sleeps, and a check
+  that failed is tried again within the hour. A UTC day, not the local one, so each check lands
+  in one day of the count.
 - **Check for updates asks without a version**, so it is not counted, and leaves the day as it
   was. `xtask release --published` asks the same way.
 - **Counting never hides an update:** when `oyez.sh/latest` gives no release oyez reads (not
@@ -211,14 +213,17 @@ MEUCIQDf...base64...
 
 ## What the app does
 
-1. **It checks** once a UTC day, from a minute after launch, and when you choose
+1. **It checks** 5 seconds after launch and every hour after, and when you choose
    **oyez › Check for updates** (the app menu, §6) or the palette's **Check for updates**. Off
    the UI thread. Only release builds check on their own (`sh.oyez.app`); the development bundle
    never does. What is sent is the request itself, as `oyez` (no version, nothing of the Mac),
    and, from a check of its own, the version running: `oyez.sh/latest?v=0.4.0`, which the site
-   counts (below, The count).
+   counts (below, The count), once a UTC day.
 2. **A newer version** puts one quiet line in the status bar: `oyez 0.4 is out · update`.
-   *update* is the one part you can act on, in blue.
+   *update* is the one part you can act on, in blue. The line stays until oyez runs that version
+   or a newer one: no later check, answer or failure takes it away (31 December 2026). The
+   last feed that verified is kept (`update-feed`, beside `update-checked`) and verified again
+   at launch, so the line is back at once, offline too; a file changed by hand reads as none.
    - **Installed with Homebrew** (its `Caskroom/oyez` under `/opt/homebrew` or `/usr/local`):
      *update* runs `brew upgrade --cask oyez` in the background, with the login shell's `PATH`,
      and the line says `updating oyez to 0.4`. A brew that fails says
@@ -241,15 +246,17 @@ MEUCIQDf...base64...
    for the next launch.
 5. **Asked from the menu**, the check always answers: `oyez is up to date`, or
    `could not check for updates: <why>` (curl's words, `Could not resolve host: oyez.sh`), in
-   grey, gone after 10 s as a pull's note is (you just asked, so you saw it). A check asked while
+   grey, gone after 5 s as a pull's note is (you just asked, so you saw it). A check asked while
    one runs joins it. **On its own**, a feed it cannot reach (offline, the site down) says
    nothing and is tried at the next check: it is not something you did, and a coral line every
    offline morning would teach you to ignore coral. A feed that is refused (signature, foreign
    link) is said in coral, at the status bar's left, until a check finds it right:
    `oyez's update feed did not verify, ignored`.
 6. **Settings › General**: `Check for updates automatically` (on), with one line under it:
-   `oyez asks oyez.sh for the latest version once a day. Nothing else is sent.` Off, only the menu
-   checks.
+   `oyez looks for a new version at launch, then every hour. Once a day it sends the version you
+   run, and nothing else.` Off, only the menu checks, and the line says what that costs instead
+   (David, 31 December 2026): `oyez does not look for new versions on its own, so you may miss a
+   security fix. Check for updates, in the oyez menu, still looks.`
 
 ### The cask
 
@@ -265,19 +272,23 @@ MEUCIQDf...base64...
 ## What's new: one banner, a link out
 
 (David, 12 December 2026: "the release notes in the app are loud"; "just a small banner, with a
-link ↗".)
+link ↗". 30 December 2026: "calm and possible to skip"; 31 December 2026: `new in 0.4 ↗`, the
+headlines under the pointer. Drawn: `oyez-whats-new`. Built: `core::whats_new`, `app::whats_new`.)
 
-- **The first launch of a new version** shows one small banner with its headline and an arrow,
-  `Reorder kanban boards ↗`. A click opens the release's page on the site, in the browser. Gone
-  once clicked or closed, never back for that version; no window, no badge that stays.
-- **The build knows its own headline**: `xtask release` compiles it in from `CHANGELOG.md`, with
-  the page's URL from the version. So the banner needs no network, and a DMG install that never
-  read the feed shows it too.
-- The version last launched is kept in oyez's folder (`updates.json`). No banner on the very
-  first launch (that is the welcome's), nor on a downgrade, nor on a build without a headline.
-- **Drawn first:** the banner and Settings › General are screens not in `mockups/` (§18). The
-  banner is the app window's one loud moment, so `decisions.md` §2 ("silent in the app window")
-  gets its exception in one sentence, in the drawing's commit.
+- **The first launch of a new version** says `new in 0.4 ↗` at the status bar's right, the arrow
+  blue, then `×`. A click opens the newest release's notes on the site, in the browser; the pointer
+  on it shows the update card's rows for each release since the version last launched
+  (`new since 0.3.0`), each opening its own. Clicked or closed, it is gone; it lasts that launch.
+- **The build knows its headlines**: the app compiles in the `CHANGELOG.md` it was built with,
+  its own entry and the ones before it, so nothing is fetched, and a DMG install says it too.
+  `xtask release` refuses a version without a headline, so every release has one.
+- The version last launched is kept in oyez's folder (`updates.json`, `{"launched":"0.4.0"}`),
+  written as the launch starts, the newest kept. No banner on the very first launch (no
+  `settings.json` yet: that is the welcome's), nor on a downgrade, nor for a version the
+  changelog has no headline for. A Mac that ran oyez before `updates.json` existed is new since
+  the release before this one.
+- `OYEZ_SHOW_WHATS_NEW=0.1.0` in a development build says it as if 0.1.0 were the last
+  launched, keeping nothing.
 
 ### The notes, on the site
 
