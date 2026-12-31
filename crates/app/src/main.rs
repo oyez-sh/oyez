@@ -64,6 +64,7 @@ mod vault_git;
 mod vault_model;
 mod vaults;
 mod watch;
+mod whats_new;
 mod window;
 mod workspace;
 
@@ -265,6 +266,8 @@ fn main() {
         feedback::init(cx);
         // Whether a newer oyez is out: a release checks on its own, any build when asked.
         updates::start(cx);
+        // The first launch of a new version says what is new in it.
+        whats_new::start(cx);
         set_menus(cx);
 
         // Before the first pane starts a shell.

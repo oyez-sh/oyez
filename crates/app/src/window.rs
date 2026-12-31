@@ -345,6 +345,7 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
                     .children(synced)
                     .children(unassigned)
                     .children(noted)
+                    .children(crate::whats_new::element(window, cx))
                     .children(crate::updates::quiet_element(window, cx))
                     .children(stopped_actions),
             )
@@ -994,6 +995,26 @@ mod tests {
     #[test]
     #[ignore]
     fn a_window_draws_offscreen_to_a_png() {
+        let drawn = offscreen_shot("board", |_, _| {});
+        let (width, height) = crate::theme::layout::WINDOW_SIZE;
+        assert_eq!(drawn, ((width * 2.) as u32, (height * 2.) as u32), "at 2x");
+    }
+
+    /// What's new drawn offscreen, at rest and under the pointer, to set beside `oyez-whats-new`
+    /// (`target/app-shots/whats-new.png`, `whats-new-card.png`). Ignored, as the board's.
+    #[test]
+    #[ignore]
+    fn whats_new_draws_offscreen_to_a_png() {
+        offscreen_shot("whats-new", |_, cx| crate::whats_new::show(Some(whats_new()), cx));
+        offscreen_shot("whats-new-card", |window, cx| {
+            crate::whats_new::show(Some(whats_new()), cx);
+            crate::whats_new::point_at(window, cx);
+        });
+    }
+
+    /// A board window, as `oyez-board` draws it, drawn by Metal offscreen to
+    /// `target/app-shots/<name>.png` once `prepare` ran with its window's id: the PNG's size.
+    fn offscreen_shot(name: &str, prepare: impl FnOnce(gpui::WindowId, &mut App)) -> (u32, u32) {
         let text_system = std::sync::Arc::new(gpui_apple::AppleTextSystem::new());
         let mut cx = gpui::HeadlessAppContext::with_platform(
             text_system,
@@ -1024,11 +1045,16 @@ mod tests {
             })
             .unwrap();
         cx.run_until_parked();
+        let id = gpui::AnyWindowHandle::from(window).window_id();
+        cx.update(|cx| prepare(id, cx));
+        cx.run_until_parked();
+        // Drawn again, with what `prepare` changed: a capture reads the last frame drawn.
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
         let image = cx.capture_screenshot(window.into()).unwrap();
         let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/app-shots");
         std::fs::create_dir_all(&out).unwrap();
-        image.save(out.join("board.png")).unwrap();
-        assert_eq!((image.width(), image.height()), ((width * 2.) as u32, (height * 2.) as u32), "at 2x");
+        image.save(out.join(format!("{name}.png"))).unwrap();
+        (image.width(), image.height())
     }
 
     fn redraw(cx: &mut VisualTestContext) {
@@ -2663,6 +2689,78 @@ mod tests {
         assert!(bounds(cx, "update-card").is_some(), "on it");
         to(cx, gpui::point(px(5.), px(5.)));
         assert!(bounds(cx, "update-card").is_none(), "gone once the pointer leaves both");
+    }
+
+    /// What's new since 0.2.0, in 0.4.0: its two releases, newest first.
+    fn whats_new() -> oyez_core::whats_new::WhatsNew {
+        use oyez_core::updates::{Earlier, Version};
+        let releases = [
+            Earlier { version: Version::parse("0.4.0").unwrap(), headline: "oyez is open source, under MIT.".into() },
+            Earlier {
+                version: Version::parse("0.3.0").unwrap(),
+                headline: "Every pane has a name you can say.".into(),
+            },
+            Earlier { version: Version::parse("0.2.0").unwrap(), headline: "Update oyez in one click.".into() },
+        ];
+        let last = oyez_core::whats_new::Last::Launched(Version::parse("0.2.0").unwrap());
+        oyez_core::whats_new::whats_new(Version::parse("0.4.0").unwrap(), last, &releases).unwrap()
+    }
+
+    #[gpui::test]
+    fn whats_new_says_its_version_at_the_right_and_a_click_opens_the_newest_notes_and_lets_it_go(
+        cx: &mut TestAppContext,
+    ) {
+        let vault = TempDir::vault(FILES);
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::whats_new::show(Some(whats_new()), cx));
+        redraw(cx);
+        let open = bounds(cx, "whats-new-open").expect("new in 0.4, said");
+        let close = bounds(cx, "whats-new-close").expect("its close");
+        let window = cx.update(|window, _| window.bounds().size.width);
+        assert!(open.left() > window / 2., "at the status bar's right");
+        assert!(open.right() <= close.left(), "the words, then the close");
+        assert!(bounds(cx, "whats-new-card").is_none(), "the card only under the pointer");
+        cx.simulate_click(open.center(), Modifiers::default());
+        redraw(cx);
+        assert_eq!(cx.opened_url().as_deref(), Some("https://oyez.sh/docs/releases/0.4.0"), "the newest's notes");
+        assert!(bounds(cx, "whats-new-open").is_none(), "gone once clicked");
+    }
+
+    #[gpui::test]
+    fn whats_new_closed_goes_without_opening_anything(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::whats_new::show(Some(whats_new()), cx));
+        redraw(cx);
+        let close = bounds(cx, "whats-new-close").expect("its close");
+        cx.simulate_click(close.center(), Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "whats-new-open").is_none(), "gone");
+        assert_eq!(cx.opened_url(), None, "nothing opened");
+    }
+
+    #[gpui::test]
+    fn hovering_whats_new_shows_each_release_since_the_last_launched_and_a_row_opens_its_own(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let cx = open(cx, &vault);
+        cx.update(|_, cx| crate::whats_new::show(Some(whats_new()), cx));
+        redraw(cx);
+        let open = bounds(cx, "whats-new-open").expect("said");
+        cx.simulate_mouse_move(open.center(), None, Modifiers::default());
+        redraw(cx);
+        let card = bounds(cx, "whats-new-card").expect("shown under the pointer");
+        assert!(card.bottom() <= open.top(), "above the status bar");
+        let (newest, before) =
+            (bounds(cx, "whats-new-brings-0.4.0").unwrap(), bounds(cx, "whats-new-brings-0.3.0").unwrap());
+        assert!(newest.bottom() <= before.top(), "newest first");
+        assert!(bounds(cx, "whats-new-brings-0.2.0").is_none(), "only those since the last launched");
+        cx.simulate_mouse_move(before.center(), None, Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "whats-new-card").is_some(), "it stays while the pointer is on it");
+        cx.simulate_click(before.center(), Modifiers::default());
+        redraw(cx);
+        assert_eq!(cx.opened_url().as_deref(), Some("https://oyez.sh/docs/releases/0.3.0"), "its own notes");
+        assert!(bounds(cx, "whats-new-open").is_none(), "gone once a row is clicked");
     }
 
     #[gpui::test]
