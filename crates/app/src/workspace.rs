@@ -804,8 +804,8 @@ impl Workspace {
     /// A task landed in a column, its file saying so: laid out as the column says, and its hooks
     /// run after it, whoever moved it (you, an agent, `oyez`, a pull, an editor).
     pub fn entered(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
-        // Told to its agents' next turns, once a move (seen again going where the move under way
-        // goes, it is the same one).
+        // Told to its agents' next turns, once a move (seen again going where the last move goes,
+        // it is the same one).
         if !self.latest_move(&entered.task).is_some_and(|moving| moving.to == entered.status) {
             let (from, by_person) = (Some(entered.from.as_str()), entered.here);
             self.tell_news(cx, |news| news.moved(&entered.task, from, &entered.status, by_person));
