@@ -664,7 +664,7 @@ fn said(command: &mut Command) -> Result<String, String> {
 
 /// Why `program` failed: what it said, else what it printed, else how it exited (a tool told to
 /// be quiet says nothing).
-fn failed(program: &str, status: std::process::ExitStatus, stdout: &str, stderr: &str) -> String {
+pub fn failed(program: &str, status: std::process::ExitStatus, stdout: &str, stderr: &str) -> String {
     let why = [stderr.trim(), stdout.trim()].into_iter().find(|said| !said.is_empty());
     format!("{program} failed: {}", why.map_or_else(|| status.to_string(), str::to_string))
 }
