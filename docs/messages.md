@@ -223,8 +223,8 @@ What a git oyez ran says when it says nothing itself, or never answers: behind `
 ## Hooks and setup
 
 A column's hooks run as a task lands in it; a failure stops the move and says so in a notice, with
-`Try again ⌘↵` and `Move anyway`, the agents staying in the status bar, its output in a tab
-beside the agent. A task's copies are set up by `oyez setup` in its first pane. What oyez handles
+`Try again ⌘↵`, `Move anyway` and `Show output` (which brings that tab to the front, focused),
+the agents staying in the status bar, its output in a tab beside the agent. A task's copies are set up by `oyez setup` in its first pane. What oyez handles
 says nothing: hooks you trusted that cannot be read are nothing trusted (each asked about, and
 the next trust starts the list fresh), and what a copy lacks that cannot be listed is none.
 

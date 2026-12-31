@@ -193,6 +193,23 @@ impl HooksPane {
         self.terminal.read(cx).tail_text(lines)
     }
 
+    /// Back to where it ended, scrolled into history as it may be: a failure, its last lines.
+    pub fn show_end(&mut self, cx: &mut Context<Self>) {
+        self.terminal.update(cx, |terminal, cx| terminal.show_end(cx));
+    }
+
+    /// How many lines into its history it is scrolled, for tests.
+    #[cfg(test)]
+    pub fn scrolled(&self, cx: &App) -> usize {
+        self.terminal.read(cx).scrolled()
+    }
+
+    /// Scrolls `lines` into its history, for tests.
+    #[cfg(test)]
+    pub fn scroll(&mut self, lines: i32, cx: &mut Context<Self>) {
+        self.terminal.update(cx, |terminal, cx| terminal.scroll(lines, cx));
+    }
+
     /// What its foot says at its left, and the hook it says is running, for tests.
     #[cfg(test)]
     pub fn foot(&self) -> (String, Option<String>) {
