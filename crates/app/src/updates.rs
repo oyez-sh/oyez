@@ -37,7 +37,7 @@ pub enum Line {
     Answer(String),
     /// In the quiet tone: updating.
     Quiet(String),
-    /// A newer oyez on disk, Homebrew done: `oyez 0.4 installed · restart`.
+    /// A newer oyez on disk once an update ended, however it ended: `oyez 0.4 installed · restart`.
     Installed(Version),
     /// *restart* clicked with something working it would stop: what, then `restart anyway?`.
     RestartAsks { to: Version, said: String },
@@ -48,7 +48,8 @@ pub enum Line {
 enum Failed {
     /// A restart that could not start.
     Restart(String),
-    /// An update that failed, why, then *download*: the release's page, to do it by hand.
+    /// An update that left the old oyez on disk, why, then *download*: the release's page, to do
+    /// it by hand.
     Update(String),
 }
 
@@ -140,20 +141,45 @@ impl State {
     }
 }
 
-/// Whether the pointer is on the status bar's `is out · update`, and on the card above it, in
-/// the window it is in: one vault's window, the others' status bars as they were.
+/// Whether the pointer is on a status bar's line (`is out · update`, `new in 0.4`) and on the
+/// card above it, in the window it is in: one vault's window, the others' status bars as they
+/// were. Updates keep one, what's new (`crate::whats_new`) another.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Pointer {
+pub(crate) struct Pointer {
     window: Option<WindowId>,
     on_line: bool,
     on_card: bool,
 }
 
-/// What of a release out the pointer can be on.
+/// What of a line the pointer can be on: the line, or its card above it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Over {
+pub(crate) enum Over {
     Line,
     Card,
+}
+
+impl Pointer {
+    /// The pointer came onto `over` (`on`) or left it, in `window`: whether what shows changed.
+    pub(crate) fn point(&mut self, window: WindowId, over: Over, on: bool) -> bool {
+        let was = *self;
+        if self.window != Some(window) {
+            // A leave from a window it already left; or the pointer come into another.
+            if !on {
+                return false;
+            }
+            *self = Pointer { window: Some(window), ..Pointer::default() };
+        }
+        match over {
+            Over::Line => self.on_line = on,
+            Over::Card => self.on_card = on,
+        }
+        *self != was
+    }
+
+    /// Whether the card shows in `window`: the pointer on its line or on the card.
+    pub(crate) fn shows(&self, window: WindowId) -> bool {
+        self.window == Some(window) && (self.on_line || self.on_card)
+    }
 }
 
 impl Global for State {}
@@ -195,26 +221,13 @@ impl State {
 
     /// The pointer came onto `over` (`on`) or left it, in `window`: whether what shows changed.
     fn point(&mut self, window: WindowId, over: Over, on: bool) -> bool {
-        let was = self.pointer;
-        if self.pointer.window != Some(window) {
-            // A leave from a window it already left; or the pointer come into another.
-            if !on {
-                return false;
-            }
-            self.pointer = Pointer { window: Some(window), ..Pointer::default() };
-        }
-        match over {
-            Over::Line => self.pointer.on_line = on,
-            Over::Card => self.pointer.on_card = on,
-        }
-        self.pointer != was
+        self.pointer.point(window, over, on)
     }
 
     /// The release out whose card shows in `window`: the pointer on its line or on the card.
     fn card(&self, window: WindowId) -> Option<&Release> {
         let Some(Line::Out(release)) = &self.line else { return None };
-        let pointer = self.pointer;
-        (pointer.window == Some(window) && (pointer.on_line || pointer.on_card)).then_some(release)
+        self.pointer.shows(window).then_some(release)
     }
 }
 
@@ -238,17 +251,19 @@ fn after_check(state: &mut State, checked: Checked, asked: bool) -> Option<Line>
     }
 }
 
-/// What the status bar says once an update to `to` ended, `updated` with the version then on
-/// disk, or why not: installed, else the release still out, a failure in its notice beside it.
-fn after_update(state: &mut State, to: Version, updated: Result<Option<Version>, String>) -> Option<Line> {
+/// What the status bar says once an update to `to` ran, from the version `there` on disk: as long
+/// as the new oyez is there, it says so, whatever else Homebrew `ran` into (David, 31 December
+/// 2026: `pkgconf` rebuilt in the same `brew upgrade` failing on old Command Line Tools); else the
+/// release still out, why it failed in its notice beside it.
+fn after_update(state: &mut State, to: Version, ran: Result<(), String>, there: Option<Version>) -> Option<Line> {
     state.updating = false;
-    match updated {
-        Ok(Some(there)) if there >= to => {
+    match (ran, there) {
+        (_, Some(there)) if there >= to => {
             state.installed = Some(there);
             Some(Line::Installed(there))
         }
-        Ok(_) => Some(Line::Answer(core::not_yet_said(to))),
-        Err(why) => {
+        (Ok(()), _) => Some(Line::Answer(core::not_yet_said(to))),
+        (Err(why), _) => {
             state.failed = Some(Failed::Update(why));
             None
         }
@@ -491,15 +506,16 @@ fn update(release: &Release, cx: &mut App) {
             How::Homebrew(brew) => core::upgrade(&oyez_core::machine::login_shell(), &brew),
             How::Itself(dmg) => itself(&dmg, to),
         };
-        // A download Homebrew took is Homebrew's from now on: Settings says so.
-        (updated.map(|()| on_disk()), came_here())
+        // What is on disk decides, however it ended; a download Homebrew took is Homebrew's
+        // from now on: Settings says so.
+        (updated, on_disk(), came_here())
     });
     cx.spawn(async move |cx| {
-        let (updated, came): (Result<Option<Version>, String>, Installed) = updating.await;
+        let (ran, there, came): (Result<(), String>, Option<Version>, Installed) = updating.await;
         cx.update(|cx| {
             let state = cx.global_mut::<State>();
             state.came = Some(came);
-            let line = after_update(state, to, updated);
+            let line = after_update(state, to, ran, there);
             set_line(line, cx);
         });
     })
@@ -599,7 +615,7 @@ pub fn quiet_element(window: &Window, cx: &App) -> Option<gpui::AnyElement> {
         }
         Line::Out(release) => release,
     };
-    let card = state.card(window.window_handle().window_id()).map(|release| brings_card(release, window));
+    let card = state.card(window.window_handle().window_id()).and_then(|release| brings_card(release, window));
     let to = release.version;
     let words = core::out_said(to);
     let element = div()
@@ -615,17 +631,20 @@ pub fn quiet_element(window: &Window, cx: &App) -> Option<gpui::AnyElement> {
         .child(said.child(words))
         .child(div().text_color(colour::QUIET).child("\u{b7}"))
         .child(you_link("update-oyez", "update").on_click(move |_, _, cx| update(&release, cx)))
-        // Above the line, its right edge a little past the line's.
-        .children(card.map(|card| {
-            let corner =
-                gpui::anchored().anchor(gpui::Anchor::BottomRight).snap_to_window_with_margin(px(layout::MENU_BELOW));
-            div()
-                .absolute()
-                .top_0()
-                .right(px(-layout::UPDATE_CARD_RIGHT))
-                .child(gpui::deferred(corner.child(card)).with_priority(1))
-        }));
+        .children(card.map(above));
     Some(element.into_any_element())
+}
+
+/// A card over the status bar's line it belongs to: above it, its right edge a little past the
+/// line's.
+pub(crate) fn above(card: gpui::AnyElement) -> gpui::AnyElement {
+    let corner = gpui::anchored().anchor(gpui::Anchor::BottomRight).snap_to_window_with_margin(px(layout::MENU_BELOW));
+    div()
+        .absolute()
+        .top_0()
+        .right(px(-layout::UPDATE_CARD_RIGHT))
+        .child(gpui::deferred(corner.child(card)).with_priority(1))
+        .into_any_element()
 }
 
 /// What the status bar's right says, then what to do of it, after a middle dot.
@@ -659,10 +678,27 @@ fn point(window: &Window, over: Over, on: bool, cx: &mut App) {
 
 /// What `release` brings to this copy: `new since your <running>`, then each release above it,
 /// newest first, a link to its notes; `earlier releases` when there are more than the feed lists.
-fn brings_card(release: &Release, window: &Window) -> gpui::AnyElement {
-    let Some(running) = Version::parse(RUNNING) else { return div().into_any_element() };
+fn brings_card(release: &Release, window: &Window) -> Option<gpui::AnyElement> {
+    let running = Version::parse(RUNNING)?;
     let brings = core::brings(running, release);
-    let row = |selector: String, notes: String| {
+    let over = |window: &mut Window, on: bool, cx: &mut App| point(window, Over::Card, on, cx);
+    let chose = |cx: &mut App| cx.global_mut::<State>().pointer = Pointer::default();
+    Some(releases_card("update", core::since_said(running), brings, over, chose, window))
+}
+
+/// A card of releases (`oyez-update-hover`, `oyez-whats-new`): `heading`, then a row for each,
+/// its version in grey, its headline and `↗`, a link to its notes; `earlier releases` when there
+/// are more. Its elements are `<prefix>-card` and `<prefix>-brings-<version>`; the pointer onto
+/// it and off it is told to `over`, and a row clicked to `chose` before its notes open.
+pub(crate) fn releases_card(
+    prefix: &'static str,
+    heading: String,
+    brings: core::Brings,
+    over: fn(&mut Window, bool, &mut App),
+    chose: fn(&mut App),
+    window: &Window,
+) -> gpui::AnyElement {
+    let row = move |selector: String, notes: String| {
         let shown = selector.clone();
         div()
             .id(SharedString::from(selector))
@@ -676,7 +712,7 @@ fn brings_card(release: &Release, window: &Window) -> gpui::AnyElement {
             .cursor_pointer()
             .hover(|row| row.bg(colour::HOVER))
             .on_click(move |_, _, cx| {
-                cx.global_mut::<State>().pointer = Pointer::default();
+                chose(cx);
                 cx.refresh_windows();
                 cx.open_url(&notes);
             })
@@ -684,13 +720,13 @@ fn brings_card(release: &Release, window: &Window) -> gpui::AnyElement {
     let arrow =
         || div().flex_none().ml_auto().text_size(px(text::META)).text_color(colour::TEXT_SECONDARY).child("\u{2197}");
     let rows = brings.rows.into_iter().map(|brought| {
-        row(format!("update-brings-{}", brought.version), brought.notes)
+        row(format!("{prefix}-brings-{}", brought.version), brought.notes)
             .child(div().flex_none().text_color(colour::TEXT_SECONDARY).child(brought.version.to_string()))
             .child(div().flex_1().min_w_0().child(brought.headline))
             .child(arrow())
     });
     let more = brings.more.then(|| {
-        row("update-brings-earlier".into(), core::NOTES.into())
+        row(format!("{prefix}-brings-earlier"), core::NOTES.into())
             .child(div().flex_1().text_color(colour::TEXT_SECONDARY).child("earlier releases"))
             .child(arrow())
     });
@@ -701,22 +737,24 @@ fn brings_card(release: &Release, window: &Window) -> gpui::AnyElement {
         .pb(px(bottom))
         .text_size(px(text::META))
         .text_color(colour::TEXT_SECONDARY)
-        .child(core::since_said(running));
+        .child(heading);
     // As tall as the window has room for above the status bar; the rest scrolls.
     let room = window.viewport_size().height
         - px(layout::TITLE_BAR_HEIGHT + layout::STATUS_BAR_HEIGHT + layout::MENU_BELOW * 2.0);
     // A menu's panel, drawn without its shadow.
+    let list = SharedString::from(format!("{prefix}-brings"));
     let panel = crate::menu::surface(layout::UPDATE_CARD_WIDTH)
         .max_h(room)
         .child(since)
-        .child(div().id("update-brings").flex().flex_col().min_h_0().overflow_y_scroll().children(rows).children(more));
+        .child(div().id(list).flex().flex_col().min_h_0().overflow_y_scroll().children(rows).children(more));
     // Its reach down to the line, so the pointer goes from one to the other without leaving both;
     // it takes the pointer over what is under it, the card's own rows still under it.
+    let card = format!("{prefix}-card");
     div()
-        .id("update-card")
-        .debug_selector(|| "update-card".into())
+        .id(SharedString::from(card.clone()))
+        .debug_selector(move || card)
         .occlude()
-        .on_hover(|on: &bool, window, cx| point(window, Over::Card, *on, cx))
+        .on_hover(move |on: &bool, window, cx| over(window, *on, cx))
         .pb(px(layout::STATUS_BAR_PAD.0 + layout::MENU_BELOW))
         .child(panel)
         .into_any_element()
@@ -779,6 +817,26 @@ fn public_key(key: &str) -> Option<CFRetained<SecKey>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_version_on_disk_decides_whatever_homebrew_ended_in() {
+        let v = |said: &str| Version::parse(said).unwrap();
+        let why = || Err("Homebrew could not update oyez.".to_string());
+        let ended = |ran: Result<(), String>, there: Option<&str>| {
+            let mut state = State::default();
+            let line = after_update(&mut state, v("0.5.0"), ran, there.map(v));
+            (line, state.failed)
+        };
+        let failed = Some(Failed::Update("Homebrew could not update oyez.".into()));
+        assert_eq!(ended(Ok(()), Some("0.5.0")), (Some(Line::Installed(v("0.5.0"))), None));
+        assert_eq!(ended(why(), Some("0.5.0")), (Some(Line::Installed(v("0.5.0"))), None), "its other trouble");
+        assert_eq!(ended(why(), Some("0.5.1")), (Some(Line::Installed(v("0.5.1"))), None), "or newer");
+        assert_eq!(ended(why(), Some("0.4.0")), (None, failed.clone()));
+        assert_eq!(ended(why(), None), (None, failed), "not read");
+        let not_yet = Some(Line::Answer(core::not_yet_said(v("0.5.0"))));
+        assert_eq!(ended(Ok(()), Some("0.4.0")), (not_yet.clone(), None), "Homebrew had nothing newer");
+        assert_eq!(ended(Ok(()), None), (not_yet, None));
+    }
 
     #[gpui::test]
     fn an_answer_goes_after_a_moment_and_a_restart_asking_gives_way_to_restart(cx: &mut gpui::TestAppContext) {
@@ -963,16 +1021,16 @@ mod tests {
             state
         };
         let mut failed = updating();
-        let said = after_update(&mut failed, to, Err("Homebrew took more than 10 minutes.".into()));
+        let said = after_update(&mut failed, to, Err("Homebrew took more than 10 minutes.".into()), None);
         failed.say(said);
         assert_eq!(failed.line, Some(Line::Out(release("0.4.0"))), "update, to try again");
         assert_eq!(failed.failed, Some(Failed::Update("Homebrew took more than 10 minutes.".into())), "in a notice");
         assert!(failed.begin_update() && failed.failed.is_none(), "trying again forgets it");
         let mut not_yet = updating();
-        let said = after_update(&mut not_yet, to, Ok(Version::parse("0.3.0")));
+        let said = after_update(&mut not_yet, to, Ok(()), Version::parse("0.3.0"));
         assert_eq!(said, Some(Line::Answer(core::not_yet_said(to))), "an answer, which fades back to it");
         let mut done = updating();
-        assert_eq!(after_update(&mut done, to, Ok(Some(to))), Some(Line::Installed(to)));
+        assert_eq!(after_update(&mut done, to, Ok(()), Some(to)), Some(Line::Installed(to)));
         assert_eq!(done.installed, Some(to));
     }
 

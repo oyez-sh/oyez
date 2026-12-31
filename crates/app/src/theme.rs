@@ -556,6 +556,11 @@ pub mod layout {
     pub const UPDATE_LINE_PAD: f32 = S4;
     pub const UPDATE_ROW_GAP: f32 = 12.0;
     pub const UPDATE_SINCE_PAD: (f32, f32, f32) = (6.0, 10.0, 2.0);
+    /// What's new (`oyez-whats-new`): between `new in 0.4` and its arrow, between them and the
+    /// close, and the close's square, the status bar's line.
+    pub const WHATS_NEW_ARROW_GAP: f32 = S8;
+    pub const WHATS_NEW_CLOSE_GAP: f32 = S4;
+    pub const WHATS_NEW_CLOSE: f32 = super::text::META * super::text::LINE_HEIGHT;
 
     // A sheet over the board (`oyez-new-task`).
     pub const SHEET_WIDTH: f32 = 600.0;

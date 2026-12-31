@@ -9,6 +9,7 @@ use std::process::Command;
 
 use oyez_core::json::Json;
 use oyez_core::updates::{Earlier, Version};
+use oyez_core::whats_new::headline;
 
 use crate::bundle::{self, Identity, Signing};
 
@@ -180,13 +181,6 @@ pub fn changelog_entry(changelog: &str, version: &str) -> Result<Entry, String> 
     Ok(Entry { headline: headline.to_string(), body: body.join("\n").trim().to_string(), date })
 }
 
-/// The headline an entry's first line under its heading gives: a line of words, not a list item
-/// or a heading.
-fn headline(line: &str) -> Option<&str> {
-    let line = line.trim();
-    (!line.is_empty() && !line.starts_with(['-', '*', '#'])).then_some(line)
-}
-
 /// Whether this checkout can be published: nothing uncommitted (`git status --porcelain`), and
 /// the commit built is `main`'s as GitHub has it, so every DMG traces to its source.
 pub fn publishable(status: &str, head: &str, origin_main: &str) -> Result<(), String> {
@@ -220,15 +214,10 @@ pub const FEED_KEY: &str = "oyez feed key";
 /// The entries of `changelog` after its top one, newest first, as many as the feed lists: each
 /// with a version and a headline, the others left out.
 pub fn changelog_earlier(changelog: &str) -> Vec<Earlier> {
-    let mut lines = changelog.lines().peekable();
-    let mut entries = Vec::new();
-    while let Some(line) = lines.next() {
-        let Some(heading) = line.strip_prefix("## ") else { continue };
-        let version = heading.split_whitespace().next().and_then(Version::parse);
-        let said = lines.peek().copied().and_then(headline);
-        entries.push(version.zip(said).map(|(version, said)| Earlier { version, headline: said.to_string() }));
-    }
-    entries.into_iter().skip(1).flatten().take(oyez_core::updates::EARLIER).collect()
+    let top = changelog.lines().find_map(|line| line.strip_prefix("## ")?.split_whitespace().next());
+    let top = top.and_then(Version::parse);
+    let earlier = oyez_core::whats_new::releases(changelog).into_iter().filter(|listed| Some(listed.version) != top);
+    earlier.take(oyez_core::updates::EARLIER).collect()
 }
 
 /// The SHA-256 GitHub says of the release's DMG, from `gh release view`'s lines (`name\tdigest`,

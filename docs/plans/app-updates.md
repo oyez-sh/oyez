@@ -272,19 +272,23 @@ MEUCIQDf...base64...
 ## What's new: one banner, a link out
 
 (David, 12 December 2026: "the release notes in the app are loud"; "just a small banner, with a
-link ↗".)
+link ↗". 30 December 2026: "calm and possible to skip"; 31 December 2026: `new in 0.4 ↗`, the
+headlines under the pointer. Drawn: `oyez-whats-new`. Built: `core::whats_new`, `app::whats_new`.)
 
-- **The first launch of a new version** shows one small banner with its headline and an arrow,
-  `Reorder kanban boards ↗`. A click opens the release's page on the site, in the browser. Gone
-  once clicked or closed, never back for that version; no window, no badge that stays.
-- **The build knows its own headline**: `xtask release` compiles it in from `CHANGELOG.md`, with
-  the page's URL from the version. So the banner needs no network, and a DMG install that never
-  read the feed shows it too.
-- The version last launched is kept in oyez's folder (`updates.json`). No banner on the very
-  first launch (that is the welcome's), nor on a downgrade, nor on a build without a headline.
-- **Drawn first:** the banner and Settings › General are screens not in `mockups/` (§18). The
-  banner is the app window's one loud moment, so `decisions.md` §2 ("silent in the app window")
-  gets its exception in one sentence, in the drawing's commit.
+- **The first launch of a new version** says `new in 0.4 ↗` at the status bar's right, the arrow
+  blue, then `×`. A click opens the newest release's notes on the site, in the browser; the pointer
+  on it shows the update card's rows for each release since the version last launched
+  (`new since 0.3.0`), each opening its own. Clicked or closed, it is gone; it lasts that launch.
+- **The build knows its headlines**: the app compiles in the `CHANGELOG.md` it was built with,
+  its own entry and the ones before it, so nothing is fetched, and a DMG install says it too.
+  `xtask release` refuses a version without a headline, so every release has one.
+- The version last launched is kept in oyez's folder (`updates.json`, `{"launched":"0.4.0"}`),
+  written as the launch starts, the newest kept. No banner on the very first launch (no
+  `settings.json` yet: that is the welcome's), nor on a downgrade, nor for a version the
+  changelog has no headline for. A Mac that ran oyez before `updates.json` existed is new since
+  the release before this one.
+- `OYEZ_SHOW_WHATS_NEW=0.1.0` in a development build says it as if 0.1.0 were the last
+  launched, keeping nothing.
 
 ### The notes, on the site
 
