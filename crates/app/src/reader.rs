@@ -338,8 +338,11 @@ impl ReaderView {
         };
         // A markdown file: the icon to its preview, or back to its text, as the task file's.
         let switch = self.previews().then(|| {
-            preview::switch(self.preview, ("file-preview", "file-edit"))
-                .on_click(cx.listener(|reader, _, window, cx| reader.set_preview(!reader.preview, window, cx)))
+            preview::switch(
+                self.preview,
+                ("file-preview", "file-edit"),
+                cx.listener(|reader, _, window, cx| reader.set_preview(!reader.preview, window, cx)),
+            )
         });
         // Its preview's selection copied, quiet, while nothing is wrong.
         let copied = said.is_none().then(|| self.copied.element()).flatten();

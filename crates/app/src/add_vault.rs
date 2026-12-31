@@ -228,10 +228,10 @@ impl Render for AddVaultSheet {
                     "add-vault-close".into(),
                     "icons/close.svg",
                     layout::SHEET_CLOSE_ICON,
+                    cx.listener(|_, _, _, cx| cx.emit(AddVaultEvent::Close)),
                 )
                 .ml_auto()
-                .mr(px(layout::SHEET_CLOSE_MARGIN))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(AddVaultEvent::Close))),
+                .mr(px(layout::SHEET_CLOSE_MARGIN)),
             );
         let remote_focused = focused(self.remote.read(cx).focus_handle(cx));
         let remote = form::field(

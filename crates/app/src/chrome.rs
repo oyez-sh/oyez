@@ -2,9 +2,9 @@
 //! `mockups/oyez-board.html`. Their contents are slots filled by later milestones.
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, InteractiveElement, IntoElement, MouseButton, NavigationDirection,
-    ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, actions, div,
-    prelude::FluentBuilder, px, relative, svg,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, InteractiveElement, IntoElement, MouseButton,
+    NavigationDirection, ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
+    actions, div, prelude::FluentBuilder, px, relative, svg,
 };
 
 use crate::theme::{colour, layout::*, text};
@@ -203,10 +203,11 @@ impl Chrome {
     /// key, as the keymap has it.
     fn new_button(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let open = self.new_menu.open;
-        let button = icon_button("new-task", "icons/plus.svg")
-            .when(open, |button| button.bg(colour::HOVER))
-            .on_hover(cx.listener(|chrome, hovered: &bool, _, cx| chrome.hover_new(Some(*hovered), None, cx)))
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::workspace::NewTask), cx));
+        let button = icon_button("new-task", "icons/plus.svg", |_, window, cx| {
+            window.dispatch_action(Box::new(crate::workspace::NewTask), cx)
+        })
+        .when(open, |button| button.bg(colour::HOVER))
+        .on_hover(cx.listener(|chrome, hovered: &bool, _, cx| chrome.hover_new(Some(*hovered), None, cx)));
         let item = |selector: &str, title: &'static str, command: crate::keymap::Command| {
             crate::menu::item(selector.to_string(), title, crate::keymap::shown(command), true, false).on_click(
                 cx.listener(move |chrome, _, window, cx| {
@@ -239,14 +240,13 @@ impl Chrome {
     /// to the browser); a click on it again, anywhere else, or on a choice closes it.
     fn help_button(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let open = self.help_menu.open;
-        let button = icon_button("help", "icons/help.svg").when(open, |button| button.bg(colour::HOVER)).on_click(
-            cx.listener(|chrome, event: &gpui::ClickEvent, _, cx| {
-                let menu = &mut chrome.help_menu;
-                let shut_by_this = menu.shut_at.take().is_some_and(|at| at == event.position());
-                menu.open = !shut_by_this;
-                cx.notify();
-            }),
-        );
+        let toggle = cx.listener(|chrome, event: &ClickEvent, _, cx| {
+            let menu = &mut chrome.help_menu;
+            let shut_by_this = menu.shut_at.take().is_some_and(|at| at == event.position());
+            menu.open = !shut_by_this;
+            cx.notify();
+        });
+        let button = icon_button("help", "icons/help.svg", toggle).when(open, |button| button.bg(colour::HOVER));
         let item = |selector: &str, title: &'static str, chosen: fn(&mut gpui::Window, &mut gpui::App)| {
             crate::menu::item(selector.to_string(), title, "\u{2197}", true, false).on_click(cx.listener(
                 move |chrome, _, window, cx| {
@@ -340,14 +340,13 @@ fn title_bar(
                 div()
                     .flex()
                     .gap(px(ICON_GAP))
-                    .child(
-                        crate::hints::hinted(
-                            icon_button("toggle-sidebar", "icons/sidebar.svg"),
-                            "toggle-sidebar",
-                            crate::keymap::Command::ToggleSidebar,
-                        )
-                        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSidebar), cx)),
-                    )
+                    .child(crate::hints::hinted(
+                        icon_button("toggle-sidebar", "icons/sidebar.svg", |_, window, cx| {
+                            window.dispatch_action(Box::new(ToggleSidebar), cx)
+                        }),
+                        "toggle-sidebar",
+                        crate::keymap::Command::ToggleSidebar,
+                    ))
                     .child(new_button),
             )
         })
@@ -398,14 +397,13 @@ fn sidebar(boards: Option<AnyElement>, help: AnyElement) -> impl IntoElement {
                 .py(px(SIDEBAR_FOOTER_PAD.0))
                 .px(px(SIDEBAR_FOOTER_PAD.1))
                 .gap(px(ICON_GAP))
-                .child(
-                    crate::hints::hinted(
-                        icon_button("settings", "icons/settings.svg"),
-                        "settings",
-                        crate::keymap::Command::Settings,
-                    )
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::settings_view::OpenSettings), cx)),
-                )
+                .child(crate::hints::hinted(
+                    icon_button("settings", "icons/settings.svg", |_, window, cx| {
+                        window.dispatch_action(Box::new(crate::settings_view::OpenSettings), cx)
+                    }),
+                    "settings",
+                    crate::keymap::Command::Settings,
+                ))
                 .child(help),
         )
 }
@@ -442,10 +440,15 @@ fn status_bar(said: Option<AnyElement>) -> impl IntoElement {
         .children(said)
 }
 
+/// What a click on a button does: every button is given one where it is made, so none can look
+/// clickable and do nothing.
+pub trait Click: Fn(&ClickEvent, &mut Window, &mut App) + 'static {}
+impl<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static> Click for F {}
+
 /// A 28 px icon button that turns something on and off: its glyph primary while on, secondary when
 /// off, as the mockup's edit and preview buttons.
-pub fn toggle_button(id: &'static str, icon: &'static str, on: bool) -> Stateful<Div> {
-    toggle_button_sized(id, icon, on, (ICON_BUTTON, ICON))
+pub fn toggle_button(id: &'static str, icon: &'static str, on: bool, click: impl Click) -> Stateful<Div> {
+    toggle_button_sized(id, icon, on, (ICON_BUTTON, ICON), click)
 }
 
 /// A toggle drawn at `(button, icon)` sizes: a pane header's (`PANE_ICON_BUTTON`, `PANE_ICON`).
@@ -454,6 +457,7 @@ pub fn toggle_button_sized(
     icon: &'static str,
     on: bool,
     (button, size): (f32, f32),
+    click: impl Click,
 ) -> Stateful<Div> {
     let group = format!("{id}-group");
     div()
@@ -469,6 +473,7 @@ pub fn toggle_button_sized(
         .cursor_pointer()
         .hover(|style| style.bg(colour::HOVER))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(click)
         .child(
             svg()
                 .path(icon)
@@ -480,12 +485,18 @@ pub fn toggle_button_sized(
 
 /// A 28 px icon button: secondary until hovered, then primary on a quiet fill. It keeps its click
 /// from reaching the title bar, so pressing it never drags the window.
-fn icon_button(id: &'static str, icon: &'static str) -> Stateful<Div> {
-    icon_button_sized(id.into(), id.into(), icon, ICON)
+fn icon_button(id: &'static str, icon: &'static str, click: impl Click) -> Stateful<Div> {
+    icon_button_sized(id.into(), id.into(), icon, ICON, click)
 }
 
 /// An icon button (the mockups' `.ic`) drawing its icon at `size`, found in tests by `selector`.
-pub fn icon_button_sized(id: ElementId, selector: String, icon: &'static str, size: f32) -> Stateful<Div> {
+pub fn icon_button_sized(
+    id: ElementId,
+    selector: String,
+    icon: &'static str,
+    size: f32,
+    click: impl Click,
+) -> Stateful<Div> {
     let group = format!("{selector}-group");
     div()
         .id(id)
@@ -500,6 +511,7 @@ pub fn icon_button_sized(id: ElementId, selector: String, icon: &'static str, si
         .cursor_pointer()
         .hover(|style| style.bg(colour::HOVER))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(click)
         .child(
             svg()
                 .path(icon)

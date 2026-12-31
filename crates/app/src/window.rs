@@ -221,10 +221,11 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
             let Location::Space(task) = workspace.read(cx).current().clone() else { return div().into_any_element() };
             let Some(space) = workspace.read(cx).space(&task).cloned() else { return div().into_any_element() };
             let open = space.read(cx).task_file().is_some();
-            let toggle = crate::chrome::toggle_button("toggle-task-file", "icons/file.svg", open);
-            crate::hints::hinted(toggle, "toggle-task-file", crate::keymap::Command::ShowTaskFile)
-                .on_click(move |_, window, cx| space.update(cx, |space, cx| space.toggle_task_file(window, cx)))
-                .into_any_element()
+            let toggle =
+                crate::chrome::toggle_button("toggle-task-file", "icons/file.svg", open, move |_, window, cx| {
+                    space.update(cx, |space, cx| space.toggle_task_file(window, cx))
+                });
+            crate::hints::hinted(toggle, "toggle-task-file", crate::keymap::Command::ShowTaskFile).into_any_element()
         })
     };
     // Where a link under ⌘ goes, said in place of the branch.
