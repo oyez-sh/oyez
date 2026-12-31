@@ -2685,6 +2685,16 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_link_on_a_prompt_s_segment_keeps_its_colours_and_command_still_underlines_it(cx: &mut TestAppContext) {
+        let (view, cx) = pane("printf 'on \\033[30;42m https://example.com/x \\033[0m now'; exec cat", "now", cx);
+        assert!(lit(&view, cx).is_empty(), "not blue on the green");
+        let over = cell_position(&view, cx, 0, 8);
+        cx.simulate_modifiers_change(Modifiers::command());
+        cx.simulate_mouse_move(over, None, Modifiers::command());
+        assert!(wait_for(&view, cx, |view, cx| link_spans(view, cx) == [(0, 4..25)]), "{:?}", link_spans(&view, cx));
+    }
+
+    #[gpui::test]
     fn the_link_under_command_is_told_to_its_window_and_untold_with_the_key(cx: &mut TestAppContext) {
         let (view, cx) = pane("printf 'go https://example.com/x now'; exec cat", "now", cx);
         let window = cx.update(|window, _| window.window_handle().window_id());
