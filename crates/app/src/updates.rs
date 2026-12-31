@@ -1,9 +1,9 @@
 //! Telling you of a new oyez (`docs/plans/app-updates.md`): the app's side of `core::updates`.
-//! A release checks the signed feed once a UTC day, from a minute after launch, saying its version
-//! so the site counts it, and **Check for updates** (the app menu, the palette) checks now,
-//! uncounted; the status bar says what is out, and its *update* runs Homebrew or opens GitHub's
-//! release page. The signature is checked by the system (the Security framework), so no
-//! cryptography of ours.
+//! A release checks the signed feed 5 seconds after launch, then every hour, saying its version
+//! once a UTC day so the site counts it, and **Check for updates** (the app menu, the palette)
+//! checks now, uncounted; the status bar says what is out until oyez runs it, and its *update*
+//! runs Homebrew or opens GitHub's release page. The signature is checked by the system (the
+//! Security framework), so no cryptography of ours.
 
 use std::path::Path;
 use std::ptr;
@@ -32,18 +32,24 @@ const RUNNING: &str = env!("CARGO_PKG_VERSION");
 pub enum Line {
     /// A newer release: `oyez 0.4 is out · update`.
     Out(Release),
-    /// In the quiet tone, the answer to Check for updates: up to date, or not reached. It fades.
+    /// In the quiet tone, the answer to Check for updates (up to date, or not reached) or to an
+    /// update Homebrew had nothing newer for. It fades.
     Answer(String),
-    /// In the quiet tone: up to date or not reached (asked), updating, installed, not yet.
+    /// In the quiet tone: updating.
     Quiet(String),
-    /// In coral: a feed refused, Homebrew failing, or a restart that could not start.
-    Failed(String),
     /// A newer oyez on disk, Homebrew done: `oyez 0.4 installed · restart`.
     Installed(Version),
     /// *restart* clicked with something working it would stop: what, then `restart anyway?`.
     RestartAsks { to: Version, said: String },
-    /// In coral, an update that failed, why, then *download*: the release's page, to do it by hand.
-    NotUpdated(String),
+}
+
+/// What could not be done, in a notice beside the line, which stays as it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Failed {
+    /// A restart that could not start.
+    Restart(String),
+    /// An update that failed, why, then *download*: the release's page, to do it by hand.
+    Update(String),
 }
 
 /// How *update* goes.
@@ -73,6 +79,11 @@ fn how_now(state: &State, release: &Release) -> Option<How> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct State {
     line: Option<Line>,
+    /// The newest release found newer than the one running: said whenever nothing else is, until
+    /// oyez runs it.
+    out: Option<Release>,
+    /// An update or a restart that failed, until the next is tried.
+    failed: Option<Failed>,
     /// Homebrew is updating oyez: checks wait for it.
     updating: bool,
     /// The version Homebrew put on disk, for the next launch.
@@ -90,48 +101,42 @@ struct State {
     checked_on: Option<String>,
 }
 
-/// What a check ended in.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Ended {
-    /// A check of its own found today's done: nothing fetched, nothing to say.
-    Nothing,
-    /// The same, with Check for updates asked meanwhile: it checks now, uncounted.
-    CheckAsked,
-    /// The status bar says this.
-    Say(Option<Line>),
-}
-
-/// The check running ended, `asked` or of its own: what it `found` (none when today's was done),
-/// and the UTC day `CHECK` answered it, which this run remembers.
-fn ended(state: &mut State, asked: bool, found: Option<(Checked, Option<String>)>) -> Ended {
+/// The check running ended, `asked` or of its own: what it found, and the UTC day it was counted,
+/// which this run remembers. What the status bar says now.
+fn ended(state: &mut State, asked: bool, (checked, day): (Checked, Option<String>)) -> Option<Line> {
     let asked = state.end_check(asked);
-    match found {
-        None if asked => Ended::CheckAsked,
-        None => Ended::Nothing,
-        Some((checked, day)) => {
-            if day.is_some() {
-                state.checked_on = day;
-            }
-            Ended::Say(after_check(state, checked, asked))
-        }
+    if day.is_some() {
+        state.checked_on = day;
     }
+    after_check(state, checked, asked)
 }
 
 impl State {
-    /// *update* clicked: whether to start it, which is not while one runs.
+    /// *update* clicked: whether to start it, which is not while one runs; one that failed before
+    /// is forgotten.
     fn begin_update(&mut self) -> bool {
-        !std::mem::replace(&mut self.updating, true)
+        let begun = !std::mem::replace(&mut self.updating, true);
+        if begun {
+            self.failed = None;
+        }
+        begun
     }
 
     /// *restart* clicked: whether to start it, which is not while one is on its way, so a double
     /// click opens one new oyez.
     fn begin_restart(&mut self) -> bool {
-        !std::mem::replace(&mut self.restarting, true)
+        let begun = !std::mem::replace(&mut self.restarting, true);
+        if begun {
+            self.failed = None;
+        }
+        begun
     }
 
-    /// The restart could not start: oyez stays, and it can be tried again.
-    fn restart_failed(&mut self) {
+    /// The restart could not start, `said` why: oyez stays, its *restart* still said, and it can
+    /// be tried again.
+    fn restart_failed(&mut self, said: String) {
         self.restarting = false;
+        self.failed = Some(Failed::Restart(said));
     }
 }
 
@@ -174,9 +179,14 @@ impl State {
         self.checking.take().unwrap_or(false) || asked
     }
 
-    /// The status bar says `line`: a line that changed forgets where the pointer was, as what it
-    /// was on is gone.
+    /// The status bar says `line`, and the release out when nothing: a release said is kept, so
+    /// once found it comes back whenever what is said over it goes. A line that changed forgets
+    /// where the pointer was, as what it was on is gone.
     fn say(&mut self, line: Option<Line>) {
+        if let Some(Line::Out(release)) = &line {
+            self.out = Some(release.clone());
+        }
+        let line = line.or_else(|| self.out.clone().map(Line::Out));
         if self.line != line {
             self.pointer = Pointer::default();
         }
@@ -209,18 +219,40 @@ impl State {
 }
 
 /// What the status bar says once a check found `checked`: the line as it stands while an update
-/// runs or once one is installed (a check cannot undo them), else what the check says; a check
-/// of its own that has nothing to say leaves the line as it was.
-fn after_check(state: &State, checked: Checked, asked: bool) -> Option<Line> {
-    let newer_than_installed = |release: &Release| state.installed.is_none_or(|there| release.version > there);
-    if state.updating {
-        return state.line.clone();
-    }
+/// runs or once one is installed (a check cannot undo them); a release newer than any found, and
+/// than one installed, is out from now on; with one out, nothing else a check finds is said, so
+/// it stays until oyez runs it; else what the check says, and a check of its own that has
+/// nothing to say leaves the line as it was.
+fn after_check(state: &mut State, checked: Checked, asked: bool) -> Option<Line> {
+    let newer = |than: Option<Version>, release: &Release| than.is_none_or(|there| release.version > there);
+    let found_before = state.out.as_ref().map(|out| out.version);
+    let as_it_stands = state.updating || state.installed.is_some() || state.out.is_some();
     match checked {
-        Checked::Out(release) if newer_than_installed(&release) => Some(Line::Out(release)),
-        _ if state.installed.is_some() => state.line.clone(),
+        Checked::Out(release) if newer(state.installed, &release) && newer(found_before, &release) => {
+            let line = state.updating.then(|| state.line.clone()).flatten();
+            state.out = Some(release.clone());
+            Some(line.unwrap_or(Line::Out(release)))
+        }
+        _ if as_it_stands => state.line.clone(),
         Checked::UpToDate | Checked::Refused(_) if !asked => None,
         _ => checked.said(asked).map(Line::Answer).or_else(|| state.line.clone()),
+    }
+}
+
+/// What the status bar says once an update to `to` ended, `updated` with the version then on
+/// disk, or why not: installed, else the release still out, a failure in its notice beside it.
+fn after_update(state: &mut State, to: Version, updated: Result<Option<Version>, String>) -> Option<Line> {
+    state.updating = false;
+    match updated {
+        Ok(Some(there)) if there >= to => {
+            state.installed = Some(there);
+            Some(Line::Installed(there))
+        }
+        Ok(_) => Some(Line::Answer(core::not_yet_said(to))),
+        Err(why) => {
+            state.failed = Some(Failed::Update(why));
+            None
+        }
     }
 }
 
@@ -230,9 +262,8 @@ fn on_restart(to: Version, counts: oyez_core::live::Counts) -> Option<Line> {
     (counts.working + counts.hooks > 0).then(|| Line::RestartAsks { to, said: core::restart_asks_said(counts) })
 }
 
-/// Starts: looks how this copy came and, in a release, checks a minute after launch, then looks
-/// every hour whether the day's check is due (`core::due`). **Check for updates** checks now, in
-/// any build.
+/// Starts: looks how this copy came and, in a release, checks 5 seconds after launch, then every
+/// hour, counted once a UTC day (`core::due`). **Check for updates** checks now, in any build.
 pub fn start(cx: &mut App) {
     cx.set_global(State::default());
     cx.on_action(|_: &CheckForUpdates, cx| check(true, cx));
@@ -350,18 +381,17 @@ fn check(asked: bool, cx: &mut App) {
     let fetching = cx.background_executor().spawn(async move { fetched(asked, running, remembered) });
     cx.spawn(async move |cx| {
         let found = fetching.await;
-        cx.update(|cx| match ended(cx.global_mut::<State>(), asked, found) {
-            Ended::Nothing => {}
-            Ended::CheckAsked => check(true, cx),
-            Ended::Say(line) => set_line(line, cx),
+        cx.update(|cx| {
+            let line = ended(cx.global_mut::<State>(), asked, found);
+            set_line(line, cx);
         });
     })
     .detach();
 }
 
-/// A check, off the UI thread (`core::day_check`), this Mac's day of the last one read and, once
-/// done, kept: what it found (`None` when today's was done), and that day.
-fn fetched(asked: bool, running: Version, remembered: Option<String>) -> Option<(Checked, Option<String>)> {
+/// A check, off the UI thread (`core::day_check`), this Mac's day of the last one counted read
+/// and, once counted, kept: what it found, and that day when it was counted.
+fn fetched(asked: bool, running: Version, remembered: Option<String>) -> (Checked, Option<String>) {
     let file = std::env::home_dir().map(|home| core::checked_file(&home));
     fetched_at(asked, running, remembered, file.as_deref(), &oyez_core::date::utc_today())
 }
@@ -373,19 +403,19 @@ fn fetched_at(
     remembered: Option<String>,
     file: Option<&Path>,
     today: &str,
-) -> Option<(Checked, Option<String>)> {
+) -> (Checked, Option<String>) {
     let on_disk = file.and_then(core::last_checked);
     let remembered = [remembered.as_deref(), on_disk.as_deref()];
-    let (checked, done) = core::day_check(asked, running, today, &remembered, core::fetch, verifies)?;
+    let (checked, done) = core::day_check(asked, running, today, &remembered, core::fetch, verifies);
     if !done {
-        return Some((checked, None));
+        return (checked, None);
     }
     // A file not written is nothing yours to do: this run remembers the day, and the next launch
-    // checks once more.
+    // counts once more.
     if let Some(file) = file {
         let _ = core::checked_on(file, today);
     }
-    Some((checked, Some(today.to_string())))
+    (checked, Some(today.to_string()))
 }
 
 fn set_line(line: Option<Line>, cx: &mut App) {
@@ -399,7 +429,8 @@ fn set_line(line: Option<Line>, cx: &mut App) {
 }
 
 /// An answer, or a restart asking, goes once seen for as long as every note said for a moment
-/// (you just asked, so it is seen), unless something else was said meanwhile; `then` is said in its place.
+/// (you just asked, so it is seen), unless something else was said meanwhile; `then` is said in
+/// its place, and the release out when `then` is none.
 fn fade(said: Option<Line>, then: Option<Line>, cx: &mut App) {
     cx.spawn(async move |cx| {
         cx.background_executor().timer(crate::theme::motion::NOTE_SAID).await;
@@ -436,17 +467,9 @@ fn update(release: &Release, cx: &mut App) {
         let (updated, came): (Result<Option<Version>, String>, Installed) = updating.await;
         cx.update(|cx| {
             let state = cx.global_mut::<State>();
-            state.updating = false;
             state.came = Some(came);
-            let line = match updated {
-                Ok(Some(there)) if there >= to => {
-                    state.installed = Some(there);
-                    Line::Installed(there)
-                }
-                Ok(_) => Line::Quiet(core::not_yet_said(to)),
-                Err(why) => Line::NotUpdated(why),
-            };
-            set_line(Some(line), cx);
+            let line = after_update(state, to, updated);
+            set_line(line, cx);
         });
     })
     .detach();
@@ -488,9 +511,9 @@ fn restart_now(cx: &mut App) {
         cx.update(|cx| match reopening {
             Ok(()) => crate::away::leave(crate::away::Leave::Quit, cx),
             Err(why) => {
-                cx.global_mut::<State>().restart_failed();
                 let said = oyez_core::say!("oyez could not open again ({why}): quit it, then open it yourself.");
-                set_line(Some(Line::Failed(said)), cx);
+                cx.global_mut::<State>().restart_failed(said);
+                cx.refresh_windows();
             }
         });
     })
@@ -519,10 +542,9 @@ fn on_disk() -> Option<Version> {
 /// An update that failed, as a notice: why, then Download (the release's page, to do it by hand),
 /// and what a tool printed behind Copy output.
 pub fn failed_notice(cx: &App) -> Option<crate::notices::Notice> {
-    let (said, download) = match cx.try_global::<State>()?.line.clone()? {
-        Line::Failed(said) => (said, false),
-        Line::NotUpdated(said) => (said, true),
-        _ => return None,
+    let (said, download) = match cx.try_global::<State>()?.failed.clone()? {
+        Failed::Restart(said) => (said, false),
+        Failed::Update(said) => (said, true),
     };
     let notice = crate::notices::Notice::new("update-failed", oyez_core::words::Trouble::read(&said));
     let act: crate::trouble::Act = std::rc::Rc::new(|_, cx| cx.open_url(core::LATEST));
@@ -535,7 +557,6 @@ pub fn quiet_element(window: &Window, cx: &App) -> Option<gpui::AnyElement> {
     let state = cx.try_global::<State>()?;
     let said = div().debug_selector(|| "update-said".into()).text_color(colour::TEXT_SECONDARY);
     let release = match state.line.clone()? {
-        Line::Failed(_) | Line::NotUpdated(_) => return None,
         Line::Quiet(words) | Line::Answer(words) => return Some(said.child(words).into_any_element()),
         Line::Installed(to) => {
             let restart = you_link("update-restart", "restart").on_click(move |_, _, cx| restart(to, cx));
@@ -673,7 +694,22 @@ fn brings_card(release: &Release, window: &Window) -> gpui::AnyElement {
 /// Says `line` in the status bar, as a check or an update would: for tests of the window.
 #[cfg(test)]
 pub fn say(line: Line, cx: &mut App) {
-    cx.set_global(State { line: Some(line), ..State::default() });
+    cx.set_global(State::default());
+    cx.global_mut::<State>().say(Some(line));
+    cx.refresh_windows();
+}
+
+/// An update that failed, `said` why, beside the line as it stands: for tests of the window.
+#[cfg(test)]
+pub fn update_failed(said: &str, cx: &mut App) {
+    cx.default_global::<State>().failed = Some(Failed::Update(said.into()));
+    cx.refresh_windows();
+}
+
+/// A restart that could not start, `said` why: for tests of the window.
+#[cfg(test)]
+pub fn restart_failed(said: &str, cx: &mut App) {
+    cx.default_global::<State>().restart_failed(said.into());
     cx.refresh_windows();
 }
 
@@ -728,6 +764,21 @@ mod tests {
         cx.executor().advance_clock(crate::theme::motion::NOTE_SAID);
         cx.run_until_parked();
         assert_eq!(line(cx), Some(Line::Installed(to)));
+    }
+
+    #[gpui::test]
+    fn a_release_out_comes_back_once_whatever_was_said_over_it_goes(cx: &mut gpui::TestAppContext) {
+        let line = |cx: &mut gpui::TestAppContext| cx.update(|cx| cx.global::<State>().line.clone());
+        cx.update(|cx| {
+            cx.set_global(State::default());
+            set_line(Some(Line::Out(release("0.4.0"))), cx);
+            set_line(Some(Line::Answer(core::not_yet_said(Version::parse("0.4.0").unwrap()))), cx);
+        });
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID);
+        cx.run_until_parked();
+        assert_eq!(line(cx), Some(Line::Out(release("0.4.0"))), "never faded away with it");
+        cx.update(|cx| set_line(None, cx));
+        assert_eq!(line(cx), Some(Line::Out(release("0.4.0"))), "until oyez runs it");
     }
 
     // Two keys made for these tests alone, their private halves thrown away once they had signed
@@ -787,24 +838,86 @@ mod tests {
 
     #[test]
     fn a_check_says_what_it_found() {
-        let idle = State::default();
-        let out = after_check(&idle, Checked::Out(release("0.4.0")), false);
-        assert_eq!(out, Some(Line::Out(release("0.4.0"))));
-        let refused = after_check(&idle, Checked::Refused(core::Refused::NotVerified), false);
+        let idle = &mut State::default();
+        let refused = after_check(idle, Checked::Refused(core::Refused::NotVerified), false);
         assert_eq!(refused, None, "ignored, nothing yours to do: said only when asked");
-        let refused = after_check(&idle, Checked::Refused(core::Refused::NotVerified), true);
+        let refused = after_check(idle, Checked::Refused(core::Refused::NotVerified), true);
         assert!(matches!(&refused, Some(Line::Answer(said)) if said.contains("did not verify")), "{refused:?}");
-        let asked = after_check(&idle, Checked::UpToDate, true);
+        let asked = after_check(idle, Checked::UpToDate, true);
         assert_eq!(asked, Some(Line::Answer("oyez is up to date".into())), "an answer, which fades");
-        let offline = after_check(&idle, Checked::Unreachable("Could not resolve host: oyez.sh".into()), true);
+        let offline = after_check(idle, Checked::Unreachable("Could not resolve host: oyez.sh".into()), true);
         assert_eq!(offline, Some(Line::Answer("oyez could not look for updates: this Mac seems offline.".into())));
+        let out = after_check(idle, Checked::Out(release("0.4.0")), false);
+        assert_eq!(out, Some(Line::Out(release("0.4.0"))));
     }
 
     #[test]
     fn a_check_of_its_own_with_nothing_to_say_leaves_the_line() {
-        let shown = State { line: Some(Line::Out(release("0.4.0"))), ..State::default() };
-        assert_eq!(after_check(&shown, Checked::Unreachable("offline".into()), false), shown.line, "tried again later");
-        assert_eq!(after_check(&shown, Checked::UpToDate, false), None, "a release taken back goes");
+        let mut idle = State { line: Some(Line::Quiet("updating oyez to 0.4".into())), ..State::default() };
+        let left = after_check(&mut idle, Checked::Unreachable("offline".into()), false);
+        assert_eq!(left, idle.line, "tried again later");
+    }
+
+    #[test]
+    fn a_release_out_stays_said_whatever_a_check_finds_after_it() {
+        let found = || Checked::Out(release("0.5.0"));
+        let not_out = [
+            Checked::UpToDate,
+            Checked::Unreachable("Could not resolve host: oyez.sh".into()),
+            Checked::Refused(core::Refused::NotVerified),
+            Checked::Out(release("0.4.0")),
+        ];
+        for checked in not_out {
+            for asked in [false, true] {
+                let mut shown = State::default();
+                let said = after_check(&mut shown, found(), false);
+                shown.say(said);
+                let said = after_check(&mut shown, checked.clone(), asked);
+                shown.say(said);
+                assert_eq!(shown.line, Some(Line::Out(release("0.5.0"))), "{checked:?}, asked {asked}");
+            }
+        }
+        let mut shown = State::default();
+        let said = after_check(&mut shown, found(), false);
+        shown.say(said);
+        let newer = after_check(&mut shown, Checked::Out(release("0.6.0")), false);
+        assert_eq!(newer, Some(Line::Out(release("0.6.0"))), "a newer one still is");
+    }
+
+    #[test]
+    fn an_update_that_failed_or_found_nothing_newer_leaves_its_release_said() {
+        let to = Version::parse("0.4.0").unwrap();
+        let updating = || {
+            let mut state = State::default();
+            state.say(Some(Line::Out(release("0.4.0"))));
+            state.begin_update();
+            state.say(Some(Line::Quiet(core::updating_said(to))));
+            state
+        };
+        let mut failed = updating();
+        let said = after_update(&mut failed, to, Err("Homebrew took more than 10 minutes.".into()));
+        failed.say(said);
+        assert_eq!(failed.line, Some(Line::Out(release("0.4.0"))), "update, to try again");
+        assert_eq!(failed.failed, Some(Failed::Update("Homebrew took more than 10 minutes.".into())), "in a notice");
+        assert!(failed.begin_update() && failed.failed.is_none(), "trying again forgets it");
+        let mut not_yet = updating();
+        let said = after_update(&mut not_yet, to, Ok(Version::parse("0.3.0")));
+        assert_eq!(said, Some(Line::Answer(core::not_yet_said(to))), "an answer, which fades back to it");
+        let mut done = updating();
+        assert_eq!(after_update(&mut done, to, Ok(Some(to))), Some(Line::Installed(to)));
+        assert_eq!(done.installed, Some(to));
+    }
+
+    #[test]
+    fn a_restart_that_could_not_start_leaves_restart_said() {
+        let to = Version::parse("0.4.0").unwrap();
+        let mut state = State::default();
+        state.say(Some(Line::Installed(to)));
+        state.begin_restart();
+        state.restart_failed("oyez could not open again (gone): quit it, then open it yourself.".into());
+        assert_eq!(state.line, Some(Line::Installed(to)));
+        assert!(matches!(state.failed, Some(Failed::Restart(_))), "in a notice");
+        assert!(state.begin_restart() && state.failed.is_none());
     }
 
     const ONE: fn() -> WindowId = || WindowId::from(1);
@@ -894,32 +1007,15 @@ mod tests {
     }
 
     #[test]
-    fn a_check_of_its_own_already_done_today_says_nothing() {
-        let mut state = State::default();
-        state.begin_check(false);
-        assert_eq!(ended(&mut state, false, None), Ended::Nothing);
-        assert!(state.begin_check(false), "none running after it");
-    }
-
-    #[test]
-    fn check_for_updates_asked_while_one_of_its_own_found_it_done_today_checks_anew() {
-        let mut state = State::default();
-        state.begin_check(false);
-        state.begin_check(true);
-        assert_eq!(ended(&mut state, false, None), Ended::CheckAsked, "you asked: answered, uncounted");
-        assert!(state.begin_check(true), "none running, so it can start");
-    }
-
-    #[test]
     fn a_check_answered_today_is_remembered_by_this_run() {
         let mut state = State::default();
         state.begin_check(false);
-        let found = Some((Checked::UpToDate, Some("2026-12-28".to_string())));
-        assert_eq!(ended(&mut state, false, found), Ended::Say(None));
+        let found = (Checked::UpToDate, Some("2026-12-28".to_string()));
+        assert_eq!(ended(&mut state, false, found), None);
         assert_eq!(state.checked_on.as_deref(), Some("2026-12-28"));
-        state.begin_check(false);
-        let not_answered = Some((Checked::Out(release("0.4.0")), None));
-        assert_eq!(ended(&mut state, false, not_answered), Ended::Say(Some(Line::Out(release("0.4.0")))));
+        assert!(state.begin_check(false), "none running after it");
+        let not_answered = (Checked::Out(release("0.4.0")), None);
+        assert_eq!(ended(&mut state, false, not_answered), Some(Line::Out(release("0.4.0"))));
         assert_eq!(state.checked_on.as_deref(), Some("2026-12-28"), "one not answered changes nothing");
     }
 
@@ -935,18 +1031,20 @@ mod tests {
         let verified = |found: &Checked| matches!(found, Checked::UpToDate | Checked::Out(_));
         let (today, tomorrow) = ("2026-12-29", "2026-12-30");
 
-        let (found, day) = fetched_at(false, running, None, Some(&file), today).expect("due: never checked");
+        let (found, day) = fetched_at(false, running, None, Some(&file), today);
         assert!(verified(&found), "the live feed, verified with the app's keys: {found:?}");
         assert_eq!(day.as_deref(), Some(today), "counted, the day done");
         assert_eq!(core::last_checked(&file).as_deref(), Some(today), "kept on disk");
 
-        assert_eq!(fetched_at(false, running, None, Some(&file), today), None, "again today: nothing asked");
+        let (found, day) = fetched_at(false, running, None, Some(&file), today);
+        assert!(verified(&found), "again today: fetched all the same, {found:?}");
+        assert_eq!(day, None, "uncounted, the day as it was");
 
-        let (found, day) = fetched_at(true, running, None, Some(&file), today).expect("asked: always fetched");
+        let (found, day) = fetched_at(true, running, None, Some(&file), today);
         assert!(verified(&found), "{found:?}");
         assert_eq!(day, None, "Check for updates: uncounted, the day as it was");
 
-        let (found, day) = fetched_at(false, running, None, Some(&file), tomorrow).expect("a new day: due");
+        let (found, day) = fetched_at(false, running, None, Some(&file), tomorrow);
         assert!(verified(&found), "{found:?}");
         assert_eq!(day.as_deref(), Some(tomorrow));
         assert_eq!(core::last_checked(&file).as_deref(), Some(tomorrow));
@@ -954,17 +1052,17 @@ mod tests {
 
     #[test]
     fn a_check_never_undoes_an_update_running_or_done() {
-        let updating =
+        let mut updating =
             State { line: Some(Line::Quiet("updating oyez to 0.4".into())), updating: true, ..State::default() };
-        assert_eq!(after_check(&updating, Checked::Out(release("0.4.0")), true), updating.line);
-        let installed = State {
+        assert_eq!(after_check(&mut updating, Checked::Out(release("0.4.0")), true), updating.line);
+        let mut installed = State {
             line: Some(Line::Installed(Version::parse("0.4.0").unwrap())),
             installed: Version::parse("0.4.0"),
             ..State::default()
         };
-        assert_eq!(after_check(&installed, Checked::Out(release("0.4.0")), false), installed.line);
-        assert_eq!(after_check(&installed, Checked::UpToDate, true), installed.line);
-        let newer = after_check(&installed, Checked::Out(release("0.5.0")), false);
+        assert_eq!(after_check(&mut installed, Checked::Out(release("0.4.0")), false), installed.line);
+        assert_eq!(after_check(&mut installed, Checked::UpToDate, true), installed.line);
+        let newer = after_check(&mut installed, Checked::Out(release("0.5.0")), false);
         assert_eq!(newer, Some(Line::Out(release("0.5.0"))), "a newer one still is");
     }
 
@@ -982,7 +1080,7 @@ mod tests {
         let mut state = State::default();
         assert!(state.begin_restart(), "the first click restarts");
         assert!(!state.begin_restart(), "a second before oyez quits does nothing");
-        state.restart_failed();
+        state.restart_failed("oyez could not open again".into());
         assert!(state.begin_restart(), "one that could not start can be tried again");
     }
 

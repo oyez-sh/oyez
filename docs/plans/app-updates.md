@@ -141,11 +141,13 @@ keeps one row, the time and that version, in Turso; nothing about the request is
 - **A copy after 0.3.0 asks `oyez.sh/latest`** (`core::updates::CHECK`); one before keeps asking
   `releases/latest.txt`, uncounted, which stays served and updated by each release.
 - **A check of its own says its version** (`?v=0.4.0`) **once a UTC day**: the day of the last
-  one answered is kept in oyez's folder (`update-checked`, one line, `2026-12-29`) and by the run,
-  so a file not written never makes it ask again. Every hour the app looks whether the day's is
-  due (`core::updates::due`): not at midnight, as a timer's clock stops while the Mac sleeps, and
-  a check that failed is tried again within the hour. A UTC day, not the local one, so each check
-  lands in one day of the count.
+  one counted is kept in oyez's folder (`update-checked`, one line, `2026-12-29`) and by the run,
+  so a file not written never makes it counted twice. A release checks 5 seconds after launch and
+  every hour after, whatever the day (31 December 2026, `oyez/update-notice-always-shown`), and
+  only the first answered of a UTC day says its version (`core::updates::due`); every other asks
+  without it. Hourly, not at midnight, as a timer's clock stops while the Mac sleeps, and a check
+  that failed is tried again within the hour. A UTC day, not the local one, so each check lands
+  in one day of the count.
 - **Check for updates asks without a version**, so it is not counted, and leaves the day as it
   was. `xtask release --published` asks the same way.
 - **Counting never hides an update:** when `oyez.sh/latest` gives no release oyez reads (not
@@ -211,14 +213,15 @@ MEUCIQDf...base64...
 
 ## What the app does
 
-1. **It checks** once a UTC day, from a minute after launch, and when you choose
+1. **It checks** 5 seconds after launch and every hour after, and when you choose
    **oyez › Check for updates** (the app menu, §6) or the palette's **Check for updates**. Off
    the UI thread. Only release builds check on their own (`sh.oyez.app`); the development bundle
    never does. What is sent is the request itself, as `oyez` (no version, nothing of the Mac),
    and, from a check of its own, the version running: `oyez.sh/latest?v=0.4.0`, which the site
-   counts (below, The count).
+   counts (below, The count), once a UTC day.
 2. **A newer version** puts one quiet line in the status bar: `oyez 0.4 is out · update`.
-   *update* is the one part you can act on, in blue.
+   *update* is the one part you can act on, in blue. The line stays until oyez runs that version
+   or a newer one: no later check, answer or failure takes it away (31 December 2026).
    - **Installed with Homebrew** (its `Caskroom/oyez` under `/opt/homebrew` or `/usr/local`):
      *update* runs `brew upgrade --cask oyez` in the background, with the login shell's `PATH`,
      and the line says `updating oyez to 0.4`. A brew that fails says
@@ -248,8 +251,8 @@ MEUCIQDf...base64...
    link) is said in coral, at the status bar's left, until a check finds it right:
    `oyez's update feed did not verify, ignored`.
 6. **Settings › General**: `Check for updates automatically` (on), with one line under it:
-   `oyez asks oyez.sh for the latest version once a day. Nothing else is sent.` Off, only the menu
-   checks.
+   `oyez asks oyez.sh for the latest version at launch and every hour, and says the version you
+   run once a day. Nothing else is sent.` Off, only the menu checks.
 
 ### The cask
 

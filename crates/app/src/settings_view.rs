@@ -940,8 +940,8 @@ impl SettingsView {
     /// own, and the version, checked now with a click, with how this copy updates.
     fn general_page(&self, cx: &mut Context<Self>) -> Div {
         let on = crate::prefs::general(cx).check_updates;
-        let note = "Once a day, oyez asks oyez.sh for the latest version. Nothing else is sent. Off: only Check for \
-                    updates asks.";
+        let note = "oyez asks oyez.sh for the latest version at launch and every hour, and says the version you run \
+                    once a day. Nothing else is sent. Off: only Check for updates asks.";
         let check = setting("check-updates", "Check for updates automatically", Some(note), switch(on)).on_click(
             cx.listener(|_, _, _, cx| {
                 let mut general = crate::prefs::general(cx);

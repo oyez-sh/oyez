@@ -2524,7 +2524,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_newer_oyez_is_said_at_the_right_with_its_update_and_a_refused_feed_at_the_left(cx: &mut TestAppContext) {
+    fn a_newer_oyez_is_said_at_the_right_with_its_update_and_stays_when_it_fails(cx: &mut TestAppContext) {
         use crate::updates::{Line, say};
         let vault = TempDir::vault(FILES);
         let cx = open(cx, &vault);
@@ -2542,10 +2542,12 @@ mod tests {
         let window = cx.update(|window, _| window.bounds().size.width);
         assert!(said.right() <= update.left(), "the words, then update");
         assert!(said.left() > window / 2., "at the status bar's right, with the sync");
-        cx.update(|_, cx| say(Line::Failed("oyez\u{2019}s update feed did not verify, ignored".into()), cx));
+        cx.update(|_, cx| {
+            crate::updates::update_failed("oyez could not update itself: Homebrew took more than 10 minutes.", cx)
+        });
         redraw(cx);
-        assert!(in_a_notice(cx, "update-failed"), "a refused feed is said, in a notice");
-        assert!(bounds(cx, "update-oyez").is_none(), "nothing to update to");
+        assert!(in_a_notice(cx, "update-failed"), "a failed update is said, in a notice");
+        assert!(bounds(cx, "update-oyez").is_some(), "its release still said, to try again");
     }
 
     #[gpui::test]
@@ -2564,15 +2566,21 @@ mod tests {
         let anyway = bounds(cx, "update-restart-anyway").expect("restart anyway, to click");
         assert!(bounds(cx, "update-said").unwrap().right() <= anyway.left());
         assert!(bounds(cx, "update-restart").is_none());
+        cx.update(|_, cx| say(Line::Installed(to), cx));
+        cx.update(|_, cx| {
+            crate::updates::restart_failed("oyez could not open again (gone): quit it, then open it yourself.", cx)
+        });
+        redraw(cx);
+        assert!(in_a_notice(cx, "update-failed"), "a restart that could not start, in a notice");
+        assert!(bounds(cx, "update-restart").is_some(), "restart still said, to try again");
     }
 
     #[gpui::test]
     fn an_update_that_failed_says_why_at_the_left_with_its_download(cx: &mut TestAppContext) {
-        use crate::updates::{Line, say};
         let vault = TempDir::vault(FILES);
         let cx = open(cx, &vault);
         let said = "oyez updates itself only from Applications: move it there, or download the update by hand.";
-        cx.update(|_, cx| say(Line::NotUpdated(said.into()), cx));
+        cx.update(|_, cx| crate::updates::update_failed(said, cx));
         redraw(cx);
         let failed = bounds(cx, "update-failed-words").expect("why");
         let download = bounds(cx, "update-failed-download").expect("the release's page, to do it by hand");

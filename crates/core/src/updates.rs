@@ -154,9 +154,8 @@ pub fn check(
 }
 
 /// A check, `asked` (Check for updates) or of its own, `today` (UTC) with the days `remembered`
-/// (`due`). Asked, it always fetches, uncounted, and leaves the day as it was. Of its own, only
-/// when due, counted. What it found (`None`: today's was done, nothing asked), and whether the
-/// day's check is done, to keep.
+/// (`due`): it always fetches, so a release out is seen at every launch, and is counted only when
+/// it is of its own and due. What it found, and whether the day's check is done, to keep.
 pub fn day_check(
     asked: bool,
     running: Version,
@@ -164,14 +163,13 @@ pub fn day_check(
     remembered: &[Option<&str>],
     get: impl Fn(&str) -> Result<String, String>,
     verifies: impl Fn(&[u8], &[u8]) -> bool,
-) -> Option<(Checked, bool)> {
-    if asked {
-        return Some((check(running, false, get, verifies).0, false));
-    }
-    due(today, remembered).then(|| check(running, true, get, verifies))
+) -> (Checked, bool) {
+    let counted = !asked && due(today, remembered);
+    let (found, answered) = check(running, counted, get, verifies);
+    (found, counted && answered)
 }
 
-/// Whether a check of its own is due `today` (UTC, `YYYY-MM-DD`): not when this run or this
+/// Whether a check of its own is counted `today` (UTC, `YYYY-MM-DD`): not when this run or this
 /// Mac's file `remembered` one today. One a UTC day, so each lands in one day of the count.
 pub fn due(today: &str, remembered: &[Option<&str>]) -> bool {
     remembered.iter().all(|day| *day != Some(today))
@@ -205,10 +203,10 @@ pub fn checked_on(file: &Path, today: &str) -> std::io::Result<()> {
 /// release checks on its own; a development bundle or `cargo run` checks when asked.
 pub const RELEASE_IDENTIFIER: &str = "sh.oyez.app";
 
-/// How long after launch a release first looks whether a check of its own is due, then how often
-/// it looks again: every hour, not at midnight, as a timer's clock stops while the Mac sleeps, and
-/// a check that failed is tried again within the hour.
-pub const CHECK_AFTER_LAUNCH: Duration = Duration::from_secs(60);
+/// How long after launch a release first checks on its own, then how often it checks again: every
+/// hour, not at midnight, as a timer's clock stops while the Mac sleeps, and a check that failed
+/// is tried again within the hour.
+pub const CHECK_AFTER_LAUNCH: Duration = Duration::from_secs(5);
 pub const CHECK_AGAIN: Duration = Duration::from_secs(60 * 60);
 
 /// The longest Homebrew is given to update oyez: past it, stopped and said.
@@ -1085,15 +1083,17 @@ mod tests {
     }
 
     #[test]
-    fn a_check_of_its_own_done_today_asks_nothing_and_one_due_is_counted() {
+    fn a_check_of_its_own_done_today_still_asks_uncounted_and_one_due_is_counted() {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
         let today = "2026-12-29";
-        assert_eq!(day_check(false, version("0.3.0"), today, &[None, Some(today)], &get, good), None);
-        assert!(asked.borrow().is_empty(), "no request at all");
-        let (found, done) = day_check(false, version("0.3.0"), today, &[None, Some("2026-12-28")], &get, good).unwrap();
+        let (found, done) = day_check(false, version("0.3.0"), today, &[None, Some(today)], &get, good);
+        assert!(matches!(found, Checked::Out(_)), "a release out is seen at every launch: {found:?}");
+        assert!(!done, "uncounted: the day as it was");
+        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest"], "no version: counted once a day only");
+        let (found, done) = day_check(false, version("0.3.0"), today, &[None, Some("2026-12-28")], &get, good);
         assert!(matches!(found, Checked::Out(_)));
         assert!(done, "answered: the day is done");
-        assert_eq!(*asked.borrow(), ["https://oyez.sh/latest?v=0.3.0"]);
+        assert_eq!(asked.borrow().last().map(String::as_str), Some("https://oyez.sh/latest?v=0.3.0"));
     }
 
     #[test]
@@ -1101,7 +1101,7 @@ mod tests {
         let (get, asked) = site(Ok(feed(LINE, "good")), Err("not asked".into()));
         let today = "2026-12-29";
         for remembered in [[None, Some(today)], [None, None]] {
-            let (found, done) = day_check(true, version("0.3.0"), today, &remembered, &get, good).unwrap();
+            let (found, done) = day_check(true, version("0.3.0"), today, &remembered, &get, good);
             assert!(matches!(found, Checked::Out(_)), "{remembered:?}");
             assert!(!done, "{remembered:?}: the day as it was");
         }
@@ -1109,7 +1109,7 @@ mod tests {
     }
 
     #[test]
-    fn a_check_of_its_own_is_due_once_a_utc_day() {
+    fn a_check_of_its_own_is_counted_once_a_utc_day() {
         assert!(due("2026-12-28", &[None, None]), "never checked");
         assert!(due("2026-12-28", &[None, Some("2026-12-27")]), "yesterday's");
         assert!(!due("2026-12-28", &[None, Some("2026-12-28")]), "this Mac checked today");
