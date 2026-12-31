@@ -320,11 +320,14 @@ fn sidebar(boards: Option<AnyElement>) -> impl IntoElement {
                 .border_color(colour::HAIRLINE)
                 .py(px(SIDEBAR_FOOTER_PAD.0))
                 .px(px(SIDEBAR_FOOTER_PAD.1))
-                .child(crate::hints::hinted(
-                    icon_button("settings", "icons/settings.svg"),
-                    "settings",
-                    crate::keymap::Command::Settings,
-                )),
+                .child(
+                    crate::hints::hinted(
+                        icon_button("settings", "icons/settings.svg"),
+                        "settings",
+                        crate::keymap::Command::Settings,
+                    )
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::settings_view::OpenSettings), cx)),
+                ),
         )
 }
 
@@ -346,8 +349,6 @@ fn status_bar(said: Option<AnyElement>) -> impl IntoElement {
         .children(said)
 }
 
-/// A 28 px icon button: secondary until hovered, then primary on a quiet fill. It keeps its click
-/// from reaching the title bar, so pressing it never drags the window.
 /// A 28 px icon button that turns something on and off: its glyph primary while on, secondary when
 /// off, as the mockup's edit and preview buttons.
 pub fn toggle_button(id: &'static str, icon: &'static str, on: bool) -> Stateful<Div> {
@@ -384,6 +385,8 @@ pub fn toggle_button_sized(
         )
 }
 
+/// A 28 px icon button: secondary until hovered, then primary on a quiet fill. It keeps its click
+/// from reaching the title bar, so pressing it never drags the window.
 fn icon_button(id: &'static str, icon: &'static str) -> Stateful<Div> {
     icon_button_sized(id.into(), id.into(), icon, ICON)
 }
@@ -517,6 +520,22 @@ mod tests {
         cx.simulate_click(toggle.center(), gpui::Modifiers::default());
         redraw(cx);
         assert_eq!(bounds(cx, "main").origin.x, px(SIDEBAR_WIDTH), "the title bar's button too");
+    }
+
+    #[gpui::test]
+    fn the_sidebar_s_settings_button_opens_settings(cx: &mut TestAppContext) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let opened = std::sync::Arc::new(AtomicBool::new(false));
+        let heard = opened.clone();
+        cx.update(|cx| {
+            cx.on_action(move |_: &crate::settings_view::OpenSettings, _| heard.store(true, Ordering::SeqCst));
+        });
+        let (_, cx) = cx.add_window_view(|_, _| Chrome::default());
+        cx.run_until_parked();
+        let settings = bounds(cx, "settings");
+        cx.simulate_click(settings.center(), gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert!(opened.load(Ordering::SeqCst), "a click on it, as its key: Settings");
     }
 
     #[gpui::test]
