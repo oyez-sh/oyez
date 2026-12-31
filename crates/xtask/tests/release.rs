@@ -26,7 +26,8 @@ impl Drop for TempDir {
 
 fn said(program: &str, args: &[&str]) -> String {
     let out = Command::new(program).args(args).output().unwrap();
-    assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{}", release::failed(&format!("{program} {args:?}"), out.status, &stdout, &stderr));
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 

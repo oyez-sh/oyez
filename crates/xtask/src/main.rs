@@ -517,7 +517,8 @@ fn past_release(cache: &Path, version: &str) -> Result<PathBuf, String> {
             .output()
             .map_err(|e| format!("hdiutil: {e}"))?;
         if !attach.status.success() {
-            return Err(format!("hdiutil attach: {}", String::from_utf8_lossy(&attach.stderr).trim()));
+            let (stdout, stderr) = (String::from_utf8_lossy(&attach.stdout), String::from_utf8_lossy(&attach.stderr));
+            return Err(release::failed("hdiutil attach", attach.status, &stdout, &stderr));
         }
         let app = mount.join(format!("{}.app", bundle::NAME));
         let read = std::fs::copy(app.join("Contents/MacOS/oyez"), making.join("oyez"))
@@ -525,14 +526,21 @@ fn past_release(cache: &Path, version: &str) -> Result<PathBuf, String> {
             .and_then(|_| codesign_said(&app))
             .and_then(|said| upgrades::requirement(&said).ok_or_else(|| "its app is not signed".to_string()))
             .and_then(|rule| std::fs::write(making.join("requirement.txt"), rule).map_err(|e| e.to_string()));
-        // Detached whatever was read: a mounted image left behind is the user's to find.
-        let detached = Command::new("hdiutil").args(["detach", "-quiet"]).arg(&mount).status();
+        // Detached whatever was read: a mounted image left behind is the user's to find. Not
+        // `-quiet`, which closes its output: a failure says why.
+        let detached = Command::new("hdiutil").arg("detach").arg(&mount).output();
         read?;
-        detached
-            .ok()
-            .filter(|done| done.success())
-            .map(|_| ())
-            .ok_or_else(|| format!("hdiutil detach {}", mount.display()))?;
+        let detached = detached.map_err(|e| format!("hdiutil detach {}: {e}", mount.display()))?;
+        if !detached.status.success() {
+            let (stdout, stderr) =
+                (String::from_utf8_lossy(&detached.stdout), String::from_utf8_lossy(&detached.stderr));
+            return Err(release::failed(
+                &format!("hdiutil detach {}", mount.display()),
+                detached.status,
+                &stdout,
+                &stderr,
+            ));
+        }
         std::fs::remove_file(making.join(release::DMG)).map_err(|e| e.to_string())?;
         std::fs::rename(&making, &kept).map_err(|e| format!("{}: {e}", kept.display()))
     });
