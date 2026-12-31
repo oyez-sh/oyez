@@ -28,7 +28,7 @@ pub struct Palette {
     pub background: u32,
     /// Text drawn dim (SGR 2) in the default colour.
     pub dim_foreground: u32,
-    /// What a ⌘-click opens, lit before ⌘ is held (`links::lit`), over the program's colour.
+    /// What a ⌘-click opens, lit before ⌘ is held (`links::lit`), on the pane's own ground.
     pub link: u32,
 }
 
@@ -533,7 +533,8 @@ pub fn row_parts<L: EventListener>(term: &Term<L>, line: usize, palette: &Palett
     parts(term, line, palette, &[])
 }
 
-/// As `row_parts`, the `lit` columns in the palette's link colour.
+/// As `row_parts`, the `lit` columns in the palette's link colour where they are on the ground
+/// (`on_ground`).
 fn parts<L: EventListener>(
     term: &Term<L>,
     line: usize,
@@ -559,7 +560,7 @@ fn parts<L: EventListener>(
         }
         let columns = width(cell);
         let mut style = Style::of(cell, term.colors(), palette);
-        if lit.iter().any(|columns| columns.contains(&column)) && !cell.flags.contains(Flags::HIDDEN) {
+        if lit.iter().any(|columns| columns.contains(&column)) && on_ground(cell) {
             style.foreground = palette.link;
         }
         let run = match runs.last_mut() {
@@ -576,6 +577,13 @@ fn parts<L: EventListener>(
     }
     trim_trailing_blanks(&mut runs);
     (runs, tiles)
+}
+
+/// Whether a cell is drawn on the pane's own ground, shown: no background the program set, no
+/// reverse video, not hidden. Only there is a link blue: on a prompt's segment it keeps the
+/// program's colours, which blue would make unreadable.
+fn on_ground(cell: &Cell) -> bool {
+    cell.bg == Color::Named(NamedColor::Background) && !cell.flags.intersects(Flags::INVERSE | Flags::HIDDEN)
 }
 
 /// The image a placeholder cell holds the place of, read from its colours.
@@ -1481,6 +1489,47 @@ pub(crate) mod tests {
         let mut term = term("\x1b[?1049htask/fix-auth");
         let rows = drawn(&frame_naming(&mut term, &PALETTE, true, fix_auth));
         assert_eq!(rows[0].1, [(0, "task/fix-auth".into(), PALETTE.foreground, false)]);
+    }
+
+    /// ANSI black and green as `term` draws them: a powerlevel10k segment's colours.
+    fn black_and_green(term: &Term<VoidListener>) -> (u32, u32) {
+        let colour = |named| resolve(Color::Named(named), term.colors(), &PALETTE);
+        (colour(NamedColor::Black), colour(NamedColor::Green))
+    }
+
+    /// Each run of a row as (column, text, foreground, background).
+    fn coloured(frame: &Frame, line: usize) -> Vec<(usize, String, u32, Option<u32>)> {
+        let (_, runs) = frame.rows.iter().find(|(on, _)| *on == line).expect("drawn");
+        runs.iter().map(|r| (r.column, r.text.clone(), r.foreground, r.background)).collect()
+    }
+
+    #[test]
+    fn a_link_on_a_background_the_program_set_keeps_the_program_s_colours() {
+        // A prompt's segment: black on green, as powerlevel10k draws a branch.
+        let mut term = term("\x1b[30;42m task/fix-auth \x1b[0m");
+        let frame = frame_naming(&mut term, &PALETTE, true, fix_auth);
+        let (black, green) = black_and_green(&term);
+        assert_eq!(coloured(&frame, 0), [(0, " task/fix-auth ".into(), black, Some(green))]);
+    }
+
+    #[test]
+    fn reverse_video_is_a_background_the_program_set() {
+        let mut term = term("\x1b[7mtask/fix-auth\x1b[0m");
+        let frame = frame_naming(&mut term, &PALETTE, true, fix_auth);
+        let (fg, bg) = (PALETTE.foreground, PALETTE.background);
+        assert_eq!(coloured(&frame, 0), [(0, "task/fix-auth".into(), bg, Some(fg))]);
+    }
+
+    #[test]
+    fn a_link_half_on_a_segment_is_blue_only_on_the_ground() {
+        let mut term = term("task/\x1b[30;42mfix-auth\x1b[0m");
+        let frame = frame_naming(&mut term, &PALETTE, true, fix_auth);
+        let (black, green) = black_and_green(&term);
+        assert_eq!(
+            coloured(&frame, 0),
+            [(0, "task/".into(), PALETTE.link, None), (5, "fix-auth".into(), black, Some(green))],
+            "decided cell by cell"
+        );
     }
 
     #[test]

@@ -142,6 +142,8 @@ pub enum Scope {
     App,
     /// A board, where a task is moved.
     Board,
+    /// The done timeline, a page you visit: inside a board's scope, its keys the board's.
+    Timeline,
     Space,
     Terminal,
     /// A form: the new task sheet, the first run.
@@ -164,9 +166,10 @@ pub enum Scope {
 }
 
 impl Scope {
-    pub const ALL: [Scope; 12] = [
+    pub const ALL: [Scope; 13] = [
         Scope::App,
         Scope::Board,
+        Scope::Timeline,
         Scope::Space,
         Scope::Terminal,
         Scope::Form,
@@ -184,6 +187,7 @@ impl Scope {
         match self {
             Scope::App => None,
             Scope::Board => Some("Board"),
+            Scope::Timeline => Some("Timeline"),
             Scope::Space => Some("Space"),
             Scope::Terminal => Some("Terminal"),
             Scope::Form => Some("Form"),
@@ -255,6 +259,8 @@ pub const DEFAULTS: &[Binding] = &[
     bind(Command::SplitRight, "cmd-d", Scope::Space),
     bind(Command::SplitDown, "cmd-shift-d", Scope::Space),
     bind(Command::CloseTab, "cmd-w", Scope::Space),
+    // The done timeline, a page you visit, closes as a tab does (decisions.md §6).
+    bind(Command::CloseTab, "cmd-w", Scope::Timeline),
     bind(Command::FocusLeft, "alt-cmd-left", Scope::Space),
     bind(Command::FocusRight, "alt-cmd-right", Scope::Space),
     bind(Command::FocusUp, "alt-cmd-up", Scope::Space),
@@ -545,13 +551,15 @@ pub enum Refused {
     Taken(Command),
 }
 
-/// Whether two scopes can both be where the keyboard is: the app's and text's are everywhere, and a
-/// space holds its terminals, its diff, a hook's output and the task file.
+/// Whether two scopes can both be where the keyboard is: the app's and text's are everywhere, a
+/// space holds its terminals, its diff, a hook's output and the task file, and the done timeline
+/// has a board's keys.
 fn overlap(a: Scope, b: Scope) -> bool {
     let in_space =
         |scope| matches!(scope, Scope::Space | Scope::Terminal | Scope::Diff | Scope::Check | Scope::Markdown);
+    let on_board = |scope| matches!(scope, Scope::Board | Scope::Timeline);
     let everywhere = |scope| matches!(scope, Scope::App | Scope::Text);
-    a == b || everywhere(a) || everywhere(b) || (in_space(a) && in_space(b))
+    a == b || everywhere(a) || everywhere(b) || (in_space(a) && in_space(b)) || (on_board(a) && on_board(b))
 }
 
 /// The keys `keystroke` gives `command` in `table`, in GPUI's notation; or why not.
@@ -685,7 +693,7 @@ impl Command {
 }
 
 /// The commands offered by name where the focus is (`scopes`, innermost first), each once, in the
-/// table's order, with its name.
+/// table's order, with its name: ⌘W on the done timeline closes it, not a tab.
 pub fn named(scopes: &[Scope]) -> Vec<(Command, &'static str)> {
     let bound = DEFAULTS.iter().map(|binding| (binding.command, binding.scope));
     let mut named: Vec<(Command, &'static str)> = Vec::new();
@@ -694,6 +702,7 @@ pub fn named(scopes: &[Scope]) -> Vec<(Command, &'static str)> {
             && scopes.contains(&scope)
             && !named.iter().any(|(seen, _)| *seen == command)
         {
+            let title = if scope == Scope::Timeline && command == Command::CloseTab { "Close timeline" } else { title };
             named.push((command, title));
         }
     }
@@ -1065,11 +1074,12 @@ mod tests {
             assert_eq!(keys(command), Some((keys_, scope)), "{command:?}");
         }
         // ⇧⌘] and ⇧⌘[ step through tabs too: a second key for the same command; ⌘C copies a
-        // preview's selection as a terminal's.
+        // preview's selection as a terminal's; ⌘W closes the done timeline as a tab.
         let also = [
             (NextTab, "cmd-}", Scope::Space),
             (PreviousTab, "cmd-{", Scope::Space),
             (Copy, "cmd-c", Scope::Markdown),
+            (CloseTab, "cmd-w", Scope::Timeline),
             (Find, "cmd-f", Scope::Markdown),
             (FindNext, "cmd-g", Scope::Markdown),
             (FindPrevious, "alt-cmd-g", Scope::Markdown),
@@ -1141,6 +1151,26 @@ mod tests {
         // bound wins, so the text's comes after the app's.
         let at = |command| DEFAULTS.iter().position(|binding| binding.command == command);
         assert!(at(TextTop) > at(GoUp));
+    }
+
+    #[test]
+    fn on_the_done_timeline_command_w_closes_it_and_a_board_s_keys_still_work() {
+        let contexts = [KeyContext::parse("Workspace").unwrap(), KeyContext::parse("Board Timeline").unwrap()];
+        let on_timeline = scopes_where(&contexts);
+        assert!(on_timeline.contains(&Scope::Timeline) && on_timeline.contains(&Scope::Board), "{on_timeline:?}");
+        assert_eq!(resolve(&key("cmd-w"), &on_timeline), Some(CloseTab));
+        assert_eq!(resolve(&key("up"), &on_timeline), Some(SelectUp), "its keys are the board's");
+        assert_eq!(resolve(&key("cmd-w"), &[Scope::Board, Scope::App]), None, "a board has nothing to close");
+        assert!(named(&on_timeline).contains(&(CloseTab, "Close timeline")), "said for what it closes");
+        assert!(named(IN_TERMINAL).contains(&(CloseTab, "Close tab")));
+        let table = effective(DEFAULTS, &[(CloseTab, "cmd-shift-w".into())]);
+        let keys: Vec<&str> = table.iter().filter(|key| key.command == CloseTab).map(|key| key.keys.as_str()).collect();
+        assert_eq!(keys, ["cmd-shift-w", "cmd-shift-w"], "rebound, it closes both");
+        assert_eq!(
+            take(&effective(DEFAULTS, &[]), CloseTab, &mac("alt-left")),
+            Err(Refused::Taken(MoveTaskLeft)),
+            "the timeline has a board's keys"
+        );
     }
 
     #[test]
