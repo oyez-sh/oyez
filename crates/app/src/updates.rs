@@ -229,9 +229,8 @@ fn after_check(state: &mut State, checked: Checked, asked: bool) -> Option<Line>
     let as_it_stands = state.updating || state.installed.is_some() || state.out.is_some();
     match checked {
         Checked::Out(release) if newer(state.installed, &release) && newer(found_before, &release) => {
-            let line = state.updating.then(|| state.line.clone()).flatten();
             state.out = Some(release.clone());
-            Some(line.unwrap_or(Line::Out(release)))
+            if state.updating { state.line.clone() } else { Some(Line::Out(release)) }
         }
         _ if as_it_stands => state.line.clone(),
         Checked::UpToDate | Checked::Refused(_) if !asked => None,
