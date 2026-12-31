@@ -192,6 +192,19 @@ pub fn columns(
     columns
 }
 
+/// The board filtered to one tag (David, 31 December 2026, `oyez-board-tag`): each column in its
+/// place with only the tasks tagged `tag`, in any case; their cards leave it unsaid, as every one
+/// has it.
+pub fn tagged(mut columns: Vec<ColumnView>, tag: &str) -> Vec<ColumnView> {
+    for column in &mut columns {
+        column.rows.retain(|row| row.tags.iter().any(|has| crate::tags::same(has, tag)));
+        for row in &mut column.rows {
+            row.tags.retain(|has| !crate::tags::same(has, tag));
+        }
+    }
+    columns
+}
+
 /// What a task's card says of its checks in a column (`Checks::card`).
 pub type CheckWords<'a> = dyn Fn(&TaskId, &str) -> Option<Card> + 'a;
 
@@ -319,6 +332,27 @@ mod tests {
         let columns =
             columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &|_, _| None);
         assert_eq!(columns[0].rows[0].tags, ["app", "phase-5"]);
+    }
+
+    #[test]
+    fn a_board_filtered_to_a_tag_keeps_its_columns_and_its_cards_leave_the_tag_unsaid() {
+        let (vault, now) = board(&[
+            ("boards/b/board.yml", "columns: [todo, doing, done]\n", 0),
+            ("boards/b/pricing.md", "---\nstatus: todo\ntags: [Web, copy]\n---\n# Pricing\n", 3),
+            ("boards/b/sign-in.md", "---\nstatus: todo\ntags: [app]\n---\n# Sign in\n", 4),
+            ("boards/b/site.md", "---\nstatus: done\ntags: [web]\n---\n# Site\n", 5),
+        ]);
+        let all =
+            columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &|_, _| None);
+        let web = tagged(all, "web");
+        assert_eq!(
+            web.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["todo", "doing", "done"],
+            "in their places"
+        );
+        assert_eq!(web.iter().map(names).collect::<Vec<_>>(), [vec!["pricing"], vec![], vec!["site"]]);
+        assert_eq!(web[0].rows[0].tags, ["copy"], "every card has it: none says it");
+        assert!(web[2].rows[0].tags.is_empty());
     }
 
     #[test]

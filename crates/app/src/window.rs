@@ -750,8 +750,32 @@ fn breadcrumb(
     match here {
         Location::Board(_) => {
             let count = board_view.task_count();
-            let tasks = oyez_core::words::count(count, "task");
-            let count_selector = format!("crumb-count-{count}");
+            // Filtered to a tag (`oyez-board-tag`): `#web  5 of 23 tasks  clear`, Escape too.
+            let tag = board_view.tag().map(|tag| format!("#{tag}"));
+            let (tasks, count_selector) = match tag {
+                Some(_) => {
+                    let all = board_view.all_tasks();
+                    (
+                        format!("{count} of {}", oyez_core::words::count(all, "task")),
+                        format!("crumb-count-{count}-of-{all}"),
+                    )
+                }
+                None => (oyez_core::words::count(count, "task"), format!("crumb-count-{count}")),
+            };
+            let clear = tag.is_some().then(|| {
+                let board = workspace.read(cx).board().clone();
+                div()
+                    .id("crumb-clear")
+                    .debug_selector(|| "crumb-clear".into())
+                    .flex_none()
+                    .cursor_pointer()
+                    .text_color(colour::YOU)
+                    .hover(|style| style.text_color(colour::YOU_HOVER))
+                    // A click, not the title bar's drag of the window.
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, _, cx| board.update(cx, |board, cx| board.show_tag(None, cx)))
+                    .child("clear")
+            });
             // Its name, renamed where it is said, as a task's title is: the row fills the bar, so
             // the field has room.
             div()
@@ -760,12 +784,19 @@ fn breadcrumb(
                 .flex()
                 .gap(px(layout::BREADCRUMB_GAP))
                 .child(title.clone())
+                .children(
+                    tag.map(|tag| {
+                        div().debug_selector(|| "crumb-tag".into()).flex_none().child(SharedString::from(tag))
+                    }),
+                )
                 .child(
                     div()
                         .debug_selector(move || count_selector)
+                        .flex_none()
                         .text_color(colour::TEXT_SECONDARY)
                         .child(SharedString::from(tasks)),
                 )
+                .children(clear)
                 .into_any_element()
         }
         Location::Done(_) => timeline_crumb(workspace, &board, cx),
@@ -3091,6 +3122,24 @@ mod tests {
         cx.simulate_click(plus, Modifiers::default());
         redraw(cx);
         assert!(bounds(cx, "new-task-sheet").is_some(), "its sheet");
+    }
+
+    #[gpui::test]
+    fn a_board_filtered_to_a_tag_says_it_and_how_many_of_its_tasks_with_clear(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/alpha/tagged.md", "---\nstatus: todo\ntags: [web]\n---\n# Tagged\n"));
+        let vault = TempDir::vault(&files);
+        let cx = open(cx, &vault);
+        assert!(bounds(cx, "crumb-alpha").is_some() && bounds(cx, "crumb-tag").is_none());
+        let tag = bounds(cx, "row-tag-tagged-0").unwrap().center();
+        cx.simulate_click(tag, Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "crumb-tag").is_some(), "#web");
+        assert!(bounds(cx, "crumb-count-1-of-2").is_some(), "1 of 2 tasks");
+        let clear = bounds(cx, "crumb-clear").unwrap().center();
+        cx.simulate_click(clear, Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "crumb-tag").is_none() && bounds(cx, "crumb-count-2").is_some(), "the whole board");
     }
 
     #[gpui::test]

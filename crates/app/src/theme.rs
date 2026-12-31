@@ -531,6 +531,11 @@ pub mod layout {
     pub const TASK_MENU_WIDTH: f32 = 230.0;
     pub const TASK_SUBMENU_WIDTH: f32 = 200.0;
     pub const SUBMENU_GAP: f32 = S4;
+    /// The tags a field offers under it, as a menu (`oyez-new-task`); the task menu's Tags…, its
+    /// field where the menu was, a hint under it (`oyez-task-menu`).
+    pub const TAGS_OFFER_WIDTH: f32 = 230.0;
+    pub const TAGS_EDIT_WIDTH: f32 = 260.0;
+    pub const TAGS_EDIT_PAD: f32 = S8;
     /// What an update brings (`oyez-update-hover`): the card over the status bar's
     /// `is out · update`, its right edge this far past the line's, and drawn without a shadow; the
     /// line's padding under the hover grey; between a release's version, title and arrow; the

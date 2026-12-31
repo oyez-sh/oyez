@@ -51,8 +51,9 @@ pub fn has(tags: &[impl AsRef<str>], wanted: &[&str]) -> bool {
     wanted.iter().all(|typed| tags.iter().any(|tag| starts(tag.as_ref(), typed)))
 }
 
-/// Every tag of `tasks`, the most used first, then by name; each once, as first written.
-pub fn by_use<'a>(tasks: impl IntoIterator<Item = &'a [String]>) -> Vec<String> {
+/// Every tag of `tasks` and how many have it, the most used first, then by name; each once, as
+/// first written.
+pub fn by_use<'a>(tasks: impl IntoIterator<Item = &'a [String]>) -> Vec<(String, usize)> {
     // Keyed in lower case, so `App` and `app` are one; the first spelling kept.
     let mut counted: std::collections::HashMap<String, (usize, &str)> = std::collections::HashMap::new();
     for tag in tasks.into_iter().flatten() {
@@ -60,7 +61,46 @@ pub fn by_use<'a>(tasks: impl IntoIterator<Item = &'a [String]>) -> Vec<String> 
     }
     let mut tags: Vec<(String, (usize, &str))> = counted.into_iter().collect();
     tags.sort_by(|(a_key, (a, _)), (b_key, (b, _))| b.cmp(a).then_with(|| a_key.cmp(b_key)));
-    tags.into_iter().map(|(_, (_, tag))| tag.to_string()).collect()
+    tags.into_iter().map(|(_, (count, tag))| (tag.to_string(), count)).collect()
+}
+
+/// The vault's tags, to offer (`by_use`): its tasks walked once.
+pub fn of_vault(vault: &crate::vault::Vault) -> Vec<(String, usize)> {
+    by_use(vault.boards().flat_map(|board| board.tasks()).map(|task| task.tags.as_slice()))
+}
+
+/// The most a tags field offers at once.
+pub const OFFERED: usize = 5;
+
+/// What a tags field offers as `typed` is typed: the `known` tags (`by_use`'s order) that start
+/// with its last word, the one being typed, in any case; none it already has, none once a space or
+/// comma ends it, at most `OFFERED`.
+pub fn offered<'a>(typed: &str, known: &'a [(String, usize)]) -> Vec<&'a (String, usize)> {
+    let (before, last) = typed.split_at(last_word(typed));
+    let last = last.trim_start_matches('#');
+    if last.is_empty() {
+        return Vec::new();
+    }
+    let typed_before = words([before]);
+    let wanted = [last];
+    known
+        .iter()
+        .filter(|(tag, _)| has(&[tag], &wanted) && !same(tag, last) && !typed_before.iter().any(|had| same(had, tag)))
+        .take(OFFERED)
+        .collect()
+}
+
+/// `typed` with its last word, the one being typed, become `tag`, and a space after it for the
+/// next.
+pub fn completed(typed: &str, tag: &str) -> String {
+    format!("{}{tag} ", &typed[..last_word(typed)])
+}
+
+/// Where the last word of `typed` starts: after its last space or comma.
+fn last_word(typed: &str) -> usize {
+    typed
+        .rfind(|c: char| c.is_whitespace() || c == ',')
+        .map_or(0, |at| at + typed[at..].chars().next().map_or(1, char::len_utf8))
 }
 
 #[cfg(test)]
@@ -68,12 +108,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_tags_field_offers_the_known_tags_its_last_word_starts_none_it_has() {
+        let known: Vec<(String, usize)> =
+            ["copy", "core", "app", "Config", "a", "b", "c", "d", "e"].map(|tag| (tag.to_string(), 1)).to_vec();
+        let offered = |typed| offered(typed, &known).into_iter().map(|(tag, _)| tag.as_str()).collect::<Vec<_>>();
+        assert_eq!(offered("app co"), ["copy", "core", "Config"]);
+        assert_eq!(offered("CO"), ["copy", "core", "Config"], "in any case");
+        assert_eq!(offered("copy, co"), ["core", "Config"], "none it has");
+        assert_eq!(offered("app "), Vec::<&str>::new(), "a word ended: none");
+        assert_eq!(offered(""), Vec::<&str>::new());
+        assert_eq!(offered("#c"), ["copy", "core", "Config"], "its # not its own, `c` typed whole");
+        let many: Vec<(String, usize)> = (0..9).map(|n| (format!("t{n}"), 1)).collect();
+        assert_eq!(super::offered("t", &many).len(), OFFERED);
+        assert_eq!(offered("copy"), Vec::<&str>::new(), "typed whole: nothing to offer");
+    }
+
+    #[test]
+    fn taking_a_tag_finishes_the_word_being_typed() {
+        assert_eq!(completed("app co", "copy"), "app copy ");
+        assert_eq!(completed("app,co", "copy"), "app,copy ");
+        assert_eq!(completed("#co", "copy"), "copy ");
+        assert_eq!(completed("app ", "copy"), "app copy ");
+    }
+
+    #[test]
     fn the_vault_s_tags_most_used_first_then_by_name_once_each() {
         let tasks: Vec<Vec<String>> = [&["web", "copy"][..], &["App"], &["app", "auth"], &["web"], &["app"], &[]]
             .iter()
             .map(|tags| tags.iter().map(|tag| tag.to_string()).collect())
             .collect();
-        assert_eq!(by_use(tasks.iter().map(Vec::as_slice)), ["App", "web", "auth", "copy"]);
+        let counted = [("App", 3), ("web", 2), ("auth", 1), ("copy", 1)].map(|(tag, count)| (tag.to_string(), count));
+        assert_eq!(by_use(tasks.iter().map(Vec::as_slice)), counted);
     }
 
     #[test]

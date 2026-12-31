@@ -681,6 +681,28 @@ impl VaultModel {
         .detach();
     }
 
+    /// Sets a task's tags (its menu's Tags…): its `tags:` line written off the UI thread, then the
+    /// file read back; one that cannot be written stays as its file says, the status bar says why.
+    pub fn set_tags(&mut self, id: &TaskId, tags: Vec<String>, cx: &mut Context<Self>) {
+        let Ok((board, _)) = self.vault.find(id) else { return };
+        let (root, path) = (self.root.clone(), task_path(board.name(), id));
+        let write = cx.background_executor().spawn(async move {
+            let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+            let written = TaskFile::edit_file(&root.join(&path), |task| task.set_tags(&tags));
+            (written.err().map(|e| e.to_string()), read_file(&root, path))
+        });
+        let id = id.clone();
+        cx.spawn(async move |this, cx| {
+            let (failed, change) = write.await;
+            let _ = this.update(cx, |model, cx| {
+                model.apply(Update::Files { changes: vec![change] }, cx);
+                model.move_trouble = failed.map(|why| oyez_core::say!("{id}'s tags were not changed: {why}.").into());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Board `board` let go at `slot` (the gap before the board shown there): every board in its
     /// new place at once, its ⌘ key with it; this Mac's order written off the UI thread. Let go
     /// where it was, nothing is written; an order that cannot be written goes back, said why.
@@ -1386,6 +1408,30 @@ pub mod tests {
         let trouble = model.read_with(cx, |model, _| model.trouble()).expect("said");
         assert!(trouble.starts_with("one was not renamed: "), "{trouble}");
         assert_eq!(std::fs::read_to_string(vault.0.join("boards/b/one.md")).unwrap(), TASK);
+    }
+
+    #[gpui::test]
+    fn tags_set_are_written_on_their_line_off_the_ui_thread_and_a_failure_said(cx: &mut TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        let vault = TempDir::vault(&[("boards/b/one.md", TASK)]);
+        let model = model(cx, &vault);
+        let id = TaskId::parse("one").unwrap();
+        let tags = |model: &Entity<VaultModel>, cx: &mut TestAppContext| {
+            model.read_with(cx, |model, _| model.vault().find(&TaskId::parse("one").unwrap()).unwrap().1.tags.clone())
+        };
+        model.update(cx, |model, cx| model.set_tags(&id, vec!["app".into(), "ui".into()], cx));
+        settle(cx);
+        let written = std::fs::read_to_string(vault.0.join("boards/b/one.md")).unwrap();
+        assert!(written.contains("\ntags: [app, ui]\n"), "{written}");
+        assert_eq!(tags(&model, cx), ["app", "ui"], "read back");
+        let folder = vault.0.join("boards/b");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        model.update(cx, |model, cx| model.set_tags(&id, Vec::new(), cx));
+        settle(cx);
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let trouble = model.read_with(cx, |model, _| model.trouble()).expect("said");
+        assert!(trouble.starts_with("one's tags were not changed: "), "{trouble}");
+        assert_eq!(tags(&model, cx), ["app", "ui"], "as its file says");
     }
 
     const BOARD: &str = "columns: [todo, done]\n";

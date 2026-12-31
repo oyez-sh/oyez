@@ -3339,6 +3339,33 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_sheet_s_tags_offer_the_vault_s_as_they_are_typed_and_are_written(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/copy.md", "---\nstatus: todo\ntags: [copy]\n---\n# Copy\n"));
+        files.push(("boards/other/core.md", "---\nstatus: todo\ntags: [core, copy]\n---\n# Core\n"));
+        let vault = TempDir::vault(&files);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        cx.simulate_keystrokes("cmd-n");
+        settle(cx);
+        cx.simulate_input("Pricing");
+        let tags = cx.debug_bounds("new-task-tags").expect("a tags field").center();
+        cx.simulate_click(tags, gpui::Modifiers::default());
+        cx.simulate_input("app co");
+        settle(cx);
+        assert!(cx.debug_bounds("tags-offer-0").is_some() && cx.debug_bounds("tags-offer-1").is_some());
+        assert!(cx.debug_bounds("tags-offer-2").is_none(), "copy then core, the most used first");
+        cx.simulate_keystrokes("down enter");
+        settle(cx);
+        assert_eq!(field_text(&workspace, cx, "tags"), "app core ", "the one lit, taken");
+        assert!(cx.debug_bounds("tags-offers").is_none(), "nothing to offer after a space");
+        let create = cx.debug_bounds("create").unwrap().center();
+        cx.simulate_click(create, gpui::Modifiers::default());
+        settle(cx);
+        let written = std::fs::read_to_string(vault.0.join("boards/b/pricing.md")).unwrap();
+        assert!(written.contains("\ntags: [app, core]\n"), "{written}");
+    }
+
+    #[gpui::test]
     fn the_sheet_s_cross_closes_it(cx: &mut TestAppContext) {
         let vault = TempDir::vault(FILES);
         let (workspace, cx) = workspace(cx, &vault, None);
@@ -3722,7 +3749,8 @@ mod tests {
             field_text(&workspace, cx, "spec-where") == " \u{b7} goes under ## Context in undo-moves.md"
         });
         assert!(said, "{}", field_text(&workspace, cx, "spec-where"));
-        cx.simulate_keystrokes("tab tab tab tab");
+        // Past the column, the repo, the branch and the tags.
+        cx.simulate_keystrokes("tab tab tab tab tab");
         cx.simulate_input("Moves undo.");
         cx.simulate_keystrokes("cmd-enter");
         let written = written_task(&vault, "undo-moves", cx);

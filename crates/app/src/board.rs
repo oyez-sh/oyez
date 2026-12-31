@@ -27,6 +27,7 @@ use crate::avatars::Avatar;
 use crate::dot::{DotState, dot};
 use crate::keymap::{self, Command};
 use crate::menu;
+use crate::tags_field::{Entered, TagsField};
 use crate::theme::{colour, layout, motion, text};
 use crate::vault_model::{ChecksChanged, VaultChanged, VaultModel};
 
@@ -70,6 +71,8 @@ pub struct BoardView {
     selected: Option<TaskId>,
     /// The selected task's menu, open where it was right-clicked.
     menu: Option<TaskMenu>,
+    /// A task's tags as a field, where its menu was (Tags…).
+    tagging: Option<Tagging>,
     /// The column whose menu is open, by index (`oyez-board-column-menu`).
     column_menu: Option<usize>,
     /// The column menu's layouts shown beside it (Layout for tasks here ▸).
@@ -80,6 +83,11 @@ pub struct BoardView {
     renamed: Option<(String, String)>,
     /// The last column shown whole (`27 more` clicked), until another board is shown.
     whole_last: bool,
+    /// The one tag the board is filtered to (`oyez-board-tag`), the window's alone, until it is
+    /// cleared or another board is shown.
+    tag: Option<String>,
+    /// How many tasks the board has, the filter aside.
+    all: usize,
     /// The task last opened from this board, which the first arrow selects.
     last_opened: Option<TaskId>,
     /// Each row's middle, as last drawn: an arrow to the side lands nearest the same height.
@@ -149,11 +157,14 @@ impl BoardView {
             held: None,
             selected: None,
             menu: None,
+            tagging: None,
             column_menu: None,
             column_layouts: false,
             renaming: None,
             renamed: None,
             whole_last: false,
+            tag: None,
+            all: 0,
             last_opened: None,
             heights: Rc::default(),
             dragging: None,
@@ -193,15 +204,34 @@ impl BoardView {
         &self.columns
     }
 
-    /// How many tasks the board shown has.
+    /// How many tasks the board shown has, filtered to its tag.
     pub fn task_count(&self) -> usize {
         self.columns.iter().map(|column| column.rows.len()).sum()
+    }
+
+    /// How many it has, the filter aside.
+    pub fn all_tasks(&self) -> usize {
+        self.all
+    }
+
+    /// The tag it is filtered to.
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
+    }
+
+    /// Filters the board to `tag`, or shows it whole with none.
+    pub fn show_tag(&mut self, tag: Option<String>, cx: &mut Context<Self>) {
+        if tag != self.tag {
+            self.tag = tag;
+            self.refresh(cx);
+        }
     }
 
     /// Shows `board`, if the vault has it.
     pub fn open(&mut self, board: &str, cx: &mut Context<Self>) {
         if self.board.as_deref() != Some(board) && self.model.read(cx).vault().board(board).is_some() {
             self.board = Some(board.to_string());
+            self.tag = None;
             self.lists.clear();
             self.scroll.set_offset(gpui::Point::default());
             self.refresh(cx);
@@ -285,6 +315,62 @@ impl BoardView {
         cx.notify();
     }
 
+    /// Tags… (`oyez-task-menu`): the task's tags as a field where its menu was, the vault's
+    /// offered as they are typed.
+    fn edit_tags(&mut self, task: TaskId, at: gpui::Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menu(cx);
+        let vault = self.model.read(cx).vault();
+        let Ok((_, summary)) = vault.find(&task) else { return };
+        let had = summary.tags.clone();
+        let known = oyez_core::tags::of_vault(vault);
+        let field = cx.new(|cx| TagsField::new(&had, known, window, cx));
+        let entered = cx.subscribe_in(&field, window, |view, _, _: &Entered, window, cx| view.keep_tags(window, cx));
+        window.focus(&field.focus_handle(cx), cx);
+        self.tagging = Some(Tagging { task, at, field, _entered: entered });
+        cx.notify();
+    }
+
+    /// The tags typed kept: written, if they changed.
+    fn keep_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tagging) = self.tagging.take() else { return };
+        let tags = tagging.field.read(cx).tags(cx);
+        let had = self.model.read(cx).vault().find(&tagging.task).ok().map(|(_, task)| task.tags.clone());
+        if had.as_ref() != Some(&tags) {
+            self.model.update(cx, |model, cx| model.set_tags(&tagging.task, tags, cx));
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// The tags left as they were.
+    fn leave_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tagging.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The tags field, where the menu was: the field, then what it takes, quiet.
+    fn tags_element(&self, tagging: &Tagging, cx: &mut Context<Self>) -> AnyElement {
+        let panel = menu::panel(layout::TAGS_EDIT_WIDTH)
+            .debug_selector(|| "task-tags-edit".into())
+            .p(px(layout::TAGS_EDIT_PAD))
+            .gap(px(layout::TAGS_EDIT_PAD))
+            .on_mouse_down_out(cx.listener(|view, _, window, cx| view.keep_tags(window, cx)))
+            .child(tagging.field.clone())
+            .child(
+                div()
+                    .text_size(px(text::META))
+                    .text_color(colour::TEXT_SECONDARY)
+                    .child("by spaces or commas \u{b7} \u{21b5} keeps"),
+            );
+        let corner = gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Window)
+            .position(tagging.at)
+            .snap_to_window_with_margin(px(layout::MENU_BELOW));
+        gpui::deferred(corner.child(panel)).with_priority(2).into_any_element()
+    }
+
     fn close_menu(&mut self, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
             cx.notify();
@@ -320,6 +406,12 @@ impl BoardView {
                 menu::item("task-menu-Move to".into(), "Move to", "\u{25B8}", true, menu.submenu)
                     .on_hover(submenu_shown(true)),
             )
+            .child({
+                let (task, at) = (task.clone(), menu.at);
+                menu::item("task-menu-Tags\u{2026}".into(), "Tags\u{2026}", "", true, false)
+                    .on_hover(submenu_shown(false))
+                    .on_click(cx.listener(move |view, _, window, cx| view.edit_tags(task.clone(), at, window, cx)))
+            })
             .child(menu::rule())
             .child(
                 menu::destructive(
@@ -584,6 +676,15 @@ impl BoardView {
         let columns: Vec<ColumnView> = shown.map_or(Vec::new(), |board| {
             board_view::columns(board, SystemTime::now(), &self.rang, agents, &code_words, &check_words)
         });
+        // Another board shows whole.
+        if name != self.board {
+            self.tag = None;
+        }
+        self.all = columns.iter().map(|column| column.rows.len()).sum();
+        let columns = match &self.tag {
+            Some(tag) => board_view::tagged(columns, tag),
+            None => columns,
+        };
         // A hook running says how long it has run (`push 3s`): one tick a second while one does.
         if automating(columns.iter()) && !self.ticking {
             self.ticking = true;
@@ -828,6 +929,7 @@ impl Render for BoardView {
         self.edge_scroll(window, cx);
         let menu = self.menu.clone().map(|menu| self.menu_element(&menu, cx));
         let column_menu = self.column_menu.and_then(|index| self.column_menu_element(index, cx));
+        let tagging = self.tagging.as_ref().map(|tagging| self.tags_element(tagging, cx));
         let this = cx.entity().downgrade();
         let from = self.dragging.as_ref().map(|dragged| dragged.from);
         let dragged = self.dragging.as_ref().map(|dragged| dragged.id.clone());
@@ -972,10 +1074,12 @@ impl Render for BoardView {
             .key_context("Board")
             .track_focus(&self.focus)
             // Escape leaves a name as it was, closes a menu, lets go of a drag where it started
-            // (nothing moves, nothing is written), else of the selection.
+            // (nothing moves, nothing is written), else of the selection, else of the tag.
             .on_action(cx.listener(|view, _: &Deselect, window, cx| {
                 if view.renaming.is_some() {
                     view.leave_name(window, cx);
+                } else if view.tagging.is_some() {
+                    view.leave_tags(window, cx);
                 } else if view.menu.is_some() {
                     view.close_menu(cx);
                 } else if view.column_menu.is_some() {
@@ -984,10 +1088,19 @@ impl Render for BoardView {
                     cx.stop_active_drag(window);
                 } else if view.selected.take().is_some() {
                     cx.notify();
+                } else if view.tag.is_some() {
+                    view.show_tag(None, cx);
                 }
             }))
-            .on_action(cx.listener(|view, _: &SelectUp, _, cx| view.select_toward(Arrow::Up, false, cx)))
-            .on_action(cx.listener(|view, _: &SelectDown, _, cx| view.select_toward(Arrow::Down, false, cx)))
+            // While tags are a field, ↑ and ↓ are its offers', not the selection's.
+            .on_action(cx.listener(|view, _: &SelectUp, _, cx| match &view.tagging {
+                Some(tagging) => _ = tagging.field.update(cx, |field, cx| field.step(false, cx)),
+                None => view.select_toward(Arrow::Up, false, cx),
+            }))
+            .on_action(cx.listener(|view, _: &SelectDown, _, cx| match &view.tagging {
+                Some(tagging) => _ = tagging.field.update(cx, |field, cx| field.step(true, cx)),
+                None => view.select_toward(Arrow::Down, false, cx),
+            }))
             .on_action(cx.listener(|view, _: &SelectLeft, _, cx| view.select_toward(Arrow::Left, false, cx)))
             .on_action(cx.listener(|view, _: &SelectRight, _, cx| view.select_toward(Arrow::Right, false, cx)))
             .on_action(cx.listener(|view, _: &SelectTop, _, cx| view.select_toward(Arrow::Up, true, cx)))
@@ -1030,6 +1143,7 @@ impl Render for BoardView {
             .children(self.board.is_none().then(|| self.vault_empty(cx)))
             .children(menu)
             .children(column_menu)
+            .children(tagging)
     }
 }
 
@@ -1108,6 +1222,7 @@ impl Render for DragPreview {
                 Face { active: true, quiet: false, width: self.width },
                 crate::avatars::avatar(self.row.assignee.as_deref(), cx),
                 cx.reduce_motion(),
+                None,
             ))
     }
 }
@@ -1207,6 +1322,14 @@ struct TaskMenu {
     submenu: bool,
 }
 
+/// A task's tags as a field, where its menu opened.
+struct Tagging {
+    task: TaskId,
+    at: gpui::Point<Pixels>,
+    field: Entity<TagsField>,
+    _entered: Subscription,
+}
+
 /// How a row is drawn: veiled while it is dragged, ringed while it is selected, its copy as wide
 /// as its column.
 struct Shown {
@@ -1237,7 +1360,7 @@ fn row(
     let (selector, veil) = (format!("row-{id}"), format!("veil-{id}"));
     let preview = row.clone();
     let dragged = DraggedTask { id: task.clone(), from: column };
-    let (on_drag_board, on_click_board) = (board.clone(), board.clone());
+    let (on_drag_board, on_click_board, tags_board) = (board.clone(), board.clone(), board.clone());
     div()
         .id(SharedString::from(format!("row-{id}")))
         .debug_selector(move || selector)
@@ -1336,6 +1459,7 @@ fn row(
             Face { active: hovered || selected, quiet, width },
             avatar,
             reduce_motion,
+            Some(tags_board),
         )))
         .child(
             canvas(
@@ -1438,12 +1562,33 @@ fn last_part(last: &Last, id: &str, doing_selector: String) -> AnyElement {
 
 /// A card's tags, at its meta line's right edge (`oyez-task-states` "A card with tags", B): plain
 /// words in the quiet tone, then how many more, two characters at least from what is before them.
-fn row_tags(id: &str, tags: Vec<String>, more: usize) -> AnyElement {
+/// `shown` are the first of `tags` as they fit; a click on one filters `board` to it, blue under
+/// the pointer (§16: where you can act).
+fn row_tags(
+    id: &str,
+    tags: &[String],
+    shown: Vec<String>,
+    more: usize,
+    board: Option<WeakEntity<BoardView>>,
+) -> AnyElement {
     let advance = text::META * text::ADVANCE;
     let selector = format!("row-tags-{id}");
-    let words = tags.into_iter().enumerate().map(|(index, tag)| {
+    let words = shown.into_iter().zip(tags).enumerate().map(|(index, (said, tag))| {
         let selector = format!("row-tag-{id}-{index}");
-        div().debug_selector(move || selector).child(SharedString::from(tag))
+        let word = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .child(SharedString::from(said));
+        match board.clone() {
+            None => word,
+            Some(board) => {
+                let tag = tag.clone();
+                word.cursor_pointer().hover(|word| word.text_color(colour::YOU)).on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    let _ = board.update(cx, |board, cx| board.show_tag(Some(tag.clone()), cx));
+                })
+            }
+        }
     });
     let more = (more > 0).then(|| {
         let selector = format!("row-tags-more-{id}");
@@ -1490,7 +1635,14 @@ impl Render for Tip {
     }
 }
 
-fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bool) -> impl IntoElement {
+/// `board`: the board a click on a tag filters; none for a dragged card's copy.
+fn row_body(
+    row: &RowView,
+    face: Face,
+    avatar: Option<Avatar>,
+    reduce_motion: bool,
+    board: Option<WeakEntity<BoardView>>,
+) -> impl IntoElement {
     let id = row.id.to_string();
     let state = DotState::from(row.state);
     let quiet = face.quiet || row.state == RowState::Done;
@@ -1513,7 +1665,7 @@ fn row_body(row: &RowView, face: Face, avatar: Option<Avatar>, reduce_motion: bo
             .text_color(colour::TEXT_SECONDARY)
             .when(!quiet.is_empty(), |line| line.child(div().min_w_0().truncate().child(SharedString::from(quiet))))
             .children(row.last.as_ref().map(|last| last_part(last, &id, doing_selector)))
-            .when(!fitted.tags.is_empty(), |line| line.child(row_tags(&id, fitted.tags, fitted.more)))
+            .when(!fitted.tags.is_empty(), |line| line.child(row_tags(&id, &row.tags, fitted.tags, fitted.more, board)))
     });
     // In review: what its agent did, its first sentence, at most two lines (`oyez-board`).
     div()
@@ -2183,6 +2335,74 @@ mod tests {
         assert_eq!(selected(&view, cx).as_deref(), Some("pty-resize"), "the last column with tasks");
         cx.simulate_keystrokes("cmd-left");
         assert_eq!(selected(&view, cx).as_ref(), todo.first(), "the first, nearest the same height");
+    }
+
+    #[gpui::test]
+    fn tags_from_the_task_menu_are_a_field_in_its_place_return_keeps_them_escape_leaves_them(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/pricing.md", "---\nstatus: todo\ntags: [web]\n---\n# Pricing\n"));
+        files.push(("boards/b/kit.md", "---\nstatus: done\ntags: [ui, uikit]\n---\n# Kit\n"));
+        let vault = TempDir::vault(&files);
+        let file = vault.0.join("boards/b/pricing.md");
+        cx.update(gpui_base::init);
+        let (view, cx) = keyed(cx, &vault);
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let said = asked.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, delete: &DeleteTask, _| said.borrow_mut().push(delete.0.to_string())).detach();
+        });
+        let at = bounds(cx, "row-pricing").center();
+        right_click(cx, at);
+        click(cx, "task-menu-Tags\u{2026}");
+        assert!(cx.debug_bounds("task-menu").is_none(), "the field in its place");
+        assert!(cx.debug_bounds("task-tags-edit").is_some());
+        cx.simulate_keystrokes("cmd-backspace cmd-backspace left alt-left");
+        drawn(cx);
+        assert!(asked.borrow().is_empty(), "the field's keys, never the board's: nothing deleted");
+        cx.simulate_input(" nothing");
+        cx.simulate_keystrokes("escape");
+        drawn(cx);
+        assert!(cx.debug_bounds("task-tags-edit").is_none());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), files[files.len() - 2].1, "left as it was");
+        right_click(cx, at);
+        click(cx, "task-menu-Tags\u{2026}");
+        cx.simulate_input(" u");
+        drawn(cx);
+        assert!(cx.debug_bounds("tags-offer-1").is_some(), "ui, uikit");
+        cx.simulate_keystrokes("down enter");
+        drawn(cx);
+        assert!(cx.debug_bounds("task-tags-edit").is_some(), "the offer taken, not the field done");
+        cx.simulate_keystrokes("enter");
+        drawn(cx);
+        assert!(cx.debug_bounds("task-tags-edit").is_none());
+        let written = std::fs::read_to_string(&file).unwrap();
+        assert!(written.contains("\ntags: [web, uikit]\n"), "{written}");
+    }
+
+    #[gpui::test]
+    fn a_click_on_a_tag_shows_only_its_tasks_in_their_columns_until_escape(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/pricing.md", "---\nstatus: todo\ntags: [web, copy]\n---\n# Pricing\n"));
+        files.push(("boards/b/site.md", "---\nstatus: done\ntags: [Web]\n---\n# Site\n"));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = keyed(cx, &vault);
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let said = opened.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, open: &OpenTask, _| said.borrow_mut().push(open.0.to_string())).detach();
+        });
+        let all = view.read_with(cx, |view, _| view.task_count());
+        click(cx, "row-tag-pricing-0");
+        assert!(opened.borrow().is_empty(), "the tag's click, not the card's");
+        assert_eq!(view.read_with(cx, |view, _| view.tag().map(String::from)), Some("web".into()));
+        assert_eq!(view.read_with(cx, |view, _| (view.task_count(), view.all_tasks())), (2, all));
+        assert_eq!(ids(&view, cx, 0), ["pricing"]);
+        assert_eq!(ids(&view, cx, 3), ["site"], "in any case, every column in its place");
+        assert!(cx.debug_bounds("row-tag-pricing-0").is_some(), "#copy");
+        assert!(cx.debug_bounds("row-tag-pricing-1").is_none(), "#web unsaid");
+        cx.simulate_keystrokes("escape");
+        drawn(cx);
+        assert_eq!(view.read_with(cx, |view, _| (view.tag().is_none(), view.task_count())), (true, all));
     }
 
     #[gpui::test]

@@ -696,6 +696,8 @@ for a column) is kept quietly or not at all.
   > fix-auth was not moved: oyez is not allowed to write there.
 - `{id} was not renamed: {why}.`
   as above, for a title typed in the title bar.
+- `{id}'s tags were not changed: {why}.`
+  as above, for tags set from the task menu's Tags….
 - `The boards are back in their order: it could not be saved ({e}).`
   notice, after a board was dragged in the sidebar; the rows go back.
   > The boards are back in their order: it could not be saved (oyez is not allowed to write there).

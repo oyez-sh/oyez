@@ -1,5 +1,5 @@
 //! The new task sheet (decisions.md §6 New task, `mockups/oyez-new-task.html`): over the board,
-//! "new task in <board>": its title, column, repo, branch and spec. The branch is `task/<id>`
+//! "new task in <board>": its title, column, repo, branch, tags and spec. The branch is `task/<id>`
 //! (§3): it follows the title until you edit it, and editing it sets the id. Create, or Create and
 //! open (⌘↵) into its space, a shell there: you start what you want in it.
 
@@ -20,6 +20,7 @@ use oyez_core::vault::{TaskSummary, Vault, task_path};
 
 use crate::form::{self, Cancel, Confirm, NextField, PreviousField, Select, SelectAction};
 use crate::keymap::{self, Command};
+use crate::tags_field::TagsField;
 use crate::theme::{colour, layout, space, text};
 use crate::vault_model::VaultModel;
 
@@ -53,6 +54,7 @@ pub struct NewTaskSheet {
     column: Entity<Select>,
     repo: Entity<Select>,
     branch: Entity<InputState>,
+    tags: Entity<TagsField>,
     /// Whether you edited the branch: until then it follows the title.
     branch_edited: bool,
     /// The branch as the sheet last wrote it from the title: anything else is your edit.
@@ -86,6 +88,7 @@ impl NewTaskSheet {
         let columns = vault.board(&board).map(|board| board.config().columns.clone()).unwrap_or_default();
         let chosen = column.and_then(|column| columns.iter().position(|c| *c == column)).unwrap_or(0);
         let (repos, repo_chosen) = repo_choices(vault, &board, clones);
+        let known = oyez_core::tags::of_vault(vault);
         let column = cx.new(|cx| Select::new("column", options(&columns), chosen, cx));
         let repo = cx.new(|cx| {
             Select::new("repo", repo_options(&repos), repo_chosen.map_or(0, |i| i + 1), cx)
@@ -93,6 +96,7 @@ impl NewTaskSheet {
         });
         let title = cx.new(|cx| form::input(InputState::new(window, cx)));
         let branch = cx.new(|cx| form::input(InputState::new(window, cx)));
+        let tags = cx.new(|cx| TagsField::new(&[], known, window, cx));
         let spec = cx.new(|cx| {
             form::textarea(
                 TextareaState::new(window, cx)
@@ -155,6 +159,7 @@ impl NewTaskSheet {
             column,
             repo,
             branch,
+            tags,
             branch_edited: false,
             followed: String::new(),
             spec,
@@ -190,6 +195,7 @@ impl NewTaskSheet {
         match field {
             "title" => self.title.read(cx).value().to_string(),
             "branch" => self.branch.read(cx).value().to_string(),
+            "tags" => self.tags.read(cx).text(cx),
             "spec" => self.spec.read(cx).value().to_string(),
             "repo" => self.chosen_repo(cx).unwrap_or(NO_REPO).to_string(),
             "column" => self.columns.get(self.column.read(cx).selected()).cloned().unwrap_or_default(),
@@ -402,6 +408,8 @@ impl NewTaskSheet {
         };
         let column = self.columns.get(self.column.read(cx).selected()).map(String::as_str);
         let repos: Vec<&str> = self.chosen_repo(cx).into_iter().collect();
+        let tags = self.tags.read(cx).tags(cx);
+        let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
         let spec = self.spec.read(cx).value();
         // Today as the system says; until it answers, the UTC date.
         let created = self.today.clone().unwrap_or_else(date::utc_today);
@@ -413,7 +421,7 @@ impl NewTaskSheet {
             spec: &spec,
             created: &created,
             repos: &repos,
-            tags: &[],
+            tags: &tags,
             template: &self.template,
         };
         let model = self.model.read(cx);
@@ -501,6 +509,12 @@ impl Render for NewTaskSheet {
             .child(form::field(
                 "branch",
                 form::field_box(branch_focused).child(div().flex_1().child(Input::new(&self.branch))),
+            ))
+            .child(form::field_with_hint(
+                "tags",
+                " \u{b7} words, by spaces or commas".into(),
+                "new-task-tags-hint",
+                div().debug_selector(|| "new-task-tags".into()).child(self.tags.clone()),
             ))
             .child(form::field_with_hint(
                 "spec",
