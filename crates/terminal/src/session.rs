@@ -984,6 +984,12 @@ impl Session {
         self.scrolled.store(term.grid().display_offset() > 0, Ordering::Relaxed);
     }
 
+    /// Back to the live screen from wherever history is scrolled to.
+    pub fn scroll_to_end(&self) {
+        screen::scroll_to_bottom(&mut self.term.lock());
+        self.scrolled.store(false, Ordering::Relaxed);
+    }
+
     /// Scrolls through history: positive is up, into older lines.
     pub fn scroll(&self, lines: i32) {
         let mut term = self.term.lock();

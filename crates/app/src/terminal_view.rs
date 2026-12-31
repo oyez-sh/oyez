@@ -389,6 +389,29 @@ impl TerminalView {
         TerminalView::over(Ok(session), SharedString::default(), window, cx)
     }
 
+    /// Back to its last line, scrolled into history as it may be: what a run of hooks ended on.
+    pub fn show_end(&mut self, cx: &mut Context<Self>) {
+        if let Ok(session) = &self.session {
+            session.scroll_to_end();
+            cx.notify();
+        }
+    }
+
+    /// How many lines into its history it is scrolled, as last drawn, for tests.
+    #[cfg(test)]
+    pub fn scrolled(&self) -> usize {
+        self.scrolled
+    }
+
+    /// Scrolls `lines` into its history (positive is up), for tests.
+    #[cfg(test)]
+    pub fn scroll(&mut self, lines: i32, cx: &mut Context<Self>) {
+        if let Ok(session) = &self.session {
+            session.scroll(lines);
+            cx.notify();
+        }
+    }
+
     /// What writes into it, when it has no program (`fed`).
     pub fn feeder(&self) -> Option<oyez_terminal::session::Feeder> {
         self.session.as_ref().ok()?.feeder()
@@ -2895,6 +2918,15 @@ mod tests {
             ..Default::default()
         });
         assert!(wait_for(&view, cx, |view, cx| view.read_with(cx, |view, _| view.scrolled) == 3));
+    }
+
+    #[gpui::test]
+    fn scrolled_back_it_shows_its_end_again(cx: &mut TestAppContext) {
+        let (view, cx) = pane("seq 1 300; exec cat", "300", cx);
+        view.update(cx, |view, cx| view.scroll(40, cx));
+        assert!(wait_for(&view, cx, |view, cx| view.read_with(cx, |view, _| view.scrolled) == 40));
+        view.update(cx, |view, cx| view.show_end(cx));
+        assert!(wait_for(&view, cx, |view, cx| view.read_with(cx, |view, _| view.scrolled) == 0), "its last line");
     }
 
     #[gpui::test]
