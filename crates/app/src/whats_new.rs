@@ -7,7 +7,7 @@ use gpui::{
     App, Global, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div,
     prelude::FluentBuilder, px,
 };
-use oyez_core::updates::{Brings, Version};
+use oyez_core::updates::Version;
 use oyez_core::whats_new::{self as core, Last, WhatsNew};
 
 use crate::theme::{colour, layout};
@@ -83,12 +83,12 @@ fn point(window: &Window, over: Over, on: bool, cx: &mut App) {
 /// under the pointer, the releases since the one last launched above it.
 pub fn element(window: &Window, cx: &App) -> Option<gpui::AnyElement> {
     let state = cx.try_global::<State>()?;
-    let new = state.new.clone()?;
+    let new = state.new.as_ref()?;
     let lit = state.pointer.shows(window.window_handle().window_id());
+    // Its rows copied only while the card shows.
     let card = lit.then(|| {
-        let brings = Brings { rows: new.rows.clone(), more: false };
         let over = |window: &mut Window, on: bool, cx: &mut App| point(window, Over::Card, on, cx);
-        crate::updates::releases_card("whats-new", new.since_said(), brings, over, dismiss, window)
+        crate::updates::releases_card("whats-new", new.since_said(), new.brings.clone(), over, dismiss, window)
     });
     let notes = new.notes().to_string();
     let open = div()

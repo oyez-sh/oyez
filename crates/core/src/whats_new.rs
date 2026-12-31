@@ -6,15 +6,16 @@
 use std::path::{Path, PathBuf};
 
 use crate::json::Json;
-use crate::updates::{Brought, Earlier, NOTES, Version};
+use crate::updates::{Brings, Brought, EARLIER, Earlier, NOTES, Version};
 
 /// What the first launch of a version says: its version, the one launched before it, and each
-/// release between them, newest first, the version itself at the top.
+/// release between them, newest first, the version itself at the top, as many as the update
+/// card lists, then `earlier releases`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhatsNew {
     pub version: Version,
     pub since: Version,
-    pub rows: Vec<Brought>,
+    pub brings: Brings,
 }
 
 impl WhatsNew {
@@ -31,7 +32,7 @@ impl WhatsNew {
     /// The newest release's notes, which the banner opens.
     pub fn notes(&self) -> &str {
         // Never empty: `whats_new` puts the version itself first.
-        self.rows.first().map_or(NOTES, |newest| newest.notes.as_str())
+        self.brings.rows.first().map_or(NOTES, |newest| newest.notes.as_str())
     }
 }
 
@@ -64,12 +65,13 @@ pub fn whats_new(running: Version, last: Last, releases: &[Earlier]) -> Option<W
         releases.iter().filter(|release| release.version > since && release.version <= running).collect();
     new.sort_by_key(|release| std::cmp::Reverse(release.version));
     new.dedup_by_key(|release| release.version);
-    let rows = new.into_iter().map(|release| Brought {
+    let more = new.len() > EARLIER;
+    let rows = new.into_iter().take(EARLIER).map(|release| Brought {
         version: release.version,
         headline: release.headline.clone(),
         notes: format!("{NOTES}{}", release.version),
     });
-    Some(WhatsNew { version: running, since, rows: rows.collect() })
+    Some(WhatsNew { version: running, since, brings: Brings { rows: rows.collect(), more } })
 }
 
 /// The releases in a changelog, as written (newest first): each entry with a version and a
@@ -150,7 +152,7 @@ mod tests {
     }
 
     fn versions(new: &WhatsNew) -> Vec<String> {
-        new.rows.iter().map(|row| row.version.to_string()).collect()
+        new.brings.rows.iter().map(|row| row.version.to_string()).collect()
     }
 
     #[test]
@@ -181,7 +183,7 @@ mod tests {
         assert_eq!(new.said(), "new in 0.4");
         assert_eq!(new.since_said(), "new since 0.3.0");
         assert_eq!(
-            new.rows,
+            new.brings.rows,
             [Brought {
                 version: version("0.4.0"),
                 headline: "oyez is open source, under MIT.".into(),
@@ -196,9 +198,20 @@ mod tests {
         let new = whats_new(version("0.4.0"), Last::Launched(version("0.1.0")), &listed()).unwrap();
         assert_eq!(versions(&new), ["0.4.0", "0.3.0", "0.2.0"]);
         assert_eq!(new.since_said(), "new since 0.1.0");
-        assert_eq!(new.rows[2].notes, "https://oyez.sh/docs/releases/0.2.0");
+        assert_eq!(new.brings.rows[2].notes, "https://oyez.sh/docs/releases/0.2.0");
         // Still the newest's notes, and its version, the banner says.
         assert_eq!((new.said().as_str(), new.notes()), ("new in 0.4", "https://oyez.sh/docs/releases/0.4.0"));
+    }
+
+    #[test]
+    fn as_many_releases_as_the_update_card_lists_then_earlier_releases() {
+        let many: String = (1..=25).rev().map(|minor| format!("## 0.{minor}.0\nWhat 0.{minor} brings\n\n")).collect();
+        let new = whats_new(version("0.25.0"), Last::Launched(version("0.1.0")), &releases(&many)).unwrap();
+        assert_eq!(new.brings.rows.len(), crate::updates::EARLIER);
+        assert_eq!(new.brings.rows[0].version, version("0.25.0"), "the newest kept");
+        assert!(new.brings.more, "the card ends with earlier releases");
+        let few = whats_new(version("0.4.0"), Last::Launched(version("0.1.0")), &listed()).unwrap();
+        assert!(!few.brings.more, "every release since is listed");
     }
 
     #[test]

@@ -135,9 +135,9 @@ impl State {
     }
 }
 
-/// Whether the pointer is on the status bar's `is out · update`, and on the card above it, in
-/// the window it is in: one vault's window, the others' status bars as they were.
-/// What's new (`crate::whats_new`) keeps one of its own, for its line and its card.
+/// Whether the pointer is on a status bar's line (`is out · update`, `new in 0.4`) and on the
+/// card above it, in the window it is in: one vault's window, the others' status bars as they
+/// were. Updates keep one, what's new (`crate::whats_new`) another.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Pointer {
     window: Option<WindowId>,
