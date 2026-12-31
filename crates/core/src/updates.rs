@@ -458,11 +458,41 @@ pub fn updating_said(to: Version) -> String {
     format!("updating oyez to {}", to.said())
 }
 
-/// The status bar when Homebrew could not: said, what it printed behind copy output.
+/// The notice when Homebrew could not update oyez: that it is Homebrew on this Mac, why in its
+/// words (its first `Error:` line), and what it printed behind copy output.
 pub fn failed_said(output: &str) -> String {
-    let said = crate::words::Trouble::new(say!("oyez could not update itself: Homebrew said no."));
-    said.printed(output.trim_end()).to_string()
+    let words = match homebrews_error(output) {
+        Some(why) => say!("Homebrew could not update oyez: {why}."),
+        None => say!("Homebrew could not update oyez."),
+    };
+    crate::words::Trouble::new(words).printed(output.trim_end()).to_string()
 }
+
+/// The longest of Homebrew's `Error:` lines said in a notice: past it, its output says it.
+const ERROR_MOST: usize = 160;
+
+/// Homebrew's first `Error:` line, read as the end of a sentence: its colours left out, its first
+/// word lowercase unless a name (`Xcode`) or in capitals (`SHA256`), no stop or colon at its end.
+fn homebrews_error(output: &str) -> Option<String> {
+    let line = output.lines().find_map(|line| {
+        let line = crate::histories::plain(line);
+        line.trim_start().strip_prefix("Error:").map(|why| crate::words::shown(why.trim()))
+    })?;
+    let why = line.trim_end_matches(['.', ':']).trim_end();
+    if why.is_empty() || why.len() > ERROR_MOST {
+        return None;
+    }
+    let first = why.split(' ').next().unwrap_or_default();
+    let common = first.chars().skip(1).all(|c| !c.is_uppercase()) && !NAMES.contains(&first);
+    let mut chars = why.chars();
+    Some(match chars.next() {
+        Some(c) if common => c.to_lowercase().chain(chars).collect(),
+        _ => why.to_string(),
+    })
+}
+
+/// Names Homebrew's errors start with, which keep their capital.
+const NAMES: [&str; 4] = ["Xcode", "Homebrew", "Git", "Ruby"];
 
 /// The version in a bundle's `Info.plist`, as written: what is on disk now, whatever runs.
 pub fn bundle_version(plist: &str) -> Option<Version> {
@@ -928,14 +958,79 @@ mod tests {
         assert!(LATEST.starts_with("https://github.com/oyez-sh/oyez/releases/"), "what it opens when it cannot");
     }
 
+    /// What Homebrew 7 printed on 31 December 2026, upgrading 0.4.0 on a Mac whose Command Line
+    /// Tools were below its minimum: oyez upgraded, then `pkgconf` rebuilt from source and refused.
+    const CLT_BELOW_MINIMUM: &str = "==> Upgrading 1 outdated package:
+oyez-sh/tap/oyez 0.4.0 -> 0.5.0
+==> Upgrading oyez
+==> Downloading https://github.com/oyez-sh/oyez/releases/download/v0.5.0/oyez-0.5.0.dmg
+==> Removing App '/Applications/oyez.app'
+==> Moving App 'oyez.app' to '/Applications/oyez.app'
+oyez was successfully upgraded!
+==> Fetching downloads for: pkgconf
+Error: Your Command Line Tools are below the minimum supported version.
+Update them from Software Update in System Settings.
+
+If that doesn't show you any updates, run:
+  sudo rm -rf /Library/Developer/CommandLineTools
+  sudo xcode-select --install
+";
+
     #[test]
-    fn an_update_says_where_it_is_and_a_failed_one_says_brews_last_line() {
+    fn an_update_says_where_it_is_and_a_failed_one_says_homebrews_first_error() {
         assert_eq!(updating_said(version("0.4.0")), "updating oyez to 0.4");
-        let output = "==> Upgrading oyez\nError: Download failed on Cask 'oyez'\n\n";
+        let said = crate::words::Trouble::read(&failed_said(CLT_BELOW_MINIMUM));
+        assert_eq!(
+            said.words,
+            "Homebrew could not update oyez: your Command Line Tools are below the minimum supported version."
+        );
+        assert_eq!(said.output.as_deref(), Some(CLT_BELOW_MINIMUM.trim_end()), "behind copy output");
+        let output = "==> Upgrading oyez\nError: Download failed on Cask 'oyez'\nError: another\n";
         let said = crate::words::Trouble::read(&failed_said(output));
-        assert_eq!(said.words, "oyez could not update itself: Homebrew said no.");
-        assert_eq!(said.output.as_deref(), Some("==> Upgrading oyez\nError: Download failed on Cask 'oyez'"));
-        assert_eq!(failed_said(""), "oyez could not update itself: Homebrew said no.");
+        assert_eq!(said.words, "Homebrew could not update oyez: download failed on Cask 'oyez'.", "the first");
+    }
+
+    #[test]
+    fn homebrew_without_an_error_line_is_still_said_as_homebrews() {
+        assert_eq!(failed_said(""), "Homebrew could not update oyez.");
+        let said = crate::words::Trouble::read(&failed_said("==> Upgrading oyez\nWarning: something\n"));
+        assert_eq!(said.words, "Homebrew could not update oyez.");
+        assert!(said.output.is_some(), "behind copy output");
+        let long = format!("Error: {}\n", "word ".repeat(60));
+        assert_eq!(
+            crate::words::Trouble::read(&failed_said(&long)).words,
+            "Homebrew could not update oyez.",
+            "too long a line"
+        );
+        assert_eq!(
+            crate::words::Trouble::read(&failed_said("Error:\n")).words,
+            "Homebrew could not update oyez.",
+            "an empty one"
+        );
+    }
+
+    #[test]
+    fn homebrews_error_reads_as_part_of_the_sentence() {
+        let words = |output: &str| crate::words::Trouble::read(&failed_said(output)).words;
+        assert_eq!(
+            words("\u{1b}[31mError\u{1b}[0m: Your Command Line Tools are too outdated.\n"),
+            "Homebrew could not update oyez: your Command Line Tools are too outdated.",
+            "in colour"
+        );
+        assert_eq!(
+            words("Error: Xcode 15.0 at /Applications/Xcode.app is below the minimum supported version.\n"),
+            "Homebrew could not update oyez: Xcode 15.0 at /Applications/Xcode.app is below the minimum supported version.",
+            "a name keeps its capital"
+        );
+        assert_eq!(
+            words("Error: SHA256 mismatch\n"),
+            "Homebrew could not update oyez: SHA256 mismatch.",
+            "so does a word in capitals"
+        );
+        assert_eq!(
+            words("Error: The following directories are not writable by your user:\n/opt/homebrew\n"),
+            "Homebrew could not update oyez: the following directories are not writable by your user."
+        );
     }
 
     #[test]

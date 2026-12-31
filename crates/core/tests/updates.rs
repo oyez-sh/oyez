@@ -46,13 +46,13 @@ fn homebrew_runs_the_command_it_is_given_at_its_own_path() {
 }
 
 #[test]
-fn homebrew_failing_says_its_last_line() {
+fn homebrew_failing_says_its_first_error_as_homebrews() {
     let dir = TempDir::new();
     let script = "echo '==> Upgrading oyez'; echo \"Error: Download failed on Cask 'oyez'\" >&2; exit 1";
     let said = oyez_core::words::Trouble::read(
         &upgrade(&shell_with_brew(&dir, script), "brew upgrade --cask oyez").unwrap_err(),
     );
-    assert_eq!(said.words, "oyez could not update itself: Homebrew said no.");
+    assert_eq!(said.words, "Homebrew could not update oyez: download failed on Cask 'oyez'.");
     assert!(
         said.output.is_some_and(|printed| printed.contains("Error: Download failed on Cask 'oyez'")),
         "behind copy output"

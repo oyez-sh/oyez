@@ -997,8 +997,13 @@ oyez looks for its next release in the background and updates itself, as Homebre
 - `oyez’s update feed links away from oyez.sh, so oyez ignored it.`
 - `the feed is not text`
   behind the above, never shown.
-- `oyez could not update itself: Homebrew said no.`
-  notice, with `download` and `copy output` (what Homebrew printed).
+- `Homebrew could not update oyez: {why}.`
+  notice, with `download` and `copy output` (what Homebrew printed), only when oyez is still
+  the old version on disk: `why` is Homebrew's first `Error:` line, in its words. When the new
+  version is there, Homebrew's other trouble is not said: `oyez 0.5 installed · restart`.
+  > Homebrew could not update oyez: your Command Line Tools are below the minimum supported version.
+- `Homebrew could not update oyez.`
+  as above, when Homebrew printed no `Error:` line (or one too long for a notice).
 - `oyez could not update itself: Homebrew took more than 10 minutes.`
   as above.
 - `oyez could not update itself: this Mac has no shell to run Homebrew in.`
