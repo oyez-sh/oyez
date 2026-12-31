@@ -52,6 +52,8 @@ Em dashes in the generated files' headers are replaced (the repo's rule); nothin
 - **Display tracking.** The README sets display type at -4.5% in capitals; the second
   `tokens.css`'s display classes set `letter-spacing: 0` and no capitals, and it dropped the
   tracking token. The README holds: `letter-spacing: -0.045em; text-transform: uppercase`.
+- **The GitHub README's header.** `volume.md` and the applied board put the box or the terminal
+  banner at its top; it shows the waving flag (David, 31 December 2026; `positioning.md` §8).
 - **The cover** (`components/Cover/preview.html`) sets a lime square and a blue one beside the
   slab as ornament. Lime and blue only ever mean their state (§8 of `positioning.md`): on a
   cover nothing is working and nothing can be acted on, so they go.

@@ -23,7 +23,7 @@ on you. You decide when the work is done.
 ```
 
 It works with the agents you already use: Claude Code, Codex, pi, or any CLI agent. It does not
-run them in the cloud, or start or prompt them for you. It has no AI of its own, and needs no
+run them in the cloud, or start or prompt them of its own accord. It has no AI of its own, and needs no
 account. Your boards are markdown files in your git.
 
 ## Get it
