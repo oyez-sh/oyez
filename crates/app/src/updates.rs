@@ -36,13 +36,14 @@ pub enum Line {
     Answer(String),
     /// In the quiet tone: up to date or not reached (asked), updating, installed, not yet.
     Quiet(String),
-    /// In coral: a feed refused, Homebrew failing, or a restart that could not start.
+    /// In coral: a feed refused, or a restart that could not start.
     Failed(String),
-    /// A newer oyez on disk, Homebrew done: `oyez 0.4 installed · restart`.
+    /// A newer oyez on disk once an update ended, however it ended: `oyez 0.4 installed · restart`.
     Installed(Version),
     /// *restart* clicked with something working it would stop: what, then `restart anyway?`.
     RestartAsks { to: Version, said: String },
-    /// In coral, an update that failed, why, then *download*: the release's page, to do it by hand.
+    /// In coral, an update that left the old oyez on disk, why, then *download*: the release's
+    /// page, to do it by hand.
     NotUpdated(String),
 }
 
