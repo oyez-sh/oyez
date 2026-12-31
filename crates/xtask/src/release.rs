@@ -353,7 +353,8 @@ fn date_in_words(date: &str) -> Option<String> {
 /// The tap's `Casks/oyez.rb` for `version`.
 pub fn cask(version: &str, sha256: &str) -> String {
     // No `auto_updates`, so `brew outdated` and `brew upgrade` see oyez; no `uninstall quit:`,
-    // which would quit oyez and every agent in it to upgrade (docs/plans/app-updates.md).
+    // which would quit oyez and every agent in it to upgrade (docs/plans/app-updates.md); no
+    // `depends_on macos`, which Homebrew 7 refuses. The tap is what this writes: change it here.
     format!(
         r##"cask "oyez" do
   version "{version}"
@@ -363,8 +364,6 @@ pub fn cask(version: &str, sha256: &str) -> String {
   name "oyez"
   desc "Native Mac workspace for running coding agents"
   homepage "https://oyez.sh/"
-
-  depends_on macos: ">= :catalina"
 
   app "oyez.app"
   binary "#{{appdir}}/oyez.app/Contents/MacOS/oyez"
@@ -930,7 +929,6 @@ mod tests {
             "  version \"0.2.0\"",
             "  sha256 \"c25c2f1a\"",
             "  url \"https://github.com/oyez-sh/oyez/releases/download/v#{version}/oyez.dmg\"",
-            "  depends_on macos: \">= :catalina\"",
             "  app \"oyez.app\"",
             "  binary \"#{appdir}/oyez.app/Contents/MacOS/oyez\"",
         ] {
@@ -938,6 +936,7 @@ mod tests {
         }
         assert!(!cask.contains("auto_updates"), "brew outdated and brew upgrade see oyez");
         assert!(!cask.contains("quit"), "Homebrew never quits oyez and its agents");
+        assert!(!cask.contains("depends_on"), "Homebrew 7 refuses `depends_on macos`:\n{cask}");
     }
 
     #[test]
