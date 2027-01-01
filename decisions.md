@@ -768,6 +768,7 @@ All in this folder, as HTML, and nothing else: no image of a mockup is committed
 | `oyez-board-app-menu` | app menu |
 | `oyez-board-column-menu` | column `···` menu, incl. "when a task lands here" hooks |
 | `oyez-board-tag` | a board filtered to one tag: its title says it, `clear` |
+| `oyez-card` | the card redesigned (`card-redesign`, drafts to judge): three directions over every state at 220, 300 and 400 px, today's beside them, each on the `oyez` board |
 | ~~`oyez-board-views-menu`~~ | removed (revamp item 11) |
 | ~~`oyez-new-view`~~ | removed (revamp item 11) |
 | `oyez-new-task` | new task sheet |

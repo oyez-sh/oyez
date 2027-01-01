@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oyez · the card</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+body{margin:0;background:var(--ground);color:var(--text);font-family:var(--family),ui-monospace,monospace;font-size:var(--body);line-height:var(--line-height);-webkit-font-smoothing:antialiased}
+code{font-family:inherit;color:var(--text)}
+a{color:var(--you);text-decoration:none;cursor:pointer}a:hover{color:var(--you-hover)}
+@keyframes breathe{0%,100%{opacity:var(--breath-floor)}50%{opacity:1}}
+.dot{width:var(--dot);height:var(--dot);border-radius:50%;flex:none;display:inline-block}
+.idle{box-shadow:inset 0 0 0 1px var(--idle-ring)}
+.thinking{background:var(--agent);animation:breathe var(--breath) ease-in-out infinite}
+.waiting{background:var(--you)}
+.automating{background:var(--automation);animation:breathe var(--breath) ease-in-out infinite}
+.failed{background:var(--failed)}
+.done{background:var(--quiet)}
+@media (prefers-reduced-motion:reduce){.thinking,.automating{animation:none}}
+.stack{height:var(--dot);display:flex;flex-direction:column;gap:var(--s4)}
+
+/* the page */
+.page{width:1440px;box-sizing:border-box;padding:80px 48px 96px;display:flex;flex-direction:column;gap:48px}
+.top{display:flex;align-items:baseline;gap:24px}
+.h1,.h2{font-weight:var(--semibold)}
+.sub{font-size:var(--meta);color:var(--text-secondary)}
+.lede,.prose{display:flex;flex-direction:column;gap:16px;max-width:880px;font-size:var(--meta);color:var(--text-secondary)}
+.lede p,.prose p{margin:0}
+.lede b,.prose b,.hier b{font-weight:var(--regular);color:var(--text)}
+.order{display:grid;grid-template-columns:24px minmax(0,1fr);column-gap:8px;row-gap:8px;max-width:880px;font-size:var(--meta);color:var(--text-secondary)}
+.order>span:nth-child(odd){color:var(--text)}
+.pick{max-width:880px;padding:16px 0;border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline);font-size:var(--meta);color:var(--text-secondary)}
+.pick b{font-weight:var(--regular);color:var(--text)}
+.sect{display:flex;align-items:baseline;gap:24px;padding-top:16px;border-top:1px solid var(--hairline)}
+.dir{display:flex;flex-direction:column;gap:24px;padding-top:16px;margin-top:16px}
+.dh{display:flex;flex-direction:column;gap:4px}
+.rule{font-size:var(--body);color:var(--text)}
+.hier{margin:0;max-width:880px;font-size:var(--meta);color:var(--text-secondary)}
+.refs{display:grid;grid-template-columns:200px minmax(0,680px);column-gap:24px;row-gap:16px;font-size:var(--meta);color:var(--text-secondary)}
+.refs>span:nth-child(odd){color:var(--text)}
+
+/* the matrix: a case's label over its four cards */
+.mx{display:grid;grid-template-columns:220px 220px 300px 400px;column-gap:48px;row-gap:12px;align-items:start}
+.mx1{display:flex;gap:48px;align-items:start}
+.mh{font-size:var(--meta);color:var(--text-secondary);padding-bottom:8px;border-bottom:1px solid var(--hairline)}
+.case{grid-column:1 / -1;font-size:var(--meta);color:var(--text-secondary);padding-top:16px}
+.case span{color:var(--text)}
+.cell:has(.tip){padding-bottom:48px}
+.bh{font-size:var(--meta);color:var(--text-secondary);padding-top:32px}
+.bh span{color:var(--text)}
+
+/* the card */
+.card{position:relative;padding:12px 0;border-bottom:1px solid var(--hairline);display:grid;grid-template-columns:var(--dot) minmax(0,1fr) auto;column-gap:10px;row-gap:var(--s4);align-items:start;font-size:var(--meta)}
+.card.quiet{padding:10px 0}
+.card>.dot,.card>.stack{grid-column:1;grid-row:1;margin-top:6px}
+.card .ct{grid-column:2;grid-row:1;font-weight:var(--semibold);color:var(--text);overflow-wrap:break-word}
+.card .ct.rest{color:var(--text-secondary)}
+.card .ct.done-t{color:var(--text-secondary);font-weight:var(--regular)}
+.card .ct.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .ct.cap{position:relative;max-height:calc(5 * 18px);overflow:hidden}
+.fade{position:absolute;right:0;top:calc(4 * 18px);width:50%;height:18px;background:linear-gradient(to right,rgba(14,15,19,0),var(--ground))}
+.card.hov .fade{background:linear-gradient(to right,rgba(22,23,28,0),var(--selected))}
+.card.sel .fade{background:linear-gradient(to right,rgba(18,19,24,0),var(--sheet))}
+.card .av{grid-column:3;grid-row:1;width:18px;height:18px;border-radius:50%;background:var(--hairline);display:flex;align-items:center;justify-content:center;font-size:var(--meta);line-height:1;color:var(--text-secondary);object-fit:cover}
+.card .ln{grid-column:2 / 4;color:var(--text-secondary);white-space:pre}
+.card .ln.one{display:flex;overflow:hidden}
+.card .ln.one .m{min-width:0;overflow:hidden;white-space:pre;text-overflow:ellipsis}
+.card .ln.one .t{flex:none;margin-left:auto;padding-left:2ch}
+.w{color:var(--text)}
+.f{color:var(--failed)}
+.b{color:var(--you);cursor:pointer}
+.t{color:var(--quiet)}
+.q{color:var(--text-secondary)}
+.card.hov,.card.sel{margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:var(--radius);border-bottom-color:transparent}
+.card.hov{background:var(--selected)}
+.card.sel{background:var(--sheet);box-shadow:0 0 0 1px var(--border)}
+.tip{position:absolute;z-index:2;left:24px;top:calc(100% - 4px);white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4) var(--s8);font-size:var(--meta);color:var(--text)}
+
+/* the board's window */
+.win{width:1344px;height:860px;box-sizing:border-box;border:1px solid var(--hairline);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;background:var(--ground)}
+.bar{height:40px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--hairline);font-size:var(--meta)}
+.lights{display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%;display:block}
+.crumb{display:flex;gap:12px;margin-left:68px}.sec{color:var(--text-secondary)}
+.body{flex:1;display:flex;min-height:0}
+.side{width:200px;flex:none;box-sizing:border-box;border-right:1px solid var(--hairline);padding:12px 16px}
+.vault{font-size:var(--meta);color:var(--text-secondary);padding:6px 8px}
+.side nav{display:flex;flex-direction:column;margin-top:8px}
+.side a{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--radius);color:var(--text-secondary)}
+.side a.on{background:var(--selected);color:var(--text)}
+.sdots{margin-left:auto;display:flex;gap:var(--s4)}
+.main{flex:1;min-width:0;padding:24px 48px 0;overflow:hidden}
+.cols{display:grid;grid-template-columns:repeat(4,236px);gap:32px;align-items:start;height:100%}
+.col{min-width:0;height:100%;overflow:hidden}
+.col h2{margin:0;display:flex;gap:8px;font-size:var(--meta);font-weight:var(--regular);line-height:18px;color:var(--text-secondary);padding-bottom:8px;border-bottom:1px solid var(--hairline)}
+.more{padding:12px 0 0 16px;font-size:var(--meta);color:var(--text-secondary)}
+.status{flex:none;display:flex;align-items:center;gap:16px;padding:8px 48px;border-top:1px solid var(--hairline);font-size:var(--meta)}
+.status span,.status a{display:inline-flex;align-items:center;gap:8px}
+.status .sep{color:var(--quiet)}
+</style>
+</head>
+<body>
+<div class="page">
+<header class="top"><div class="h1">The card</div><div class="sub">what needs you first, every word whole</div></header>
+<div class="lede">
+<p>A card answers one question before any other: <b>is anything here waiting on me?</b> Then what it is, what is happening on it, and what it has. Three directions follow, each drawn over every state at 220, 300 and 400 px with today's card beside it, under the pointer and selected, then on this vault's <code>oyez</code> board as it is. Every task is this vault's, and every fit is computed in characters, as <code>meta_line::fit</code> counts them (the face is monospaced), so each drawing follows its direction's rule exactly, not by hand.</p>
+</div>
+<div class="order">
+<span>1</span><span><b>Its state, and whether it needs you.</b> The dot, and when it needs you, what for. Kept first: it is the loop.</span>
+<span>2</span><span><b>What it is.</b> The title, whole, as long as its writer made it.</span>
+<span>3</span><span><b>What is happening now.</b> Only what the dot cannot say: a failure, a permission, a question, a test run, a hook.</span>
+<span>4</span><span><b>Context: tags, the assignee, the code, the checks.</b> Challenged: the code and checks are context everywhere but in review, where they are the point. They exist only once a task has work on it, so a card that shows them when nothing is happening shows them exactly there.</span>
+<span>5</span><span><b>Reference: the id and the age.</b> Challenged: neither is read at a glance. The id is typed and ⌘-clicked, never scanned; the age is the file's last change, which a fixed typo resets. B and C take both off the card at rest, into its tip.</span>
+</div>
+<div class="pick"><b>Recommended: C.</b> It answers "is anything waiting on me" by tone, before a word is read; it takes the id and the age off the card at rest and says where they went; each part follows one rule; and it draws the fewest lines: most backlog cards are their title alone. B is its fallback if grey titles in the backlog read as disabled rather than at rest. A is drawn to show that wrapping alone does not make the card calm.</div>
+<div class="sect"><div class="h2">Today's card</div><div class="sub">one grey line for six kinds of thing, cut to fit</div></div>
+<div class="prose">
+<p>The same four cards at 220, 300 and 400 px. At 220 px the long title stops at two lines with <code>…</code>, the longest id is cut to <code>flaky-hook-co…</code>, <code>3 agents, 1 needs you</code> takes the id's place and is cut itself, and three tags fold into <code>+2</code>. Widening the column gives the id back, never the order: the need, the id and the age are one line in one grey, so the words that matter are found by reading the line, not by looking at the board.</p>
+</div>
+<div class="mx1"><div class="cell" style="width: 220px"><div class="mh">today · 220 px</div><article class="card"><span class="dot idle"></span><span class="ct clamp">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">clicking-task-name · 2h ago</span></span></article><article class="card"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-co… · <span class="f">hook failed</span></span></span></article><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article><article class="card"><span class="dot idle"></span><span class="ct clamp">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln one"><span class="m">3d ago</span><span class="t">#across-all +2</span></span></article></div><div class="cell" style="width: 300px"><div class="mh">today · 300 px</div><article class="card"><span class="dot idle"></span><span class="ct clamp">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">clicking-task-name · 2h ago</span></span></article><article class="card"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-confirm-and-d… · <span class="f">hook failed</span></span></span></article><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article><article class="card"><span class="dot idle"></span><span class="ct clamp">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln one"><span class="m">cli-drives-sp… · 3d ago</span><span class="t">#across-all +2</span></span></article></div><div class="cell" style="width: 400px"><div class="mh">today · 400 px</div><article class="card"><span class="dot idle"></span><span class="ct clamp">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">clicking-task-name · 2h ago</span></span></article><article class="card"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-confirm-and-dmg-tests · <span class="f">hook failed</span></span></span></article><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">custom-t… · <span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article><article class="card"><span class="dot idle"></span><span class="ct clamp">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln one"><span class="m">cli-drives-spaces · 3d ago</span><span class="t">#across-all +2</span></span></article></div></div>
+<section class="dir draft" data-draft="direction A · a line per role">
+<div class="dh"><div class="h2">A · A line per role</div><div class="rule">Each kind of thing gets its own line, and a line wraps rather than cuts.</div></div>
+<p class="hier"><b>Leads:</b> the dot and the title, whole. <b>Then</b>, only while something happens, what is happening, its words in the primary tone (<code>needs permission 3m</code>, <code>hook failed</code>), with how many agents when there are several. <b>Then the facts</b>, everything today's line says (the code, the checks, the id, the age) in grey, a whole part at a time onto the next line when the width runs out; then every tag, in the quiet tone, on a line of their own. <b>Recedes:</b> nothing more than today. <b>Goes:</b> nothing, and no <code>+2</code>. It is today's card given room, and it shows that wrapping alone is not the fix: every card still carries its id and its age, the in-review card takes five lines at 220 px, and the one id longer than a line, <code>flaky-hook-confirm-and-dmg-tests</code>, must break at a hyphen.</p>
+<div class="mx">
+<div class="mh">today · 220 px</div><div class="mh">220 px, the least</div><div class="mh">300 px</div><div class="mh">400 px</div>
+<div class="case"><span>idle, no agent</span> · a short title, no assignee, no tags, in the first column</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Images in task files</span><span class="ln one"><span class="m">images-in-task-fi… · 12d ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Images in task files</span><span class="ln">images-in-task-files</span><span class="ln">12d ago</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Images in task files</span><span class="ln">images-in-task-files · 12d ago</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Images in task files</span><span class="ln">images-in-task-files · 12d ago</span></article></div>
+<div class="case"><span>idle, a long title</span> · the longest title in this vault, an assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">clicking-task-name · 2h ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">clicking-task-name · 2h ago</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">clicking-task-name · 2h ago</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">clicking-task-name · 2h ago</span></article></div>
+<div class="case"><span>one agent working</span> · thinking, nothing running: the dot says it</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card-redesign · 42s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">card-redesign · 42s</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">card-redesign · 42s</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">card-redesign · 42s</span></article></div>
+<div class="case"><span>a command running</span> · a test run, 16 seconds in</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">saved-board-v… · <span class="w">testing</span> 16s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span><span class="ln">saved-board-views</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span><span class="ln">saved-board-views</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span><span class="ln">saved-board-views</span></article></div>
+<div class="case"><span>waiting on you: permission</span> · one tag</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">needs permission</span> 3m</span><span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 3m</span><span class="ln">wikilinks</span><span class="ln"><span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 3m</span><span class="ln">wikilinks</span><span class="ln"><span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 3m</span><span class="ln">wikilinks</span><span class="ln"><span class="t">#memory</span></span></article></div>
+<div class="case"><span>waiting on you: a question</span> · no assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln one"><span class="m">plain-view-for-teammat… · 8m</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="w">has a question</span> 8m</span><span class="ln">plain-view-for-teammates</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="w">has a question</span> 8m</span><span class="ln">plain-view-for-teammates</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="w">has a question</span> 8m</span><span class="ln">plain-view-for-teammates</span></article></div>
+<div class="case"><span>waiting on you: its turn over</span> · not seen yet</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp" style="grid-column: 2 / 4">Task notepad</span><span class="ln one"><span class="m">task-helper · 3m</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="w">finished</span> 3m</span><span class="ln">task-helper</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="w">finished</span> 3m</span><span class="ln">task-helper</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="w">finished</span> 3m</span><span class="ln">task-helper</span></article></div>
+<div class="case"><span>several agents, one needs you</span> · three agents, two tags</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m</span><span class="ln">3 agents</span><span class="ln">custom-task-order</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m · 3 agents</span><span class="ln">custom-task-order</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m · 3 agents</span><span class="ln">custom-task-order</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="case"><span>hooks running</span> · its column&#x27;s check, violet</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot automating"></span><span class="ct clamp">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-watch-fir… · <span class="w">check</span> 41s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span><span class="ln">flaky-watch-first-change</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span><span class="ln">flaky-watch-first-change</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span><span class="ln">flaky-watch-first-change</span></article></div>
+<div class="case"><span>a hook failed</span> · the longest id in this vault</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-co… · <span class="f">hook failed</span></span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="ln">flaky-hook-confirm-and-dmg-</span><span class="ln">tests</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="ln">flaky-hook-confirm-and-dmg-tests</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="ln">flaky-hook-confirm-and-dmg-tests</span></article></div>
+<div class="case"><span>an agent fixing a failure</span> · several tags, another assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln one"><span class="m"><span class="f">hook failed</span></span><span class="t">#across-all +2</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln">hook-secret-not-inherited</span><span class="ln"><span class="t">#across-all  #watches</span></span><span class="ln"><span class="t">#reviews</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln">hook-secret-not-inherited</span><span class="ln"><span class="t">#across-all  #watches  #reviews</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln">hook-secret-not-inherited</span><span class="ln"><span class="t">#across-all  #watches  #reviews</span></span></article></div>
+<div class="case"><span>in review</span> · its code and its checks</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card… · ✓ 2 checks · 13m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="ln">card-fits-hook-failures</span><span class="ln">13m ago</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="ln">card-fits-hook-failures · 13m ago</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks · card-fits-hook-failures</span><span class="ln">13m ago</span></article></div>
+<div class="case"><span>idle, three tags</span> · an assignee with no avatar: an initial</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln one"><span class="m">3d ago</span><span class="t">#across-all +2</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln">cli-drives-spaces · 3d ago</span><span class="ln"><span class="t">#across-all  #memory</span></span><span class="ln"><span class="t">#phase-3</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln">cli-drives-spaces · 3d ago</span><span class="ln"><span class="t">#across-all  #memory  #phase-3</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln">cli-drives-spaces · 3d ago</span><span class="ln"><span class="t">#across-all  #memory  #phase-3</span></span></article></div>
+<div class="case"><span>the last column</span> · quiet: its title, nothing else</div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 300px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 400px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="case"><span>the last column, coral</span> · coral-dots-settle: it must say why</div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot failed"></span><span class="ct clamp done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="case"><span>under the pointer</span> · in review: what the card leaves out, in its tip</div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot idle"></span><span class="ct clamp">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card… · ✓ 2 checks · 13m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="ln">card-fits-hook-failures</span><span class="ln">13m ago</span></article></div>
+<div class="cell" style="width: 300px"><article class="card hov"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="ln">card-fits-hook-failures · 13m ago</span></article></div>
+<div class="cell" style="width: 400px"><article class="card hov"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks · card-fits-hook-failures</span><span class="ln">13m ago</span></article></div>
+<div class="case"><span>under the pointer, a failure</span> · which hook, where and when, then the rest</div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-co… · <span class="f">hook failed</span></span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="ln">flaky-hook-confirm-and-dmg-</span><span class="ln">tests</span><span class="tip">check failed <span class="q">in oyez · 4m ago</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="ln">flaky-hook-confirm-and-dmg-tests</span><span class="tip">check failed <span class="q">in oyez · 4m ago</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="ln">flaky-hook-confirm-and-dmg-tests</span><span class="tip">check failed <span class="q">in oyez · 4m ago</span></span></article></div>
+<div class="case"><span>selected</span> · the ring, and the same tip, for the keyboard</div>
+<div class="cell" style="width: 220px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m</span><span class="ln">3 agents</span><span class="ln">custom-task-order</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m · 3 agents</span><span class="ln">custom-task-order</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m · 3 agents</span><span class="ln">custom-task-order</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+</div>
+<div class="bh"><span>On the oyez board</span> · this vault&#x27;s board, its columns, counts and newest tasks read from its files; this afternoon&#x27;s agents lit on it (this task&#x27;s, two on saved-board-views), and one done card coral, as coral-dots-settle found two</div>
+<div class="win">
+<header class="bar"><span class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span><span class="crumb"><span>oyez</span><span class="sec">154 tasks</span></span></header>
+<div class="body"><aside class="side"><div class="vault">vault</div><nav>
+<a class="on">oyez<span class="sdots"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span></a>
+<a class="">oyez-site</a>
+<a class="">tomo</a>
+<a class="">releases</a>
+<a class="">goldspot</a>
+<a class="">life</a>
+<a class="">misc</a>
+</nav></aside><div class="main"><div class="cols">
+<section class="col"><h2>backlog<span>26</span></h2>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Column states: not started to canceled</span><span class="ln">column-states · 1m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Remove hints that say the obvious</span><span class="ln">obvious-hints · 27m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Wikilinks between tasks, done properly</span><span class="ln">wikilinks · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Share what you shipped: the weekly card</span><span class="ln">shipped-card · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Theme tab: light, Match system, size</span><span class="ln">settings-themes · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Markdown preview typography</span><span class="ln">preview-typography · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Oyez Display in markdown previews</span><span class="ln">preview-oyez-display · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Richer markdown syntax colour</span><span class="ln">markdown-source-colour</span><span class="ln">42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">making a cool video</span><span class="ln">making-cool-video · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Images in task files</span><span class="ln">images-in-task-files · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">A hook never inherits a pane&#x27;s secret</span><span class="ln">hook-secret-not-inherited</span><span class="ln">42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Watcher misses a first change under load</span><span class="ln">flaky-watch-first-change</span><span class="ln">42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Drag tasks into your own order</span><span class="ln">custom-task-order · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Agents reach panes in other spaces</span><span class="ln">cross-space-panes · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Coral dots that never settle</span><span class="ln">coral-dots-settle · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The CLI drives a task&#x27;s space</span><span class="ln">cli-drives-spaces · 42m ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Polished sounds, off by default</span><span class="ln">app-sounds · 13h ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln">plain-view-for-teammates</span><span class="ln">20h ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Main builds update like a user&#x27;s copy</span><span class="ln">main-builds-update-like-users</span><span class="ln">2d ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The release&#x27;s cask: no depends_on macos</span><span class="ln">cask-without-depends-on-macos</span><span class="ln">2d ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The feed&#x27;s DMG moves to oyez-sh</span><span class="ln">feed-switches-to-oyez-sh</span><span class="ln">2d ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">A task file&#x27;s messages reach its agent</span><span class="ln">task-messages · 2d ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">A gallery of hook examples, app and site</span><span class="ln">hooks-gallery · 2d ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">oyez start: a hook starts a task&#x27;s agent</span><span class="ln">oyez-start · 2d ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Paintings behind your terminals</span><span class="ln">background-art · 2d ago</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">@oyez in Slack creates a task</span><span class="ln">slack-bot · 3d ago</span></article>
+</section>
+<section class="col"><h2>ongoing<span>3</span></h2>
+<article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 2m · 2 agents</span><span class="ln">saved-board-views</span></article>
+<article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">running</span> 14s</span><span class="ln">card-redesign</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln">task-helper · 2d ago</span></article>
+</section>
+<section class="col"><h2>review<span>0</span></h2>
+</section>
+<section class="col"><h2>done<span>125</span></h2>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Brand the README: flag, pitch, oyez.sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">A failed hook&#x27;s status opens its pane</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">A failed check&#x27;s output is sent once</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Bug: sidebar&#x27;s settings button is dead</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">⌘W closes the done timeline</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<div class="more">117 more</div>
+</section>
+</div></div></div><footer class="status"><span><span class="dot thinking"></span>2 agents working</span><span class="sep">·</span><a><span class="dot waiting"></span>1 waiting on you</a></footer></div>
+</section>
+<section class="dir draft" data-draft="direction B · one line">
+<div class="dh"><div class="h2">B · One line</div><div class="rule">Under its title, a card says what is happening, the most important first, or at rest its code and checks; the rest is under the pointer.</div></div>
+<p class="hier"><b>Leads:</b> the dot and the title, whole. <b>One line</b>, only when there is something to say: a failure, then what an agent needs from you, then a hook or a command running, as many as fit whole, never one cut. With nothing happening, the code and the checks. Tags follow on the same line when they fit whole, else on a line of their own, every one. <b>Goes from the card at rest</b>, and where to: the id, the age, a thinking agent's time and the count of agents (the stacked dots show up to three) are in the tip under the pointer and on the selected card; ⌘L copies a selected card's id (proposed, as it copies a tab's address in a space); ⌘P finds a task by its id as now. <b>Columns fall into place with no rule per column:</b> a backlog card has nothing happening and no code, so it is its title; ongoing says what its agents do; review, its code and checks; the last column, its title, or why it is coral. A board's own columns work the same, since nothing is keyed to a column's name.</p>
+<div class="mx">
+<div class="mh">today · 220 px</div><div class="mh">220 px, the least</div><div class="mh">300 px</div><div class="mh">400 px</div>
+<div class="case"><span>idle, no agent</span> · a short title, no assignee, no tags, in the first column</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Images in task files</span><span class="ln one"><span class="m">images-in-task-fi… · 12d ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Images in task files</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Images in task files</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Images in task files</span></article></div>
+<div class="case"><span>idle, a long title</span> · the longest title in this vault, an assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">clicking-task-name · 2h ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="case"><span>one agent working</span> · thinking, nothing running: the dot says it</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card-redesign · 42s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="case"><span>a command running</span> · a test run, 16 seconds in</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">saved-board-v… · <span class="w">testing</span> 16s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span></article></div>
+<div class="case"><span>waiting on you: permission</span> · one tag</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">needs permission</span> 3m</span><span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 3m  <span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 3m  <span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 3m  <span class="t">#memory</span></span></article></div>
+<div class="case"><span>waiting on you: a question</span> · no assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln one"><span class="m">plain-view-for-teammat… · 8m</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="w">has a question</span> 8m</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="w">has a question</span> 8m</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="w">has a question</span> 8m</span></article></div>
+<div class="case"><span>waiting on you: its turn over</span> · not seen yet</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp" style="grid-column: 2 / 4">Task notepad</span><span class="ln one"><span class="m">task-helper · 3m</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="w">finished</span> 3m</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="w">finished</span> 3m</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="w">finished</span> 3m</span></article></div>
+<div class="case"><span>several agents, one needs you</span> · three agents, two tags</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m  <span class="t">#across-all  #commitments</span></span></article></div>
+<div class="case"><span>hooks running</span> · its column&#x27;s check, violet</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot automating"></span><span class="ct clamp">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-watch-fir… · <span class="w">check</span> 41s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span></article></div>
+<div class="case"><span>a hook failed</span> · the longest id in this vault</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-co… · <span class="f">hook failed</span></span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="case"><span>an agent fixing a failure</span> · several tags, another assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln one"><span class="m"><span class="f">hook failed</span></span><span class="t">#across-all +2</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln"><span class="t">#across-all  #watches</span></span><span class="ln"><span class="t">#reviews</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln"><span class="t">#across-all  #watches  #reviews</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln"><span class="t">#across-all  #watches  #reviews</span></span></article></div>
+<div class="case"><span>in review</span> · its code and its checks</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card… · ✓ 2 checks · 13m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span></article></div>
+<div class="case"><span>idle, three tags</span> · an assignee with no avatar: an initial</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln one"><span class="m">3d ago</span><span class="t">#across-all +2</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln"><span class="t">#across-all  #memory</span></span><span class="ln"><span class="t">#phase-3</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln"><span class="t">#across-all  #memory  #phase-3</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln"><span class="t">#across-all  #memory  #phase-3</span></span></article></div>
+<div class="case"><span>the last column</span> · quiet: its title, nothing else</div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 300px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 400px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="case"><span>the last column, coral</span> · coral-dots-settle: it must say why</div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot failed"></span><span class="ct clamp done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="case"><span>a title far past this vault&#x27;s</span> · 138 characters: past five lines at 220 px, a fade</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Crash on launch after the update when a vault&#x27;s board.yml has a hook with a multi-line command and a tab before its first line, seen twice</span><span class="ln one"><span class="m">launch-crash-multi… · 1h ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct cap" style="grid-column: 2 / 4">Crash on launch after the update when a vault&#x27;s board.yml has a hook with a multi-line command and a tab before its first line, seen twice<span class="fade"></span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct cap" style="grid-column: 2 / 4">Crash on launch after the update when a vault&#x27;s board.yml has a hook with a multi-line command and a tab before its first line, seen twice<span class="fade"></span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct cap" style="grid-column: 2 / 4">Crash on launch after the update when a vault&#x27;s board.yml has a hook with a multi-line command and a tab before its first line, seen twice<span class="fade"></span></span></article></div>
+<div class="case"><span>under the pointer</span> · in review: what the card leaves out, in its tip</div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot idle"></span><span class="ct clamp">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card… · ✓ 2 checks · 13m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="tip"><span class="w">card-fits-hook-failures</span><br><span class="q">13m ago</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card hov"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="tip"><span class="w">card-fits-hook-failures</span><br><span class="q">13m ago</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card hov"><span class="dot idle"></span><span class="ct">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="tip"><span class="w">card-fits-hook-failures</span><br><span class="q">13m ago</span></span></article></div>
+<div class="case"><span>under the pointer, a failure</span> · which hook, where and when, then the rest</div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-co… · <span class="f">hook failed</span></span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span><br><span class="w">flaky-hook-confirm-and-dmg-tests</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span><br><span class="w">flaky-hook-confirm-and-dmg-tests</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span><br><span class="w">flaky-hook-confirm-and-dmg-tests</span></span></article></div>
+<div class="case"><span>selected</span> · the ring, and the same tip, for the keyboard</div>
+<div class="cell" style="width: 220px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m</span><span class="ln"><span class="t">#across-all  #commitments</span></span><span class="tip"><span class="w">custom-task-order</span><br><span class="q">3 agents, 1 needs you</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m</span><span class="ln"><span class="t">#across-all  #commitments</span></span><span class="tip"><span class="w">custom-task-order</span><br><span class="q">3 agents, 1 needs you</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 12m  <span class="t">#across-all  #commitments</span></span><span class="tip"><span class="w">custom-task-order</span><br><span class="q">3 agents, 1 needs you</span></span></article></div>
+</div>
+<div class="bh"><span>On the oyez board</span> · this vault&#x27;s board, its columns, counts and newest tasks read from its files; this afternoon&#x27;s agents lit on it (this task&#x27;s, two on saved-board-views), and one done card coral, as coral-dots-settle found two</div>
+<div class="win">
+<header class="bar"><span class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span><span class="crumb"><span>oyez</span><span class="sec">154 tasks</span></span></header>
+<div class="body"><aside class="side"><div class="vault">vault</div><nav>
+<a class="on">oyez<span class="sdots"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span></a>
+<a class="">oyez-site</a>
+<a class="">tomo</a>
+<a class="">releases</a>
+<a class="">goldspot</a>
+<a class="">life</a>
+<a class="">misc</a>
+</nav></aside><div class="main"><div class="cols">
+<section class="col"><h2>backlog<span>26</span></h2>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Column states: not started to canceled</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Remove hints that say the obvious</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Wikilinks between tasks, done properly</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Share what you shipped: the weekly card</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Theme tab: light, Match system, size</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Markdown preview typography</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Oyez Display in markdown previews</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Richer markdown syntax colour</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">making a cool video</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Images in task files</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">A hook never inherits a pane&#x27;s secret</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Watcher misses a first change under load</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Drag tasks into your own order</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Agents reach panes in other spaces</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Coral dots that never settle</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The CLI drives a task&#x27;s space</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Polished sounds, off by default</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Main builds update like a user&#x27;s copy</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The release&#x27;s cask: no depends_on macos</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The feed&#x27;s DMG moves to oyez-sh</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">A task file&#x27;s messages reach its agent</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">A gallery of hook examples, app and site</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">oyez start: a hook starts a task&#x27;s agent</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Paintings behind your terminals</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">@oyez in Slack creates a task</span></article>
+</section>
+<section class="col"><h2>ongoing<span>3</span></h2>
+<article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">needs permission</span> 2m</span></article>
+<article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">running</span> 14s</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span></article>
+</section>
+<section class="col"><h2>review<span>0</span></h2>
+</section>
+<section class="col"><h2>done<span>125</span></h2>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Brand the README: flag, pitch, oyez.sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">A failed hook&#x27;s status opens its pane</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">A failed check&#x27;s output is sent once</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Bug: sidebar&#x27;s settings button is dead</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">⌘W closes the done timeline</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<div class="more">117 more</div>
+</section>
+</div></div></div><footer class="status"><span><span class="dot thinking"></span>2 agents working</span><span class="sep">·</span><a><span class="dot waiting"></span>1 waiting on you</a></footer></div>
+</section>
+<section class="dir draft" data-draft="direction C · lit">
+<div class="dh"><div class="h2">C · Lit</div><div class="rule">B's words, and a title is bright while an agent or a hook is on it, grey at rest.</div></div>
+<p class="hier"><b>Leads by tone, not size</b> (§16: tone first). A card whose dot is lit (lime, blue, violet, coral) keeps its title in the primary tone; a card at rest takes the secondary tone at the same weight; the last column stays secondary and regular, as today. What an agent needs from you is in blue, since it is the one thing on a card you act on: a click on the words opens the space at the pane that waits, as ⇧⌘U does (a click anywhere else opens the space, as now). <b>Recedes:</b> every card nothing is happening on, which on a real board is most of them. <b>Goes:</b> as B. From across the room, the few bright titles are the ones with life in them, and the blue words are the ones waiting on you: the status bar's <code>1 waiting on you</code>, found on the board without reading it. <b>Open:</b> a review card at rest recedes too. It waits on your call, but its column says so, not its dot; lighting it would mean knowing a column called review by its name.</p>
+<div class="mx">
+<div class="mh">today · 220 px</div><div class="mh">220 px, the least</div><div class="mh">300 px</div><div class="mh">400 px</div>
+<div class="case"><span>idle, no agent</span> · a short title, no assignee, no tags, in the first column</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Images in task files</span><span class="ln one"><span class="m">images-in-task-fi… · 12d ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Images in task files</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Images in task files</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Images in task files</span></article></div>
+<div class="case"><span>idle, a long title</span> · the longest title in this vault, an assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">clicking-task-name · 2h ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct rest">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct rest">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct rest">Clicking task name in title bar should allow renaming</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="case"><span>one agent working</span> · thinking, nothing running: the dot says it</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card-redesign · 42s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="case"><span>a command running</span> · a test run, 16 seconds in</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">saved-board-v… · <span class="w">testing</span> 16s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">testing</span> 16s</span></article></div>
+<div class="case"><span>waiting on you: permission</span> · one tag</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">needs permission</span> 3m</span><span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 3m  <span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 3m  <span class="t">#memory</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct">Wikilinks between tasks, done properly</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 3m  <span class="t">#memory</span></span></article></div>
+<div class="case"><span>waiting on you: a question</span> · no assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln one"><span class="m">plain-view-for-teammat… · 8m</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="b">has a question</span> 8m</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="b">has a question</span> 8m</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln"><span class="b">has a question</span> 8m</span></article></div>
+<div class="case"><span>waiting on you: its turn over</span> · not seen yet</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct clamp" style="grid-column: 2 / 4">Task notepad</span><span class="ln one"><span class="m">task-helper · 3m</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="b">finished</span> 3m</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="b">finished</span> 3m</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Task notepad</span><span class="ln"><span class="b">finished</span> 3m</span></article></div>
+<div class="case"><span>several agents, one needs you</span> · three agents, two tags</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 12m</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 12m</span><span class="ln"><span class="t">#across-all  #commitments</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 12m  <span class="t">#across-all  #commitments</span></span></article></div>
+<div class="case"><span>hooks running</span> · its column&#x27;s check, violet</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot automating"></span><span class="ct clamp">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-watch-fir… · <span class="w">check</span> 41s</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot automating"></span><span class="ct">Watcher misses a first change under load</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">check</span> 41s</span></article></div>
+<div class="case"><span>a hook failed</span> · the longest id in this vault</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-co… · <span class="f">hook failed</span></span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="case"><span>an agent fixing a failure</span> · several tags, another assignee</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct clamp">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln one"><span class="m"><span class="f">hook failed</span></span><span class="t">#across-all +2</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln"><span class="t">#across-all  #watches</span></span><span class="ln"><span class="t">#reviews</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln"><span class="t">#across-all  #watches  #reviews</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot thinking"></span><span class="ct">A hook never inherits a pane&#x27;s secret</span><img class="av" src="avatars/marie.png" alt="marie"><span class="ln"><span class="f">hook failed</span> · <span class="w">running</span> 42s</span><span class="ln"><span class="t">#across-all  #watches  #reviews</span></span></article></div>
+<div class="case"><span>in review</span> · its code and its checks</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card… · ✓ 2 checks · 13m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct rest">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct rest">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct rest">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span></article></div>
+<div class="case"><span>idle, three tags</span> · an assignee with no avatar: an initial</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln one"><span class="m">3d ago</span><span class="t">#across-all +2</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct rest">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln"><span class="t">#across-all  #memory</span></span><span class="ln"><span class="t">#phase-3</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct rest">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln"><span class="t">#across-all  #memory  #phase-3</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct rest">The CLI drives a task&#x27;s space</span><span class="av">m</span><span class="ln"><span class="t">#across-all  #memory  #phase-3</span></span></article></div>
+<div class="case"><span>the last column</span> · quiet: its title, nothing else</div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 300px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 400px"><article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="case"><span>the last column, coral</span> · coral-dots-settle: it must say why</div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot failed"></span><span class="ct clamp done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div class="cell" style="width: 220px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article></div>
+<div class="case"><span>a title far past this vault&#x27;s</span> · 138 characters: past five lines at 220 px, a fade</div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Crash on launch after the update when a vault&#x27;s board.yml has a hook with a multi-line command and a tab before its first line, seen twice</span><span class="ln one"><span class="m">launch-crash-multi… · 1h ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card"><span class="dot idle"></span><span class="ct rest cap" style="grid-column: 2 / 4">Crash on launch after the update when a vault&#x27;s board.yml has a hook with a multi-line command and a tab before its first line, seen twice<span class="fade"></span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card"><span class="dot idle"></span><span class="ct rest cap" style="grid-column: 2 / 4">Crash on launch after the update when a vault&#x27;s board.yml has a hook with a multi-line command and a tab before its first line, seen twice<span class="fade"></span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card"><span class="dot idle"></span><span class="ct rest cap" style="grid-column: 2 / 4">Crash on launch after the update when a vault&#x27;s board.yml has a hook with a multi-line command and a tab before its first line, seen twice<span class="fade"></span></span></article></div>
+<div class="case"><span>under the pointer</span> · in review: what the card leaves out, in its tip</div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot idle"></span><span class="ct clamp">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card… · ✓ 2 checks · 13m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot idle"></span><span class="ct rest">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="tip"><span class="w">card-fits-hook-failures</span><br><span class="q">13m ago</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card hov"><span class="dot idle"></span><span class="ct rest">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="tip"><span class="w">card-fits-hook-failures</span><br><span class="q">13m ago</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card hov"><span class="dot idle"></span><span class="ct rest">Redesign the compact card, failures too</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln">+184 −22 · ✓ 2 checks</span><span class="tip"><span class="w">card-fits-hook-failures</span><br><span class="q">13m ago</span></span></article></div>
+<div class="case"><span>under the pointer, a failure</span> · which hook, where and when, then the rest</div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot failed"></span><span class="ct clamp">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">flaky-hook-co… · <span class="f">hook failed</span></span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span><br><span class="w">flaky-hook-confirm-and-dmg-tests</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span><br><span class="w">flaky-hook-confirm-and-dmg-tests</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card hov"><span class="dot failed"></span><span class="ct">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span><span class="tip">check failed <span class="q">in oyez · 4m ago</span><br><span class="w">flaky-hook-confirm-and-dmg-tests</span></span></article></div>
+<div class="case"><span>selected</span> · the ring, and the same tip, for the keyboard</div>
+<div class="cell" style="width: 220px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct clamp">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">3 agents, 1 needs you</span> 12m</span><span class="t">#across-all +1</span></span></article></div>
+<div class="cell" style="width: 220px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 12m</span><span class="ln"><span class="t">#across-all  #commitments</span></span><span class="tip"><span class="w">custom-task-order</span><br><span class="q">3 agents, 1 needs you</span></span></article></div>
+<div class="cell" style="width: 300px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 12m</span><span class="ln"><span class="t">#across-all  #commitments</span></span><span class="tip"><span class="w">custom-task-order</span><br><span class="q">3 agents, 1 needs you</span></span></article></div>
+<div class="cell" style="width: 400px"><article class="card sel"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Drag tasks into your own order</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 12m  <span class="t">#across-all  #commitments</span></span><span class="tip"><span class="w">custom-task-order</span><br><span class="q">3 agents, 1 needs you</span></span></article></div>
+</div>
+<div class="bh"><span>On the oyez board</span> · this vault&#x27;s board, its columns, counts and newest tasks read from its files; this afternoon&#x27;s agents lit on it (this task&#x27;s, two on saved-board-views), and one done card coral, as coral-dots-settle found two</div>
+<div class="win">
+<header class="bar"><span class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span><span class="crumb"><span>oyez</span><span class="sec">154 tasks</span></span></header>
+<div class="body"><aside class="side"><div class="vault">vault</div><nav>
+<a class="on">oyez<span class="sdots"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span></a>
+<a class="">oyez-site</a>
+<a class="">tomo</a>
+<a class="">releases</a>
+<a class="">goldspot</a>
+<a class="">life</a>
+<a class="">misc</a>
+</nav></aside><div class="main"><div class="cols">
+<section class="col"><h2>backlog<span>26</span></h2>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Column states: not started to canceled</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Remove hints that say the obvious</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Wikilinks between tasks, done properly</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Share what you shipped: the weekly card</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Theme tab: light, Match system, size</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Markdown preview typography</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Oyez Display in markdown previews</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Richer markdown syntax colour</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">making a cool video</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Images in task files</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">A hook never inherits a pane&#x27;s secret</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Watcher misses a first change under load</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Drag tasks into your own order</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Agents reach panes in other spaces</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Coral dots that never settle</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">The CLI drives a task&#x27;s space</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Polished sounds, off by default</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Main builds update like a user&#x27;s copy</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">The release&#x27;s cask: no depends_on macos</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">The feed&#x27;s DMG moves to oyez-sh</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">A task file&#x27;s messages reach its agent</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">A gallery of hook examples, app and site</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">oyez start: a hook starts a task&#x27;s agent</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Paintings behind your terminals</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">@oyez in Slack creates a task</span></article>
+</section>
+<section class="col"><h2>ongoing<span>3</span></h2>
+<article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span></span><span class="ct">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="b">needs permission</span> 2m</span></article>
+<article class="card"><span class="dot thinking"></span><span class="ct">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="w">running</span> 14s</span></article>
+<article class="card"><span class="dot idle"></span><span class="ct rest" style="grid-column: 2 / 4">Task notepad</span></article>
+</section>
+<section class="col"><h2>review<span>0</span></h2>
+</section>
+<section class="col"><h2>done<span>125</span></h2>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Brand the README: flag, pitch, oyez.sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">A failed hook&#x27;s status opens its pane</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot failed"></span><span class="ct done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln"><span class="f">hook failed</span></span></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">A failed check&#x27;s output is sent once</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">Bug: sidebar&#x27;s settings button is dead</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct done-t">⌘W closes the done timeline</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<div class="more">117 more</div>
+</section>
+</div></div></div><footer class="status"><span><span class="dot thinking"></span>2 agents working</span><span class="sep">·</span><a><span class="dot waiting"></span>1 waiting on you</a></footer></div>
+</section>
+<section class="dir">
+<div class="bh"><span>Today, on the oyez board</span> · the same board and the same afternoon, for comparison</div>
+<div class="win">
+<header class="bar"><span class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span><span class="crumb"><span>oyez</span><span class="sec">154 tasks</span></span></header>
+<div class="body"><aside class="side"><div class="vault">vault</div><nav>
+<a class="on">oyez<span class="sdots"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span></a>
+<a class="">oyez-site</a>
+<a class="">tomo</a>
+<a class="">releases</a>
+<a class="">goldspot</a>
+<a class="">life</a>
+<a class="">misc</a>
+</nav></aside><div class="main"><div class="cols">
+<section class="col"><h2>backlog<span>26</span></h2>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Column states: not started to canceled</span><span class="ln one"><span class="m">column-states · 1m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Remove hints that say the obvious</span><span class="ln one"><span class="m">obvious-hints · 27m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Wikilinks between tasks, done properly</span><span class="ln one"><span class="m">wikilinks · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Share what you shipped: the weekly card</span><span class="ln one"><span class="m">shipped-card · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Theme tab: light, Match system, size</span><span class="ln one"><span class="m">settings-themes · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Markdown preview typography</span><span class="ln one"><span class="m">preview-typography · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Oyez Display in markdown previews</span><span class="ln one"><span class="m">preview-oyez-display · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Richer markdown syntax colour</span><span class="ln one"><span class="m">markdown-source-col… · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">making a cool video</span><span class="ln one"><span class="m">making-cool-video · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Images in task files</span><span class="ln one"><span class="m">images-in-task-files · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">A hook never inherits a pane&#x27;s secret</span><span class="ln one"><span class="m">hook-secret-not-inh… · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Watcher misses a first change under load</span><span class="ln one"><span class="m">flaky-watch-first-c… · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Drag tasks into your own order</span><span class="ln one"><span class="m">custom-task-order · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Agents reach panes in other spaces</span><span class="ln one"><span class="m">cross-space-panes · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Coral dots that never settle</span><span class="ln one"><span class="m">coral-dots-settle · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">The CLI drives a task&#x27;s space</span><span class="ln one"><span class="m">cli-drives-spaces · 42m ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Polished sounds, off by default</span><span class="ln one"><span class="m">app-sounds · 13h ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Plain view: oyez for a non-tech teammate</span><span class="ln one"><span class="m">plain-view-for-team… · 20h ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Main builds update like a user&#x27;s copy</span><span class="ln one"><span class="m">main-builds-update-l… · 2d ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">The release&#x27;s cask: no depends_on macos</span><span class="ln one"><span class="m">cask-without-depends… · 2d ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">The feed&#x27;s DMG moves to oyez-sh</span><span class="ln one"><span class="m">feed-switches-to-oye… · 2d ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">A task file&#x27;s messages reach its agent</span><span class="ln one"><span class="m">task-messages · 2d ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">A gallery of hook examples, app and site</span><span class="ln one"><span class="m">hooks-gallery · 2d ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">oyez start: a hook starts a task&#x27;s agent</span><span class="ln one"><span class="m">oyez-start · 2d ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Paintings behind your terminals</span><span class="ln one"><span class="m">background-art · 2d ago</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">@oyez in Slack creates a task</span><span class="ln one"><span class="m">slack-bot · 3d ago</span></span></article>
+</section>
+<section class="col"><h2>ongoing<span>3</span></h2>
+<article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span></span><span class="ct clamp">Saved board views: tags and assignees</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m"><span class="w">2 agents, 1 needs you</span> 2m</span></span></article>
+<article class="card"><span class="dot thinking"></span><span class="ct clamp">Card redesign: clear, nothing cut</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln one"><span class="m">card-redesign · <span class="w">running</span> 14s</span></span></article>
+<article class="card"><span class="dot idle"></span><span class="ct clamp" style="grid-column: 2 / 4">Task notepad</span><span class="ln one"><span class="m">task-helper · 2d ago</span></span></article>
+</section>
+<section class="col"><h2>review<span>0</span></h2>
+</section>
+<section class="col"><h2>done<span>125</span></h2>
+<article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">Brand the README: flag, pitch, oyez.sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">A failed hook&#x27;s status opens its pane</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot failed"></span><span class="ct clamp done-t">Syntax colour for YAML and markdown</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">Two tests that fail now and then</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">A failed check&#x27;s output is sent once</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">Bug: sidebar&#x27;s settings button is dead</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<article class="card quiet"><span class="dot done"></span><span class="ct clamp done-t">⌘W closes the done timeline</span><img class="av" src="avatars/david.jpg" alt="xd4v"></article>
+<div class="more">117 more</div>
+</section>
+</div></div></div><footer class="status"><span><span class="dot thinking"></span>2 agents working</span><span class="sep">·</span><a><span class="dot waiting"></span>1 waiting on you</a></footer></div>
+</section>
+<div class="sect"><div class="h2">The ideas weighed</div><div class="sub">from the brief, each drawn above</div></div>
+<div class="prose">
+<p><b>Titles wrap whole.</b> Taken in all three. No title in this vault passes three lines at 220 px: the longest, <code>Clicking task name in title bar should allow renaming</code> (53 characters), takes three. Past five lines, B and C's fifth line fades into the ground over its last half (GPUI's <code>linear_gradient</code>, the one effect here beyond borders and fills), the whole title in the tip and the space's title bar. Drawn in their matrices with a title of 138 characters.</p>
+<p><b>Fewer parts per line.</b> A gives each role its line; B and C keep one line and let the rest go under the pointer.</p>
+<p><b>Parts that drop whole.</b> All three: a part that does not fit goes with its <code>·</code>, the lowest first, and the function in <code>core</code> counts characters, as <code>meta_line::fit</code> does now.</p>
+<p><b>Columns that know what matters.</b> Answered by what a task has rather than by its column's name (B, C): one rule, nothing to learn, and it works for <code>doing</code>, <code>released</code> and <code>canceled</code> as well as for backlog and review.</p>
+</div>
+<div class="sect"><div class="h2">What wrapping costs</div><div class="sub">the 1,000-task scroll stays the gate</div></div>
+<div class="prose">
+<p>Each column is GPUI's <code>list</code>, which already lays out only the cards in view and keeps each card's measured height: today's titles of one or two lines vary it already. A card's height changes with its title, its line or its tags (that one card re-measured, as a change splices its row), or with the column's width (re-measured lazily, as cards come into view). Wrapping is GPUI's text layout, whose shaped lines are kept frame to frame, so a scrolled frame shapes only the cards it reveals, and B and C draw fewer lines at rest than today. What a card shows is a pure function in <code>core</code> over characters, a few parts a card. <code>cargo xtask check --budgets</code> keeps the board at about 1 ms a frame.</p>
+</div>
+<div class="sect"><div class="h2">References</div><div class="sub">what each does for hierarchy, what to take, what to leave</div></div>
+<div class="refs">
+<span>Linear, issue rows and board</span><span>The id sits first on a row and at a card's top left in a quieter tone, and a property shows only when it is set; each view picks its cards' properties in its display options. <b>Take:</b> reference recedes by tone, and an empty property is simply absent. <b>Leave:</b> an icon for each property and coloured labels (a tag here is a word, §6), and a choice each view has to make: oyez makes it.</span>
+<span>Things 3</span><span>A to-do is its title; a note, a checklist or tags show as small marks only when there are some, and a deadline turns red only when it is due. <b>Take:</b> nothing at rest that is not there, and colour only when it matters, as coral is only for failure. <b>Leave:</b> opening in place, which on a board would move every card under it.</span>
+<span>Height</span><span>A list chose which attributes its tasks show, as columns in a list and fields on a card. <b>Take:</b> a card's parts follow where it is. <b>Leave:</b> the setting: B and C get the same result from what a task has.</span>
+<span>Apple's Reminders, the HIG</span><span>A reminder is its title, then one secondary line only for what it has (a date, a note), and done ones recede. The HIG asks for the most important first, the rest revealed as it is needed, and text that wraps rather than truncates where it has to be read. <b>Take:</b> one secondary line; wrapping; the tip as the rest revealed. <b>Leave:</b> nothing.</span>
+<span>Dieter Rams</span><span>"Less, but better": good design is as little design as possible. <b>Take:</b> each part earns its place on the card at rest, or leaves it and says where it went. <b>Leave:</b> nothing; the pulse, the breathing dot, is ours.</span>
+<span>What none of them does</span><span>Their cards show a record: what someone set the last time they touched it. oyez's shows a process. The dot is live, from the agent's own hooks, and the line says what it is doing this second and whether it is stuck on you. Nothing on their cards changes while you watch; on ours, it is the first thing you see.</span>
+</div>
+<div class="sect"><div class="h2">Open, for David</div><div class="sub">calls a kept direction needs</div></div>
+<div class="prose">
+<p><b>1 · An agent's turn over, not yet seen.</b> B and C say <code>finished 3m</code>, the banner's word (<code>pi finished</code>), so a blue card says whether its agent is stuck or done. Or only the blue dot, the time in the tip, as today.</p>
+<p><b>2 · C: a review card at rest recedes</b> with the others. Keep it so, or light titles in a column whose hooks ran (its checks passed), without naming review.</p>
+<p><b>3 · ⌘L on a selected card copies its id</b>: new on the board; in a space it copies a tab's address.</p>
+<p><b>4 · Every tag, whole</b>, wrapping to the next line, in place of <code>#web +2</code>.</p>
+<p><b>5 · The fade past five lines</b>, or no cap at all: a title as long as its writer made it.</p>
+</div>
+</div>
+</body>
+</html>
