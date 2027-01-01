@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::time::SystemTime;
 
 use crate::agents::{Agents, Lit};
+use crate::board::{ColumnState, Pie};
 use crate::card::Part;
 use crate::checks::Card;
 use crate::date;
@@ -18,6 +19,9 @@ pub struct ColumnView {
     pub name: String,
     /// Done or canceled (`BoardConfig::is_finished`): its cards quiet.
     pub finished: bool,
+    /// Its state drawn (`BoardConfig::pies`): before its name, and the dot of a card in it with no
+    /// agent live.
+    pub pie: Pie,
     pub rows: Vec<RowView>,
 }
 
@@ -45,6 +49,9 @@ pub struct RowView {
     /// The `# heading`, or the id when there is none.
     pub title: String,
     pub state: RowState,
+    /// Its column's pie: its dot while no agent is live in it and nothing runs or failed there
+    /// (`Idle`, `Done`), as its column's header draws it.
+    pub pie: Pie,
     /// Its agents' dots when it has several, stacked where its one dot sits (`TaskAgents::dots`);
     /// empty with one agent or none, its dot `state`.
     pub agents: Vec<Lit>,
@@ -90,11 +97,21 @@ pub fn columns(
     // Newest change first; a tie, or no time at all, by id.
     tasks.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.id.cmp(&b.id)));
     let config = board.config();
-    let states: Vec<_> = names.iter().map(|name| config.state_of(name)).collect();
+    let (all_states, all_pies) = (config.states(), config.pies());
+    // `no status` is none of the board's columns: not started, an empty ring.
+    let at = |name: &str| config.columns.iter().position(|column| column == name);
+    let states: Vec<_> =
+        names.iter().map(|name| at(name).map_or(ColumnState::NotStarted, |at| all_states[at])).collect();
+    let pies: Vec<_> = names.iter().map(|name| at(name).map_or(Pie::Empty, |at| all_pies[at])).collect();
     let mut columns: Vec<ColumnView> = names
         .iter()
-        .zip(&states)
-        .map(|(name, state)| ColumnView { name: name.to_string(), finished: state.is_finished(), rows: Vec::new() })
+        .zip(states.iter().zip(&pies))
+        .map(|(name, (state, pie))| ColumnView {
+            name: name.to_string(),
+            finished: state.is_finished(),
+            pie: *pie,
+            rows: Vec::new(),
+        })
         .collect();
     for task in tasks {
         let column = board.column_of(task);
@@ -169,6 +186,7 @@ pub fn columns(
             id: task.id.clone(),
             title: task.title.clone().unwrap_or_else(|| task.id.to_string()),
             state,
+            pie: pies[index],
             agents: working.dots(),
             assignee: task.assignee.clone(),
             tags: task.tags.clone(),
@@ -549,9 +567,17 @@ mod tests {
             columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &|_, _| None);
         let finished: Vec<_> = columns.iter().map(|column| column.finished).collect();
         assert_eq!(finished, [false, false, true, true]);
+        use crate::board::Pie;
+        let pies: Vec<_> = columns.iter().map(|column| column.pie).collect();
+        assert_eq!(
+            pies,
+            [Pie::Empty, Pie::Share { filled: 1, of: 2 }, Pie::Full, Pie::Struck],
+            "its header's, and its cards'"
+        );
         let (going, shipped, dropped) = (&columns[1].rows[0], &columns[2].rows[0], &columns[3].rows[0]);
         assert_eq!((going.state, shipped.state, dropped.state), (RowState::Idle, RowState::Done, RowState::Done));
         assert_eq!(dropped.aside, ["canceled 2h ago"], "finished, and when, in its tip");
+        assert_eq!((going.pie, dropped.pie), (Pie::Share { filled: 1, of: 2 }, Pie::Struck), "a card has its column's");
     }
 
     #[test]

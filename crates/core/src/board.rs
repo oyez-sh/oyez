@@ -77,6 +77,31 @@ impl ColumnState {
     }
 }
 
+/// How a column's state is drawn (`oyez-board`): before its name in its header, and as the dot of
+/// a card in it while no agent is live there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pie {
+    /// Not started: an empty ring.
+    Empty,
+    /// Started: a ring filled `filled / of`.
+    Share { filled: usize, of: usize },
+    /// Done: full.
+    Full,
+    /// Canceled: a ring struck through.
+    Struck,
+}
+
+impl Pie {
+    /// How much of it is filled, 0 to 1.
+    pub fn share(self) -> f32 {
+        match self {
+            Pie::Empty | Pie::Struck => 0.0,
+            Pie::Share { filled, of } => filled as f32 / of.max(1) as f32,
+            Pie::Full => 1.0,
+        }
+    }
+}
+
 /// Names that say a column is canceled, wherever it sits.
 const CANCELED_NAMES: [&str; 2] = ["canceled", "cancelled"];
 /// Names that say a column is started, even first on its board.
@@ -145,6 +170,27 @@ impl BoardConfig {
             }
         };
         states.into_iter().enumerate().map(|(at, state)| state.unwrap_or_else(|| by_name(at))).collect()
+    }
+
+    /// Each column's pie, in its order.
+    /// A started column is filled by its place among the board's started columns only: the kth of
+    /// n is `k / (n + 1)`, so each step is the same share and none is full, full being done.
+    pub fn pies(&self) -> Vec<Pie> {
+        let states = self.states();
+        let of = states.iter().filter(|state| **state == ColumnState::Started).count() + 1;
+        let mut filled = 0;
+        states
+            .into_iter()
+            .map(|state| match state {
+                ColumnState::NotStarted => Pie::Empty,
+                ColumnState::Started => {
+                    filled += 1;
+                    Pie::Share { filled, of }
+                }
+                ColumnState::Done => Pie::Full,
+                ColumnState::Canceled => Pie::Struck,
+            })
+            .collect()
     }
 
     /// The state of `column`: not started for one this board does not have.
@@ -712,6 +758,24 @@ mod tests {
         assert_eq!(delete_column(after, "canceled").unwrap(), "columns: [todo, done]\n");
         let two = "columns: [todo, done, released]\n";
         assert_eq!(delete_column(two, "done").unwrap(), "columns: [todo, released]\n", "another is done");
+    }
+
+    #[test]
+    fn a_started_column_s_pie_is_its_place_among_the_started_columns_only() {
+        use Pie::{Empty, Full, Share, Struck};
+        let pies = |columns: &str| BoardConfig::from_raw(&format!("columns: [{columns}]\n")).unwrap().pies();
+        let share = |filled, of| Share { filled, of };
+        assert_eq!(pies("todo, doing, done"), [Empty, share(1, 2), Full], "one: half");
+        assert_eq!(pies("backlog, ongoing, review, done, canceled"), [Empty, share(1, 3), share(2, 3), Full, Struck]);
+        assert_eq!(
+            pies("triage, building, testing, review, staging, done"),
+            [Empty, share(1, 5), share(2, 5), share(3, 5), share(4, 5), Full],
+            "four: each step the same share, none full"
+        );
+        let before = pies("backlog, ongoing, review, canceled, done");
+        assert_eq!(before, [Empty, share(1, 3), share(2, 3), Struck, Full], "canceled anywhere changes no started pie");
+        assert_eq!(share(2, 3).share(), 2.0 / 3.0);
+        assert_eq!((Empty.share(), Full.share(), Struck.share()), (0.0, 1.0, 0.0));
     }
 
     #[test]

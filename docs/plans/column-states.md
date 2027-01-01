@@ -1,9 +1,7 @@
 # Column states: not started to canceled
 
-Status: the states are built (core, releases, the timeline, the quiet columns, light folders,
-starting assigns, `list_boards`); the pie in the column header, a card's dot following its
-column, and **State ▸** in the column menu wait on `card-redesign`, which reworks the card and
-the header they are drawn in (David, 1 January 2027).
+Status: built (1 January 2027): the states, everything that read "the last column", the pie in
+each column's header, a card's dot following its column, and **State ▸** in the column menu.
 
 The task is `column-states` on the `oyez` board; its spec is the long form of this page. The
 drawings are kept by David (1 January 2027): `mockups/oyez-board.html` (the board, the steps, the
@@ -56,14 +54,14 @@ words in decisions.md said "the last column's".
 a column's name and place already give it is never written: choosing it takes its line out, so a
 board's file says only what it must.
 
-## Still to build (after `card-redesign`)
+## The pie (`board::Pie`, `app::pie`)
 
-- **The pie** before each column's name, 7 px, centred on the name's x-height, in the header's
-  grey: an empty ring (not started), a started column's share `k / (n + 1)` among the board's
-  started columns only, full (done), a ring struck through corner to corner (canceled). The ring
+- **Before each column's name,** 7 px (`layout::PIE`), centred on the name's x-height
+  (`layout::PIE_DROP` under the line's centre), in the header's grey: an empty ring (not
+  started), a started column's share `k / (n + 1)` among the board's started columns only
+  (`BoardConfig::pies`), full (done), a ring struck through corner to corner (canceled). The ring
   and the disc are a round div, bordered or filled; the wedge and the stroke are a path painted in
-  a canvas (`gpui::PathBuilder`, `arc_to`), so any step is one path. Its share is pure
-  (`core`), tested for 1, 2 and 4 started columns.
+  a canvas (`gpui::PathBuilder`, `arc_to`), so any step is one path.
 - **A card with no agent live takes its column's pie as its dot,** at the dot's 6 px: a card's dot
   is its agents' while one is live, violet or coral while its hooks run or failed, else its
   column's state. The idle ring's grey while the column is not finished, the quiet grey once it is.

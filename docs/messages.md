@@ -740,6 +740,9 @@ elsewhere.
 - `{name} stays`
 - `{column}'s layout kept`
 - `tasks landing in {column}: {words}`
+- `{column} is {words} now`
+  > parked is canceled now
+- `{column}'s state kept`
 - `board.yml not opened`
 - `repos.yml not opened`
 - `views.yml not opened`
