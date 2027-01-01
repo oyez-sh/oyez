@@ -453,7 +453,9 @@ pub fn prepare(root: &Path, machine: &Machine, run: &Run) -> Prepared {
         return Prepared { hooks, places: Vec::new(), runner: runner(Vec::new()), trouble };
     }
     let (plan, _, _) = task_folder::make(root, machine, &run.board, &run.task, &run.repos);
-    let env = task_folder::env(root, &run.board, &run.task, &plan).into_iter().collect();
+    // Its ports, given now if it never opened; none to give is its space's to say.
+    let port = crate::ports::of_task(&machine.ports, root, &run.task).ok();
+    let env = task_folder::env(root, &run.board, &run.task, &plan, port).into_iter().collect();
     Prepared { hooks, places: places(&plan), runner: runner(env), trouble }
 }
 

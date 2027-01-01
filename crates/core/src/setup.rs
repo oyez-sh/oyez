@@ -118,6 +118,8 @@ pub struct Setup<'a> {
     pub repos_file: &'a str,
     /// The agent that starts once it ends (`oyez setup --starting`), said not started when it fails.
     pub starting: Option<&'a str>,
+    /// The first of the task's ports (`OYEZ_PORT`), said once, as what it lacks is.
+    pub ports: Option<u16>,
 }
 
 /// What a setup came to: how many commands failed.
@@ -171,8 +173,9 @@ pub fn ended_line(ink: &Ink, ended: &Ended) -> (String, bool) {
 /// a command not `trusted` asked about first (`ask`), skipped on no; a copy stopping at its first
 /// failure, the others going on. Then, for each copy, what its checkout has that it lacks
 /// (`lacks`), and the `oyez link` line that links one for every task; `oyez setup` again after a
-/// failure. What went wrong before any of it (`trouble`: a copy that could not be made, a line of
-/// `repos.yml` left out) is said first, in coral. Nothing to say, nothing written.
+/// failure; the task's ports (`ports`), once. What went wrong before any of it (`trouble`: a copy
+/// that could not be made, a line of `repos.yml` left out) is said first, in coral. Nothing to
+/// say, nothing written.
 pub fn run(
     setup: &Setup,
     ink: &Ink,
@@ -182,7 +185,7 @@ pub fn run(
     mut lacks: impl FnMut(&Copy) -> Vec<String>,
     out: &mut dyn Write,
 ) -> std::io::Result<Done> {
-    let Setup { copies, trouble, repos_file, starting } = setup;
+    let Setup { copies, trouble, repos_file, starting, ports } = setup;
     let Ink { secondary, failed, reset, .. } = ink;
     let bar = bar(ink);
     let mut done = Done::default();
@@ -233,6 +236,11 @@ pub fn run(
     }
     // How it works, every time a task's copies are set up: the command, and the file to open.
     if !copies.is_empty() {
+        if let Some(port) = ports {
+            let last = port.saturating_add(crate::ports::BLOCK - 1);
+            let name = crate::ports::NAME;
+            after.push_str(&format!("{bar} {secondary}ports {port} to {last} are this task's:{reset} ${name}\n"));
+        }
         let link = match &example {
             Some(file) => format!("{secondary}link one into every task's copy:{reset} oyez link {file}"),
             None => format!("{secondary}link a file of your checkout into every task's copy:{reset} oyez link <file>"),
@@ -272,15 +280,26 @@ pub fn link_line(file: &str) -> String {
     }
 }
 
+/// What `oyez setup` sets up for a task: its copies, what went wrong on the way, to say, and its
+/// ports' first (`OYEZ_PORT`).
+#[derive(Clone, Debug)]
+pub struct OfTask {
+    pub copies: Vec<Copy>,
+    pub trouble: Vec<String>,
+    pub port: Option<u16>,
+}
+
 /// A task's copies, made where they are missing (only adding, as opening its space does), each
-/// with its setup; and what went wrong on the way, to say: what `oyez setup` sets up. `reference`
-/// names the task as `oyez` does (an id, `board/id`, or its branch). Disk and git.
+/// with its setup; what went wrong on the way; and its ports: `pane`'s, those its pane was given,
+/// else those it holds on this Mac, given now when it has none. `reference` names the task as
+/// `oyez` does (an id, `board/id`, or its branch). Disk and git.
 pub fn of_task(
     root: &std::path::Path,
     machine: &crate::machine::Machine,
     reference: &str,
     home: Option<&std::path::Path>,
-) -> Result<(Vec<Copy>, Vec<String>), String> {
+    pane: Option<u16>,
+) -> Result<OfTask, String> {
     let vault = crate::vault::Vault::load(root).map_err(|e| say!("The vault could not be read: {e}."))?;
     let (board, task) = vault.resolve(reference).map_err(|e| say!("{reference}: {e}"))?;
     let (plan, folder, _) = crate::task_folder::make(root, machine, board.name(), &task.id, &task.repos);
@@ -294,9 +313,13 @@ pub fn of_task(
     }));
     let file = crate::repos_file::FILE;
     trouble.extend(repos.bad.iter().map(|(line, why)| say!("{file} line {line}: {why}")));
+    let port = match pane {
+        Some(port) => Some(port),
+        None => crate::ports::of_task(&machine.ports, root, &task.id).map_err(|why| trouble.push(why)).ok(),
+    };
     // A copy that could not be made has nothing to set up: said above.
     let copies = copies(&plan, &repos, home).into_iter().filter(|copy| copy.dir.is_dir()).collect();
-    Ok((copies, trouble))
+    Ok(OfTask { copies, trouble, port })
 }
 
 /// The largest file offered for linking: secrets and configs are small; caches and databases are not.
@@ -370,7 +393,7 @@ mod tests {
         let mut out = Vec::new();
         let mut ran = Vec::new();
         let done = run(
-            &Setup { copies, trouble: &[], repos_file: "~/v/repos.yml", starting: None },
+            &Setup { copies, trouble: &[], repos_file: "~/v/repos.yml", starting: None, ports: None },
             &Ink::plain(),
             trusted,
             |_, _, out| {
@@ -472,8 +495,13 @@ mod tests {
         let run_with = |exit: i32| {
             let mut out = Vec::new();
             let copies = [copy("api", &["npm install"])];
-            let setup =
-                Setup { copies: &copies, trouble: &[], repos_file: "~/v/repos.yml", starting: Some("Claude Code") };
+            let setup = Setup {
+                copies: &copies,
+                trouble: &[],
+                repos_file: "~/v/repos.yml",
+                starting: Some("Claude Code"),
+                ports: None,
+            };
             run(
                 &setup,
                 &Ink::plain(),
@@ -526,7 +554,13 @@ mod tests {
         let trouble = ["repos.yml line 3: its commands go under `setup:`".to_string()];
         let ink = Ink { failed: "<coral>".into(), ..Ink::plain() };
         run(
-            &Setup { copies: &[copy("api", &[])], trouble: &trouble, repos_file: "~/v/repos.yml", starting: None },
+            &Setup {
+                copies: &[copy("api", &[])],
+                trouble: &trouble,
+                repos_file: "~/v/repos.yml",
+                starting: None,
+                ports: None,
+            },
             &ink,
             |_, _| true,
             |_, _, _| Answer::Yes,
@@ -554,6 +588,28 @@ mod tests {
     }
 
     #[test]
+    fn its_ports_are_said_once_with_the_variable_that_holds_them() {
+        let mut out = Vec::new();
+        let setup = Setup {
+            copies: &[copy("api", &[])],
+            trouble: &[],
+            repos_file: "~/v/repos.yml",
+            starting: None,
+            ports: Some(41230),
+        };
+        run(&setup, &Ink::plain(), |_, _| true, |_, _, _| Answer::Yes, |_, _| ended(0, 0), |_| vec![], &mut out)
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "\u{258d} ports 41230 to 41239 are this task's: $OYEZ_PORT\n",
+                "\u{258d} link a file of your checkout into every task's copy: oyez link <file>\n",
+                "\u{258d} how each repo's copy is set up: ~/v/repos.yml\n\n"
+            )
+        );
+    }
+
+    #[test]
     fn a_task_with_no_copy_writes_nothing() {
         let (out, _, _) = said(&[], |_, _| true, Answer::Yes, &[], &[]);
         assert_eq!(out, "");
@@ -564,7 +620,13 @@ mod tests {
         let mut out = Vec::new();
         let ink = Ink::terminal();
         run(
-            &Setup { copies: &[copy("api", &["false"])], trouble: &[], repos_file: "~/v/repos.yml", starting: None },
+            &Setup {
+                copies: &[copy("api", &["false"])],
+                trouble: &[],
+                repos_file: "~/v/repos.yml",
+                starting: None,
+                ports: None,
+            },
             &ink,
             |_, _| true,
             |_, _, _| Answer::Yes,

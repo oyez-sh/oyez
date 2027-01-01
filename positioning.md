@@ -32,7 +32,8 @@ hand, and that grows with every agent they add:
 
 - **A copy of the code for each agent**, or two agents trip over each other's changes: a git
   worktree (which few developers know and fewer like), its dependencies installed, its `.env`
-  copied, cleaned up once merged; for each repo the task touches, when it spans several.
+  copied, a port for its dev server that no other task's takes, cleaned up once merged; for each
+  repo the task touches, when it spans several.
 - **A terminal for each task**, and nine tabs, four of them called zsh: which one belonged to which
   task lives in their head.
 - **Noticing which agent waits on you:** which one finished, which one is stuck on a permission
@@ -142,7 +143,8 @@ feature list.
 _The task is the unit of work, not the tab_ (§1). Opening a task opens its space: terminal panes,
 its markdown file, a worktree on `task/<id>` for each repo it touches, set up as your `repos.yml`
 says before your shell starts: dependencies installed, `.env` linked, and the ignored files the
-copy still lacks named (§5).
+copy still lacks named; and ten ports of its own, `$OYEZ_PORT`, free on this Mac and the same each
+time it opens, so five dev servers never fight over 3000 (§5).
 
 - Agents run in real terminal panes. You type `claude`, `codex` or `pi` and use them exactly as
   you do today. oyez never starts or prompts one of its own accord (§3); setting up a new vault,

@@ -290,6 +290,34 @@ pub fn is_done(vault: &Vault, board: &str, task: &TaskId) -> bool {
     vault.board(board).is_some_and(|board| board.task(task).is_some_and(|task| finished(board, task)))
 }
 
+/// Which tasks keep their ports after a pass (decisions.md §5): each in the vault, unless it is
+/// finished with no copy left (`light`: the pass's done tasks whose folder holds none now, or
+/// never did) and not `busy` since. Read on the UI thread, where spaces open; asked off it, as the
+/// ports are given back.
+#[derive(Clone, Debug, Default)]
+pub struct PortsKept {
+    kept: std::collections::HashSet<String>,
+    /// The vault showed no task (one that could not be read shows none): none is given back.
+    none_shown: bool,
+}
+
+impl PortsKept {
+    pub fn new(vault: &Vault, light: &[TaskId], busy: impl Fn(&TaskId) -> bool) -> PortsKept {
+        let mut kept = std::collections::HashSet::new();
+        for board in vault.boards() {
+            let tasks = board.tasks().filter(|task| !light.contains(&task.id) || busy(&task.id));
+            kept.extend(tasks.map(|task| task.id.to_string()));
+        }
+        let none_shown = vault.boards().all(|board| board.tasks().next().is_none());
+        PortsKept { kept, none_shown }
+    }
+
+    /// Whether `task`, as the ports file names it, keeps its ports.
+    pub fn keeps(&self, task: &str) -> bool {
+        self.none_shown || self.kept.contains(task)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,6 +349,28 @@ mod tests {
 
     fn task(id: &str) -> TaskId {
         TaskId::parse(id).unwrap()
+    }
+
+    #[test]
+    fn a_finished_task_with_no_copy_left_gives_its_ports_back_and_so_does_one_gone() {
+        let vault = Vault::from_raw([
+            ("boards/core/board.yml", "columns: [todo, done]\n"),
+            ("boards/core/landed.md", "---\nstatus: done\n---\n"),
+            ("boards/core/kept.md", "---\nstatus: done\n---\n"),
+            ("boards/core/reopened.md", "---\nstatus: done\n---\n"),
+            ("boards/core/doing.md", "---\nstatus: todo\n---\n"),
+        ]);
+        let light = [task("landed"), task("reopened")];
+        let kept = PortsKept::new(&vault, &light, |busy| *busy == task("reopened"));
+        let keeps = |id: &str| kept.keeps(id);
+        assert!(!keeps("landed"), "finished, its copy gone");
+        assert!(keeps("kept"), "its copy stays: its work has not landed");
+        assert!(keeps("reopened"), "its space opened since");
+        assert!(keeps("doing"));
+        assert!(!keeps("deleted"), "no longer in the vault");
+        assert!(!keeps("not a task/"), "nothing a task is named");
+        let unread = Vault::from_raw([("boards/core/board.yml", "columns: [todo, done]\n")]);
+        assert!(PortsKept::new(&unread, &[], |_| false).keeps("deleted"), "a vault showing no task takes none back");
     }
 
     #[test]

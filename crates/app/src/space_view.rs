@@ -164,8 +164,8 @@ pub struct SpaceView {
     saving: Option<Saving>,
     /// What went wrong saving or restoring, for the status bar.
     trouble: Option<SharedString>,
-    /// The task's environment (`TASK_ID`, `TASK_FILE`, `TASK_DIR`, `BOARD`, `OYEZ_VAULT`), for every
-    /// program.
+    /// The task's environment (`TASK_ID`, `TASK_FILE`, `TASK_DIR`, `BOARD`, `OYEZ_VAULT`,
+    /// `OYEZ_PORT`), for every program.
     env: HashMap<String, String>,
     /// Where its task's folder was and is now, each time its task went to another board: what it
     /// saves from then on is where its folder went (its files read through the link left there).

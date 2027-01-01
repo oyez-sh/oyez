@@ -65,17 +65,22 @@ fn a_task_s_copies_are_made_and_come_with_their_setup_and_what_went_wrong() {
         clones: root.join("repos.json"),
         login_shell: None,
         hook_defaults: root.join("hooks.yml"),
+        ports: root.join("ports.json"),
         found_in: None,
     };
     let clones = oyez_core::task_folder::Clones::from([("github.com/org/api".to_string(), api.clone())]);
     oyez_core::task_folder::save_clones(&machine.clones, &clones).unwrap();
-    let (copies, trouble) = oyez_core::setup::of_task(&vault, &machine, "task/fix", Some(&home)).unwrap();
+    let of_task = |pane| oyez_core::setup::of_task(&vault, &machine, "task/fix", Some(&home), pane).unwrap();
+    let oyez_core::setup::OfTask { copies, trouble, port } = of_task(None);
+    let port = port.expect("its ports, given as it is set up");
+    assert_eq!(of_task(None).port, Some(port), "the same each time");
+    assert_eq!(of_task(Some(41990)).port, Some(41990), "its pane's, as the app gave them");
     assert_eq!(copies.len(), 1);
     assert!(copies[0].dir.join("README").is_file(), "the copy made");
     assert_eq!(copies[0].setup[0].cmd, "npm install");
     assert_eq!(copies[0].main_checkout, api);
     assert!(trouble.iter().any(|why| why.starts_with("org/gone is not on this Mac")), "{trouble:?}");
     assert!(trouble.iter().any(|why| why.contains("repos.yml line 3")), "{trouble:?}");
-    assert!(oyez_core::setup::of_task(&vault, &machine, "nothing", None).is_err(), "no such task: said");
+    assert!(oyez_core::setup::of_task(&vault, &machine, "nothing", None, None).is_err(), "no such task: said");
     std::fs::remove_dir_all(&root).unwrap();
 }

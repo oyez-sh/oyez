@@ -677,22 +677,27 @@ pub fn sweep_links(work: &Path) {
 }
 
 /// A task's environment, for its panes and its hooks: `TASK_ID`, `TASK_FILE`, `TASK_DIR`,
-/// `TASK_BRANCH` (its name cleaned up for git where it must be), `BOARD`, and the vault it is in,
-/// for `oyez` and `oyez mcp` run there (decisions.md §10).
-pub fn env(root: &Path, board: &str, task: &TaskId, plan: &Plan) -> HashMap<String, String> {
-    HashMap::from([
+/// `TASK_BRANCH` (its name cleaned up for git where it must be), `BOARD`, the vault it is in, for
+/// `oyez` and `oyez mcp` run there (decisions.md §10), and its ports' first, `OYEZ_PORT`, when it
+/// has them (decisions.md §5).
+pub fn env(root: &Path, board: &str, task: &TaskId, plan: &Plan, port: Option<u16>) -> HashMap<String, String> {
+    let mut env = HashMap::from([
         ("TASK_ID".to_string(), task.to_string()),
         ("TASK_FILE".to_string(), root.join(crate::vault::task_path(board, task)).to_string_lossy().into_owned()),
         ("TASK_DIR".to_string(), plan.dir.to_string_lossy().into_owned()),
         ("TASK_BRANCH".to_string(), plan.branch.clone()),
         ("BOARD".to_string(), board.to_string()),
         ("OYEZ_VAULT".to_string(), root.to_string_lossy().into_owned()),
-    ])
+    ]);
+    if let Some(port) = port {
+        env.insert(crate::ports::NAME.to_string(), port.to_string());
+    }
+    env
 }
 
 /// Makes a task's folder and worktrees (git: off the UI thread), and reads its space's layout,
-/// its panes falling back to where the task's work is: the task's environment, and how its folder
-/// stands.
+/// its panes falling back to where the task's work is: the task's environment, its ports with it,
+/// and how its folder stands.
 pub fn open(
     root: &Path,
     machine: &Machine,
@@ -700,8 +705,15 @@ pub fn open(
     task: &TaskId,
     repos: &[String],
 ) -> (Result<crate::space_file::SavedSpace, crate::state::StateFileError>, HashMap<String, String>, Folder) {
-    let (plan, folder, fallback) = make(root, machine, board, task, repos);
-    let env = env(root, board, task, &plan);
+    let (plan, mut folder, fallback) = make(root, machine, board, task, repos);
+    let port = match crate::ports::of_task(&machine.ports, root, task) {
+        Ok(port) => Some(port),
+        Err(why) => {
+            folder.troubles.push(Trouble::new(why));
+            None
+        }
+    };
+    let env = env(root, board, task, &plan, port);
     (crate::space_file::load_to_reopen(root, task, &fallback), env, folder)
 }
 
@@ -784,13 +796,15 @@ mod tests {
         let notes = TaskId::parse("My notes").unwrap();
         let plan = plan_for(Path::new("/w"), "core", &notes);
         assert_eq!(plan.branch, "task/my-notes", "a name git takes");
-        let env = env(Path::new("/v"), "core", &notes, &plan);
+        let env = env(Path::new("/v"), "core", &notes, &plan, Some(41230));
         assert_eq!((env["TASK_ID"].as_str(), env["TASK_BRANCH"].as_str()), ("My notes", "task/my-notes"));
         assert_eq!(env["TASK_FILE"], "/v/boards/core/My notes.md");
+        assert_eq!(env["OYEZ_PORT"], "41230", "its own ports");
+        assert!(!super::env(Path::new("/v"), "core", &notes, &plan, None).contains_key("OYEZ_PORT"), "none: not set");
         let readme = TaskId::parse("core/README").unwrap();
         let plan = plan_for(Path::new("/w"), "core", &readme);
         assert_eq!((plan.dir.as_path(), plan.branch.as_str()), (Path::new("/w/core/README"), "task/core-readme"));
-        assert_eq!(super::env(Path::new("/v"), "core", &readme, &plan)["TASK_FILE"], "/v/boards/core/README.md");
+        assert_eq!(super::env(Path::new("/v"), "core", &readme, &plan, None)["TASK_FILE"], "/v/boards/core/README.md");
     }
 
     fn plan_for(root: &Path, board: &str, task: &TaskId) -> Plan {

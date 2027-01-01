@@ -50,7 +50,9 @@ hooks:
 Never run a hook to try it: oyez asks the person before each one first runs.
 
 **`repos.yml`**, at the vault's root: how a task's copy of each repo gets ready before its shell
-starts. `$MAIN_CHECKOUT` is the person's own checkout of the repo.
+starts. `$MAIN_CHECKOUT` is the person's own checkout of the repo. `$OYEZ_PORT` is the first of
+the task's ten ports, free on this Mac and its own: where a web app's server goes
+(`echo "PORT=$OYEZ_PORT" > .env.local`), so two tasks never fight over 3000.
 
 ```yaml
 github.com/acme/api:

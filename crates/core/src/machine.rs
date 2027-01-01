@@ -18,6 +18,8 @@ pub struct Machine {
     pub login_shell: Option<PathBuf>,
     /// The app's default hooks (`hooks.yml` in oyez's folder).
     pub hook_defaults: PathBuf,
+    /// The ports each task holds on this Mac, whatever its vault (`ports.json` in oyez's folder).
+    pub ports: PathBuf,
     /// Where clones are found without being linked: your home folder.
     pub found_in: Option<PathBuf>,
 }
@@ -49,6 +51,7 @@ impl Machine {
             clones: support.join("repos.json"),
             login_shell: Some(your_shell()),
             hook_defaults: support.join("hooks.yml"),
+            ports: support.join("ports.json"),
             found_in: home,
         }
     }

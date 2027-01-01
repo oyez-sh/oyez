@@ -2013,12 +2013,14 @@ impl Workspace {
 
     /// A pass keeping task folders light (`docs/plans/light-task-folders.md`): each done task's
     /// copies, unless it is busy, go once its work has landed; what it freed is said in the status
-    /// bar. Git and the disk off the UI thread, one task at a time.
+    /// bar. Then a finished task with no copy left, and one no longer in the vault, gives its
+    /// ports back (decisions.md §5). Git and the disk off the UI thread, one task at a time.
     fn lighten_copies(&mut self, cx: &mut Context<Self>) -> Task<()> {
         let done = lighten::done_tasks(self.model.read(cx).vault(), |task| self.busy(task));
-        let work = self.machine.work.clone();
+        let (work, ports) = (self.machine.work.clone(), self.machine.ports.clone());
         cx.spawn(async move |this, cx| {
             let mut report = lighten::Report::default();
+            let mut light = Vec::new();
             for (board, task) in done {
                 // Claimed here, where spaces open and moves start, so one that starts after waits
                 // for its copies to have gone and makes them again; busy or moved back since the
@@ -2036,11 +2038,29 @@ impl Workspace {
                     let (work, task) = (work.clone(), task.clone());
                     async move {
                         let outcomes = lighten::lighten_task(&work, &board, &task);
+                        let left = task_folder::copies(&task_folder::dir(&work, &board, &task));
                         drop(claim);
-                        outcomes
+                        (outcomes, left.is_empty())
                     }
                 });
-                report.add(&lightening.await);
+                let (outcomes, no_copy) = lightening.await;
+                report.add(&outcomes);
+                if no_copy {
+                    light.push(task);
+                }
+            }
+            // Which keep their ports, read where spaces open: one opened since keeps its own.
+            let kept = this.update(cx, |workspace, cx| {
+                let model = workspace.model.read(cx);
+                let kept = lighten::PortsKept::new(model.vault(), &light, |task| workspace.busy(task));
+                (model.root().to_path_buf(), kept)
+            });
+            if let Ok((root, kept)) = kept {
+                // What cannot be read keeps every block: given back the next pass.
+                let given_back = cx.background_executor().spawn(async move {
+                    let _ = oyez_core::ports::give_back(&ports, &root, |task| kept.keeps(task));
+                });
+                given_back.await;
             }
             if let Some(said) = report.said() {
                 let _ = this.update(cx, |workspace, cx| {
@@ -2049,6 +2069,30 @@ impl Workspace {
                 });
             }
         })
+    }
+
+    /// Says once, as you come to `task`'s space, one of its ports (`env`'s `OYEZ_PORT`) that
+    /// something outside the task listens on. Looked at off the UI thread, after the space has
+    /// opened, so `lsof` never slows it; a space started behind the window, or left meanwhile, has
+    /// no "this task" to say it of.
+    fn say_ports_taken(&mut self, task: &TaskId, env: &HashMap<String, String>, cx: &mut Context<Self>) {
+        let port = env.get(oyez_core::ports::NAME).and_then(|port| port.parse::<u16>().ok());
+        let (Some(port), Some(folder)) = (port, env.get("TASK_DIR").map(PathBuf::from)) else { return };
+        if self.current() != &Location::Space(task.clone()) {
+            return;
+        }
+        let taken = cx.background_executor().spawn(async move { oyez_core::ports::taken(port, &folder) });
+        let task = task.clone();
+        cx.spawn(async move |this, cx| {
+            let Some(said) = taken.await else { return };
+            let _ = this.update(cx, |workspace, cx| {
+                if workspace.current() == &Location::Space(task) {
+                    workspace.say(Note::Done { said, failed: None }, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Whether `task`'s copies are in use: its space open or starting, its move's hooks running,
@@ -2934,6 +2978,7 @@ impl Workspace {
                 let model = workspace.model.clone();
                 let to_start = workspace.to_start.remove(&task);
                 let start = to_start.as_ref().map(|to_start| (to_start.harness, to_start.line.clone()));
+                workspace.say_ports_taken(&task, &env, cx);
                 let opened = crate::space_view::Opened { loaded, env, diff, histories, earlier, setup, start };
                 let space = cx.new(|cx| SpaceView::reopen(None, store, model, opened, window, cx));
                 // The status bar reads the space, and the agents what it shows: both follow it.
@@ -3452,6 +3497,7 @@ mod tests {
             clones: vault.0.join("clones.json"),
             login_shell: None,
             hook_defaults: vault.0.join("hooks.yml"),
+            ports: vault.0.join("ports.json"),
             found_in: None,
         };
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(model, machine, start, window, cx));
@@ -4310,6 +4356,35 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_task_opens_with_its_ports_and_one_taken_outside_it_is_said_once(cx: &mut TestAppContext) {
+        use oyez_core::ports::{self, BLOCK, FIRST, LAST};
+        let vault = TempDir::vault(FILES);
+        // Its block, kept from before; something outside the task listens on it meanwhile.
+        let free = |start: u16| (start..start + BLOCK).all(|port| !ports::in_use(port));
+        // From the top: the other tests give from the bottom, probing as they go.
+        let port = (FIRST..LAST).step_by(BLOCK.into()).rev().find(|&start| free(start)).unwrap();
+        let held = format!(
+            "{{\"schema\":1,\"tasks\":[{{\"vault\":{:?},\"task\":\"export-md\",\"port\":{port}}}]}}\n",
+            vault.0
+        );
+        std::fs::write(vault.0.join("ports.json"), held).unwrap();
+        let _outside = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let (workspace, cx) = workspace(cx, &vault, None);
+        workspace.update_in(cx, |w, window, cx| w.open_task(&task("export-md"), window, cx));
+        let space = until_started(&workspace, cx, "export-md");
+        assert_eq!(space.read_with(cx, |space, _| space.env()["OYEZ_PORT"].clone()), port.to_string(), "kept");
+        crate::test_support::until(|| {
+            settle(cx);
+            note(&workspace, cx).is_some()
+        });
+        let said = match note(&workspace, cx) {
+            Some(Note::Done { said, failed: None }) => said,
+            other => panic!("{other:?}"),
+        };
+        assert!(said.starts_with(&format!("{port} is in use by ")) && said.ends_with("outside this task"), "{said}");
+    }
+
+    #[gpui::test]
     fn a_new_task_s_first_pane_sets_its_copies_up_before_the_shell(cx: &mut TestAppContext) {
         let vault =
             TempDir::vault(&[("boards/b/api-task.md", "---\nstatus: todo\nrepos: [github.com/org/api]\n---\n# Api\n")]);
@@ -4720,6 +4795,7 @@ mod tests {
             clones: vault.0.join("clones.json"),
             login_shell: None,
             hook_defaults: vault.0.join("hooks.yml"),
+            ports: vault.0.join("ports.json"),
             found_in: None,
         };
         let marks = oyez_core::state::prepare(&vault.0, Path::new("looked/notes.json")).unwrap();
@@ -4779,6 +4855,9 @@ mod tests {
         let repos = ["github.com/org/api".to_string()];
         // Both copies made, their branches no further than main: landed.
         oyez_core::task_folder::make(&vault.0, &machine, "b", &task("landed"), &repos);
+        for held in ["landed", "deleted"] {
+            oyez_core::ports::of_task(&machine.ports, &vault.0, &task(held)).unwrap();
+        }
         workspace.update_in(cx, |w, window, cx| w.open_task(&task("looked-at"), window, cx));
         until_started(&workspace, cx, "looked-at");
         let pass = workspace.update(cx, |w, cx| w.lighten_copies(cx));
@@ -4799,6 +4878,10 @@ mod tests {
         assert!(finished.get(), "the pass ended");
         assert!(!root_work(&vault).join("b/landed/api").exists(), "a landed done task's copy went");
         assert!(root_work(&vault).join("b/looked-at/api/README").is_file(), "an open space's stays");
+        let ports = oyez_core::ports::load(&machine.ports).unwrap();
+        assert_eq!(ports.of(&vault.0, &task("landed")), None, "finished, its copy gone: its ports given back");
+        assert_eq!(ports.of(&vault.0, &task("deleted")), None, "no longer in the vault: given back");
+        assert!(ports.of(&vault.0, &task("looked-at")).is_some(), "an open space's kept");
         let said = workspace.read_with(cx, |w, _| w.note().cloned());
         assert!(
             matches!(&said, Some(Note::Done { said, failed: None }) if said.ends_with("from a merged task's copy")),

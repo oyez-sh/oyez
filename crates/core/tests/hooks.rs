@@ -149,6 +149,7 @@ fn machine(dir: &TempDir) -> oyez_core::machine::Machine {
         clones: dir.0.join("repos.json"),
         login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
+        ports: dir.0.join("ports.json"),
         found_in: None,
     }
 }
@@ -169,14 +170,20 @@ fn a_column_s_hooks_are_prepared_in_the_task_s_folder_then_run_one_by_one() {
     let dir = TempDir::new();
     let vault = dir.0.join("vault");
     fs::create_dir_all(&vault).unwrap();
-    let config = "columns: [todo, doing, done]\nhooks:\n  on_status:\n    doing: [\"pwd > $OYEZ_VAULT/ran-in; echo $TASK_ID $BOARD >> $OYEZ_VAULT/ran-in\"]\n    done:\n      - name: tests\n        cmd: touch $OYEZ_VAULT/first\n      - touch $OYEZ_VAULT/second\n      - exit 4\n";
+    let config = "columns: [todo, doing, done]\nhooks:\n  on_status:\n    doing: [\"pwd > $OYEZ_VAULT/ran-in; echo $TASK_ID $BOARD $OYEZ_PORT >> $OYEZ_VAULT/ran-in\"]\n    done:\n      - name: tests\n        cmd: touch $OYEZ_VAULT/first\n      - touch $OYEZ_VAULT/second\n      - exit 4\n";
     let doing = prepare(&vault, &machine(&dir), &run("doing", config));
     assert_eq!((doing.hooks.len(), &doing.trouble), (1, &None));
     let ran = doing.run_hook(0);
     assert!(ran.iter().all(|ran| ran.outcome == Outcome::Ok), "{ran:?}");
     let written = fs::read_to_string(vault.join("ran-in")).unwrap();
     let folder = dir.0.join("work/b/fix-auth").canonicalize().unwrap();
-    assert_eq!(written, format!("{}\nfix-auth b\n", folder.display()), "in its folder, made, with its environment");
+    let port = oyez_core::ports::load(&machine(&dir).ports).unwrap().of(&vault, &run("doing", config).task);
+    let port = port.expect("the task holds its ports once a hook runs");
+    assert_eq!(
+        written,
+        format!("{}\nfix-auth b {port}\n", folder.display()),
+        "in its folder, made, with its environment"
+    );
     let done = prepare(&vault, &machine(&dir), &run("done", config));
     let titles: Vec<String> = done.hooks.iter().map(|hook| hook.title()).collect();
     assert_eq!(titles, ["tests", "touch $OYEZ_VAULT/second", "exit 4"]);

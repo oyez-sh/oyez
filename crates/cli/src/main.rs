@@ -121,12 +121,14 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// This pane's task's copies, made where missing, with what went wrong on the way.
-fn task_copies(root: &Path) -> Result<(Machine, Vec<Copy>, Vec<String>), String> {
+/// This pane's task's copies, made where missing, with what went wrong on the way, and its ports'
+/// first: the pane's (`OYEZ_PORT`, beside its `TASK_ID`), else the one it holds on this Mac.
+fn task_copies(root: &Path) -> Result<(Machine, setup::OfTask), String> {
     let task = here().ok_or_else(|| say!("Run it in a task's pane, or in a copy on its branch (task/<id>)."))?;
     let machine = Machine::here(root);
-    let (copies, trouble) = setup::of_task(root, &machine, &task, home().as_deref())?;
-    Ok((machine, copies, trouble))
+    let pane = std::env::var("TASK_ID").is_ok().then(|| std::env::var(oyez_core::ports::NAME).ok()?.parse().ok());
+    let of_task = setup::of_task(root, &machine, &task, home().as_deref(), pane.flatten())?;
+    Ok((machine, of_task))
 }
 
 /// `oyez welcome`, the first task's shell's greeting (`oyez_core::welcome`): the banner, the agents
@@ -416,12 +418,15 @@ fn ink() -> Ink {
 }
 
 /// Runs a setup command in its copy as hooks run (`shell::ZSH`, with your login shell's
-/// environment), in this terminal: what it prints shows as it prints it, and it can ask you
-/// things.
-fn exec(machine: &Machine, copy: &Copy, hook: &Hook) -> Ended {
+/// environment), given the task's ports (`port`), in this terminal: what it prints shows as it
+/// prints it, and it can ask you things.
+fn exec(machine: &Machine, copy: &Copy, hook: &Hook, port: Option<u16>) -> Ended {
     let started = std::time::Instant::now();
     let given = |command: &mut std::process::Command| {
         command.env(oyez_core::setup::MAIN_CHECKOUT, &copy.main_checkout).env(oyez_core::setup::REPO, &copy.name);
+        if let Some(port) = port {
+            command.env(oyez_core::ports::NAME, port.to_string());
+        }
     };
     let told = shell::Told::new();
     let made = shell::command_with(shell::ZSH.as_ref(), machine.login_shell.as_deref(), &hook.cmd, &told, given);
@@ -447,7 +452,7 @@ fn exec(machine: &Machine, copy: &Copy, hook: &Hook) -> Ended {
 fn setup(vault: Option<&str>, starting: Option<oyez_core::agents::Harness>) -> Result<ExitCode, String> {
     use std::io::{BufRead, IsTerminal, Write};
     let root = settings::vault_root(vault)?;
-    let (machine, copies, trouble) = task_copies(&root)?;
+    let (machine, setup::OfTask { copies, trouble, port }) = task_copies(&root)?;
     // What you trusted, unreadable: nothing trusted, each command asked about.
     let trust = oyez_core::hook_trust::load(&root).unwrap_or_default();
     let ink = ink();
@@ -482,8 +487,8 @@ fn setup(vault: Option<&str>, starting: Option<oyez_core::agents::Harness>) -> R
     let mut out = std::io::stdout().lock();
     let repos_file = oyez_core::paths::tilde(&root.join(oyez_core::repos_file::FILE), home().as_deref());
     let starting = starting.map(oyez_core::agents::Harness::title);
-    let task = Setup { copies: &copies, trouble: &trouble, repos_file: &repos_file, starting };
-    let done = setup::run(&task, &ink, trusted, ask, |copy, hook| exec(&machine, copy, hook), lacks, &mut out)
+    let task = Setup { copies: &copies, trouble: &trouble, repos_file: &repos_file, starting, ports: port };
+    let done = setup::run(&task, &ink, trusted, ask, |copy, hook| exec(&machine, copy, hook, port), lacks, &mut out)
         .map_err(unwritten)?;
     Ok(if done.failed > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS })
 }
@@ -499,7 +504,7 @@ fn unwritten(e: std::io::Error) -> String {
 fn link(vault: Option<&str>, file: &str) -> Result<ExitCode, String> {
     use std::io::Write;
     let root = settings::vault_root(vault)?;
-    let (machine, copies, _) = task_copies(&root)?;
+    let (machine, setup::OfTask { copies, port, .. }) = task_copies(&root)?;
     let cwd = std::env::current_dir()
         .map_err(|_| say!("The folder this terminal is in is gone: cd into the copy again, then run it there."))?;
     let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
@@ -535,7 +540,7 @@ fn link(vault: Option<&str>, file: &str) -> Result<ExitCode, String> {
     let written = |out: &mut std::io::StdoutLock, text: &str| out.write_all(text.as_bytes()).map_err(unwritten);
     written(&mut out, &setup::announced(&ink, copy, &hook))?;
     out.flush().map_err(unwritten)?;
-    let (ended, ok) = setup::ended_line(&ink, &exec(&machine, copy, &hook));
+    let (ended, ok) = setup::ended_line(&ink, &exec(&machine, copy, &hook, port));
     written(&mut out, &ended)?;
     let repos_file = oyez_core::paths::tilde(&root.join(oyez_core::repos_file::FILE), home().as_deref());
     let (bar, secondary, reset) = (setup::bar(&ink), &ink.secondary, &ink.reset);

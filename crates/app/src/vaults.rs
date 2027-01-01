@@ -710,8 +710,8 @@ pub fn route(open: &[PathBuf], named: Option<&Path>) -> Result<usize, Refusal> {
 }
 
 /// This Mac's, for the vault at `root`; in tests, all of it in the vault: a test never reads or
-/// writes the real clones and hooks, finds clones in the real home folder, or runs your shell's
-/// configuration.
+/// writes the real clones, hooks and ports, finds clones in the real home folder, or runs your
+/// shell's configuration.
 fn machine_for(root: &Path) -> Machine {
     let machine = Machine::here(root);
     #[cfg(test)]
@@ -719,6 +719,7 @@ fn machine_for(root: &Path) -> Machine {
         clones: root.join("clones.json"),
         login_shell: None,
         hook_defaults: root.join("hooks.yml"),
+        ports: root.join("ports.json"),
         found_in: None,
         ..machine
     };

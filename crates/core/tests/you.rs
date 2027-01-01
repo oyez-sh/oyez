@@ -35,6 +35,7 @@ fn machine(dir: &TempDir) -> Machine {
         clones: dir.0.join("support/repos.json"),
         login_shell: None,
         hook_defaults: dir.0.join("support/hooks.yml"),
+        ports: dir.0.join("support/ports.json"),
         found_in: None,
     }
 }

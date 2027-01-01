@@ -150,7 +150,7 @@ mod tests {
             open_in: "/w".into(),
         };
         let task = crate::task::TaskId::parse(ID).unwrap();
-        let pane = crate::task_folder::env(std::path::Path::new("/v"), "tasks", &task, &plan);
+        let pane = crate::task_folder::env(std::path::Path::new("/v"), "tasks", &task, &plan, Some(41000));
         let mut named = Vec::new();
         for (at, _) in BRIEF.match_indices('$') {
             let name: String = BRIEF[at + 1..].chars().take_while(|c| c.is_ascii_uppercase() || *c == '_').collect();

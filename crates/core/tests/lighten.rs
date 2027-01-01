@@ -198,6 +198,7 @@ fn a_task_folder_made_while_its_copy_is_taken_away_waits_and_gets_it_whole() {
         clones,
         login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
+        ports: dir.0.join("ports.json"),
         found_in: None,
     };
     let task = TaskId::parse("fix-auth").unwrap();

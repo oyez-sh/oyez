@@ -113,12 +113,14 @@ pub fn file_to_edit(root: &std::path::Path) -> Result<std::path::PathBuf, String
 
 /// What a new `repos.yml` says: how a repo's setup is written.
 const HOW: &str = "# How each repo's copy is set up when a task makes one: its commands run in the copy, in order,
-# before your eyes. $MAIN_CHECKOUT is your own checkout of the repo on this Mac.
+# before your eyes. $MAIN_CHECKOUT is your own checkout of the repo on this Mac; $OYEZ_PORT is the
+# first of the task's ten ports, free on this Mac and the same each time it opens.
 #
 # github.com/org/api:
 #   setup:
 #     - ln -sf \"$MAIN_CHECKOUT/.env\" .env
 #     - npm install
+#     - echo \"PORT=$OYEZ_PORT\" > .env.local
 ";
 
 /// `raw` listing `repo`: a bare entry (`github.com/me/b:`) appended when the file does not name

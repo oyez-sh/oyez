@@ -29,6 +29,7 @@ fn machine(dir: &Path, found_in: Option<PathBuf>) -> oyez_core::machine::Machine
         clones: dir.join("repos.json"),
         login_shell: None,
         hook_defaults: dir.join("hooks.yml"),
+        ports: dir.join("ports.json"),
         found_in,
     }
 }
@@ -178,6 +179,7 @@ fn a_task_s_repo_not_linked_is_found_in_the_home_folder() {
         clones: dir.0.join("repos.json"),
         login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
+        ports: dir.0.join("ports.json"),
         found_in: Some(dir.0.join("src")),
     };
     let repos = ["github.com/org/api".to_string()];
@@ -198,6 +200,7 @@ fn making_a_task_s_folder_says_the_copies_it_just_made_and_only_then() {
         clones: dir.0.join("repos.json"),
         login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
+        ports: dir.0.join("ports.json"),
         found_in: None,
     };
     save_clones(&machine.clones, &Clones::from([("github.com/org/api".to_string(), api)])).unwrap();
@@ -621,6 +624,7 @@ fn a_task_whose_file_moved_by_hand_finds_its_copies_on_its_new_board() {
         clones: dir.0.join("repos.json"),
         login_shell: None,
         hook_defaults: dir.0.join("hooks.yml"),
+        ports: dir.0.join("ports.json"),
         found_in: None,
     };
     save_clones(&machine.clones, &Clones::from([("github.com/org/api".to_string(), api.clone())])).unwrap();
@@ -658,4 +662,20 @@ fn the_links_moves_left_go_once_nothing_can_be_running_there() {
     std::fs::write(work.join("web/fix-auth/api/.git"), "gitdir: /nowhere\n").unwrap();
     let found = oyez_core::code_state::task_folders(&work);
     assert_eq!(found, [(task(), work.join("web/fix-auth"))]);
+}
+
+#[test]
+fn a_task_opens_with_its_own_ports_the_same_each_time_even_once_one_is_taken() {
+    let dir = TempDir::new();
+    let (vault, machine) = (dir.0.join("vault"), machine(&dir.0, None));
+    std::fs::create_dir_all(&vault).unwrap();
+    let (_, env, folder) = task_folder::open(&vault, &machine, "core", &task(), &[]);
+    let port: u16 = env["OYEZ_PORT"].parse().unwrap();
+    assert_eq!(folder.troubles, no_trouble());
+    // Something outside the task takes one of its ports meanwhile: said as its space opens
+    // (`ports::taken`), never moved.
+    let outside = std::net::TcpListener::bind(("127.0.0.1", port + 1)).unwrap();
+    let (_, env, _) = task_folder::open(&vault, &machine, "core", &task(), &[]);
+    assert_eq!(env["OYEZ_PORT"], port.to_string(), "kept, not moved");
+    drop(outside);
 }
