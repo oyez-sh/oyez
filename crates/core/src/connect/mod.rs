@@ -76,7 +76,7 @@ pub fn described(harness: Harness) -> Vec<(String, String)> {
     lines.push(said("mcp server oyez", "oyez mcp".into()));
     // pi asks no permissions: its tools, like its own bash, run unasked.
     if harness != Harness::Pi {
-        lines.push(said("trusted", "its task tools, wait_for_exit, read_pane".into()));
+        lines.push(said("trusted", "its task tools, get_settings, wait_for_exit, read_pane".into()));
         lines.push(said("asks you first", server::ASKS.join(", ")));
     }
     lines
@@ -1234,11 +1234,11 @@ mod tests {
         assert!(claude.contains(&line("mcp server oyez", "oyez mcp")));
         assert!(claude.contains(&line(
             "asks you first",
-            "run, open_pane, close_pane, open_space, create_and_start_task, clear_checks"
+            "run, open_pane, close_pane, open_space, create_and_start_task, clear_checks, update_settings"
         )));
         assert!(described(Harness::Codex).contains(&line(
             "asks you first",
-            "run, open_pane, close_pane, open_space, create_and_start_task, clear_checks"
+            "run, open_pane, close_pane, open_space, create_and_start_task, clear_checks, update_settings"
         )));
         let pi = described(Harness::Pi);
         assert_eq!(pi[0], line("before_agent_start", "oyez status working --turn"), "its task's news, read");

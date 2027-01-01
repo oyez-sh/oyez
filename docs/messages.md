@@ -521,6 +521,8 @@ what to do, often which tool to call.
 - `` `{key}` is required ``
 - `` `command` is required ``
 - `` `path` is required ``
+- `` `key` is required ``
+- `` `value` is required ``
 - `` `pane` is required ``
 - `` `{key}` is true or false ``
 - `` `{key}` is a whole number ``
@@ -583,6 +585,9 @@ say `(see oyez help)`.
 - `` `open` needs a file, like `oyez open docs/plan.md` ``
 - `` --line is a line number, not `{value}` ``
 - `` `send` needs what to send, like `oyez send /quality-check` ``
+- `` `settings get` needs a setting, like boards.fold_tests ``
+- `` `settings set` needs a setting and a value, like boards.fold_tests off ``
+- `` `settings` is list, get or set ``
 - `` `board` needs a subcommand: board list, board new <name> ``
 - `` `board new` needs a name ``
 - `` `task` needs a subcommand: list, new, show, path, section, move, edit ``
@@ -637,6 +642,39 @@ say `(see oyez help)`.
   > --exit takes a number, not nothing
 - `` `{other}` is not one of --harness, --session, --resume, --message, --command, --cwd, --ended, --exit, --duration-ms, --turn ``
 - `` TASK_ID `{task}` and OYEZ_PANE `{pane}` do not name a pane ``
+
+## Settings
+
+This Mac's settings, read and changed from outside Settings: by `oyez settings`, or an agent's
+`get_settings` and `update_settings`, through the running app. What limits agents stays yours.
+
+- `turned {} {}`
+  agent, `oyez`: a switch changed; status bar, in grey after the agent's name, with undo.
+  > Claude Code turned off Fold tests
+- `set {} to {}`
+  the same, of a shortcut.
+  > Claude Code set Clear the pane to ⌘K
+- `{key} not set back`
+  status bar, a notice: undo, when the value it had can no longer be (its keys another's since),
+  then why.
+  > keys.ClearPane not set back: ⌘K is Split right’s already.
+- `{key} is {} already: nothing changed`
+  agent, `oyez`: a setting set to what it is, said nowhere else.
+  > boards.fold_tests is off already: nothing changed
+- `{title} is yours to change, in Settings › {page}: {why}`
+  agent, `oyez`: a setting that limits agents, or the update check, refused; listed beside it too.
+  > Agents open panes is yours to change, in Settings › Agents: an agent never lifts its own limits
+- `` `{value}` is not something {key} takes: {ON_OFF} ``
+  > `maybe` is not something boards.show_ids takes: on or off
+- `` `{value}` is not keys oyez reads: {} ``
+  > `cmd-` is not keys oyez reads: keys holding cmd, ctrl or alt, as cmd-shift-k; or default (⌘K)
+- `keys holding cmd, ctrl or alt, as cmd-shift-k; or default ({})`
+  agent, `oyez`: what a shortcut takes, in its listing and after a refusal.
+  > keys holding cmd, ctrl or alt, as cmd-shift-k; or default (⌘D)
+- `` oyez has no setting `{key}`: its settings are general.*, agents.*, boards.* and keys.* (a shortcut, by its command), each listed with what it takes ``
+  > oyez has no setting `sound`: its settings are general.*, agents.*, boards.* and keys.* (a shortcut, by its command), each listed with what it takes
+- `oyez answered what this oyez cannot read ({e}): update oyez`
+  agent, `oyez`: the app's list of settings unreadable, from an app of another version.
 
 ## Vaults
 

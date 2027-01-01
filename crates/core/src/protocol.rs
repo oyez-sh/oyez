@@ -72,6 +72,12 @@ pub enum Request {
     /// Forgets how a task's column's hooks last ran, never while they run (MCP `clear_checks`):
     /// its light goes. Answered `Said`: how they ran.
     ClearChecks { task: TaskId },
+    /// This Mac's settings, each with its value, its choices and Settings' words for it (`oyez
+    /// settings`, MCP `get_settings`). Answered `Said`: them, as `settable::to_json` writes them.
+    Settings,
+    /// Sets `key` to `value`, as Settings would, unless only you do (`oyez settings set`, MCP
+    /// `update_settings`). Answered `Said`: what it did.
+    Set { key: String, value: String },
 }
 
 /// A pane as an agent names it (decisions.md §10): its number, or its handle (`fabu`) or its
@@ -295,6 +301,10 @@ impl Request {
             Request::ClearChecks { task } => {
                 fields.extend([("kind", Json::str("clear_checks")), ("task", Json::str(task.as_str()))]);
             }
+            Request::Settings => fields.push(("kind", Json::str("settings"))),
+            Request::Set { key, value } => {
+                fields.extend([("kind", Json::str("set")), ("key", Json::str(key)), ("value", Json::str(value))]);
+            }
         }
         fields
     }
@@ -372,6 +382,8 @@ impl Request {
                 new: TaskId::parse(text("new")?).map_err(|e| malformed(&e.to_string()))?,
             }),
             "clear_checks" => Ok(Request::ClearChecks { task: task()? }),
+            "settings" => Ok(Request::Settings),
+            "set" => Ok(Request::Set { key: text("key")?.to_string(), value: text("value")?.to_string() }),
             "wrote" => Ok(Request::Wrote { task: task()?, pane: pane("pane")?, path: text("path")?.to_string() }),
             "status" => {
                 let task = TaskId::parse(text("task")?).map_err(|e| malformed(&e.to_string()))?;
@@ -615,6 +627,8 @@ mod tests {
             Request::CanStart { task: task(), caller: None },
             Request::Start { task: task(), caller: Some(PaneId(2)), new: TaskId::parse("say-hello").unwrap() },
             Request::ClearChecks { task: task() },
+            Request::Settings,
+            Request::Set { key: "keys.ClearPane".into(), value: "cmd-k".into() },
         ];
         for request in requests {
             let line = request.to_line();

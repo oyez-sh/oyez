@@ -59,6 +59,7 @@ fn main() -> ExitCode {
         Command::Link(file) => Some(link(cli.vault.as_deref(), file)),
         Command::Open { path, line } => Some(open(path, *line)),
         Command::Send(text) => Some(send(text, cli.json)),
+        Command::Settings(asked) => Some(settings_command(asked, cli.json)),
         _ => None,
     };
     if let Some(done) = done {
@@ -586,6 +587,35 @@ fn send(text: &str, json: bool) -> Result<ExitCode, String> {
         _ => format!("sent in {task}\n"),
     };
     print!("{said}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `oyez settings`: this Mac's settings, read and set through the running app, which writes them
+/// as Settings does. Its answer a line each, or `--json`; a setting set, what was done.
+fn settings_command(asked: &args::Settings, json: bool) -> Result<ExitCode, String> {
+    use oyez_core::settable;
+    let listed = || match ask_app(Request::Settings)? {
+        Reply::Said { text } => settable::from_json(&text),
+        _ => Err(say!("oyez answered in a way this oyez does not know: update oyez")),
+    };
+    let out = match asked {
+        args::Settings::List(page) => {
+            let picked = settable::pick(listed()?, page.as_deref())?;
+            if json { format!("{}\n", settable::to_json(&picked).pretty()) } else { settable::text(&picked) }
+        }
+        args::Settings::Get(key) => {
+            let entry = listed()?.into_iter().find(|entry| entry.key == *key).ok_or_else(|| settable::unknown(key))?;
+            if json { format!("{}\n", entry.to_json().pretty()) } else { format!("{}\n", entry.value) }
+        }
+        args::Settings::Set(key, value) => match ask_app(Request::Set { key: key.clone(), value: value.clone() })? {
+            Reply::Said { text } if json => {
+                format!("{}\n", Json::object([("key", Json::str(key)), ("said", Json::str(text))]))
+            }
+            Reply::Said { text } => format!("{text}\n"),
+            _ => return Err(say!("oyez answered in a way this oyez does not know: update oyez")),
+        },
+    };
+    print!("{out}");
     Ok(ExitCode::SUCCESS)
 }
 

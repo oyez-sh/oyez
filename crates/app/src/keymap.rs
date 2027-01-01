@@ -620,7 +620,7 @@ pub fn chose(chosen: &[(Command, String)], command: Command, keys: &str) -> Vec<
 }
 
 /// Whether two notations are the same keys, whatever order they write the modifiers in.
-fn same_keys(a: &str, b: &str) -> bool {
+pub(crate) fn same_keys(a: &str, b: &str) -> bool {
     let parse = |keys| Keystroke::parse_with_os(keys, gpui::OperatingSystem::Mac).ok();
     match (parse(a), parse(b)) {
         (Some(a), Some(b)) => a.modifiers == b.modifiers && a.key == b.key,

@@ -242,6 +242,16 @@ pub fn expected_from(version: &str) -> Samples {
         samples.views.clear();
         samples.chosen = Chosen::default();
     }
+    // `get_settings` is trusted and `update_settings` asks you first, after 0.7.0: Claude Code's
+    // trust from before has no rule for the one, Codex's table no prompt for the other, so both
+    // read out of date, and are connected again at launch.
+    if before("0.7.1") {
+        for (harness, hooked) in &mut samples.agents {
+            if harness == Harness::Claude.name() || harness == Harness::Codex.name() {
+                *hooked = Hooked::Stale;
+            }
+        }
+    }
     samples
 }
 

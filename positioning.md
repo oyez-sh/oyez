@@ -231,8 +231,10 @@ How, underneath: a new vault's first task is setting oyez up. Your agent reads i
 you work, writes the files and tries each setup command; you read what it wrote and move it on, as
 with any task (§6 First run). Other tools hand an agent a prompt to configure one piece (cmux's
 Dock, Conductor's repo scripts); the whole way you work, the board included, is oyez's to say.
-This Mac's settings are not the agent's yet (`oyez-app/agent-settings`); until they are, the copy
-never says it can change them.
+This Mac's settings are the agent's too (§6 Settings, §10; `oyez-app/agent-settings`): a switch
+or a shortcut, changed at once and said with undo, never what limits agents, which stays yours in
+Settings. Once a release carries it, the quote's last line can be "No settings screen to hunt
+through: ask, and your agent changes those too."; until then the copy never says it.
 
 **Worth:** no lock-in, no account, no database. Read it on GitHub, edit it in vim, grep it, diff
 it. If oyez disappeared tomorrow you would still have every task. And oyez bends to the way

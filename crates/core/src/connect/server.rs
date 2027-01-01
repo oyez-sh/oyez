@@ -16,8 +16,8 @@ pub const NAME: &str = "oyez";
 pub const PASSED: [&str; 5] = ["TASK_ID", "OYEZ_VAULT", "OYEZ_PANE", "OYEZ_SOCKET", crate::callers::SECRET_ENV];
 
 /// oyez's tools an agent may use without asking you (David: they change task files, which git
-/// keeps, or only read or show: `open_file` opens a tab).
-pub const TRUSTED: [&str; 9] = [
+/// keeps, or only read or show: `open_file` opens a tab, `get_settings` reads them).
+pub const TRUSTED: [&str; 10] = [
     "list_boards",
     "create_board",
     "list_tasks",
@@ -27,12 +27,14 @@ pub const TRUSTED: [&str; 9] = [
     "wait_for_exit",
     "read_pane",
     "open_file",
+    "get_settings",
 ];
 
 /// oyez's tools an agent asks you for first, as for a shell command of its own: they run
-/// commands, open and close panes, start a space (its agents resume), start an agent, or clear a
-/// task's checks (whether a failure still matters is your call).
-pub const ASKS: [&str; 6] = ["run", "open_pane", "close_pane", "open_space", "create_and_start_task", "clear_checks"];
+/// commands, open and close panes, start a space (its agents resume), start an agent, clear a
+/// task's checks (whether a failure still matters is your call), or change your settings.
+pub const ASKS: [&str; 7] =
+    ["run", "open_pane", "close_pane", "open_space", "create_and_start_task", "clear_checks", "update_settings"];
 
 /// Said when an `oyez` server is not ours.
 /// Why a config is not changed: a server of oyez's name that is someone else's.

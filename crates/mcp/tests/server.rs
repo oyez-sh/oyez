@@ -140,7 +140,9 @@ fn it_lists_the_file_tools_each_with_what_it_takes() {
             "open_space",
             "create_and_start_task",
             "open_file",
-            "clear_checks"
+            "clear_checks",
+            "get_settings",
+            "update_settings"
         ]
     );
     for tool in &tools {
@@ -675,6 +677,46 @@ fn an_agent_clears_its_task_s_checks_or_another_s() {
         heard.join().unwrap(),
         [Request::ClearChecks { task: task("fix-auth") }, Request::ClearChecks { task: task("export-md") }]
     );
+}
+
+#[test]
+fn an_agent_reads_this_mac_s_settings_all_a_page_or_one() {
+    use oyez_core::protocol::{Reply, Request};
+    use oyez_core::settable::{self, Switches};
+    let vault = Vault::new();
+    let listed = settable::to_json(&settable::switches(&Switches::default())).to_string();
+    let said = || Ok(Reply::Said { text: listed.clone() });
+    let (path, heard) = fake_app("settings", vec![said(), said(), said(), said()]);
+    let mut server = vault.server(None).with_app(path.clone(), None, None);
+    let (failed, all) = call(&mut server, "get_settings", "{}");
+    assert!(!failed && settable::from_json(&all).unwrap().len() == settable::SWITCHES.len(), "{all}");
+    let (failed, page) = call(&mut server, "get_settings", r#"{"key":"agents"}"#);
+    assert!(!failed && settable::from_json(&page).unwrap().len() == 2, "{page}");
+    let (failed, one) = call(&mut server, "get_settings", r#"{"key":"boards.fold_tests"}"#);
+    let one = settable::from_json(&one).unwrap();
+    assert!(!failed && one.len() == 1 && one[0].value == "on", "{one:?}");
+    let (failed, none) = call(&mut server, "get_settings", r#"{"key":"sound"}"#);
+    assert!(failed && none.contains("`sound`"), "{none}");
+    done(&path);
+    assert_eq!(heard.join().unwrap(), [Request::Settings, Request::Settings, Request::Settings, Request::Settings]);
+}
+
+#[test]
+fn an_agent_changes_a_setting_through_the_app_a_switch_as_on_or_off() {
+    use oyez_core::protocol::{Reply, Request};
+    let vault = Vault::new();
+    let said = |text: &str| Ok(Reply::Said { text: text.into() });
+    let (path, heard) = fake_app("set", vec![said("turned off Fold tests"), said("set Clear the pane to \u{2318}K")]);
+    let mut server = vault.server(Some("fix-auth")).with_app(path.clone(), None, None);
+    let (failed, answer) = call(&mut server, "update_settings", r#"{"key":"boards.fold_tests","value":false}"#);
+    assert!(!failed && answer == "turned off Fold tests", "{answer}");
+    let (failed, _) = call(&mut server, "update_settings", r#"{"key":"keys.ClearPane","value":"cmd-k"}"#);
+    assert!(!failed);
+    let (failed, answer) = call(&mut server, "update_settings", r#"{"key":"keys.ClearPane"}"#);
+    assert!(failed && answer.contains("`value`"), "{answer}");
+    done(&path);
+    let set = |key: &str, value: &str| Request::Set { key: key.into(), value: value.into() };
+    assert_eq!(heard.join().unwrap(), [set("boards.fold_tests", "off"), set("keys.ClearPane", "cmd-k")]);
 }
 
 /// As `call`, every text it said, a line each.

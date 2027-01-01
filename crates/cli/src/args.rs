@@ -44,6 +44,12 @@ usage: oyez [--vault <path>] [--json] <command>
   send <text>                         typed into this task's agent's pane and sent, as ⌘L does,
                                       e.g. from a column's hook: oyez send /quality-check, and
                                       says where it went: sent to Claude Code in fix-auth · pane 3
+  settings [list [<page>]]            this Mac's settings (Settings), each with its value and name;
+                                      <page> is boards, keys, agents or general
+  settings get <key>                  one's value, e.g. oyez settings get keys.ClearPane
+  settings set <key> <value>          changed as Settings changes it: on or off, or a shortcut's
+                                      keys (cmd-shift-k, or default). What limits agents stays
+                                      yours, in Settings. Needs oyez open
   status working|waiting|done         an agent's state, from its hooks, in a task's pane
   mcp                                 the MCP server, for an agent (its MCP config runs it)
 
@@ -80,6 +86,19 @@ pub enum Command {
     },
     /// Types a message into this task's agent's pane and sends it, as ⌘L does.
     Send(String),
+    /// This Mac's settings, through the running app.
+    Settings(Settings),
+}
+
+/// What `oyez settings` does.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Settings {
+    /// Every setting, or a page's, or one.
+    List(Option<String>),
+    /// One's value, alone.
+    Get(String),
+    /// One set to a value.
+    Set(String, String),
 }
 
 /// A command line `oyez` cannot run, and why.
@@ -162,6 +181,20 @@ fn command(words: &[&str], flags: Vec<(String, String)>) -> Result<Command, Usag
         ["send", text @ ..] => {
             options(&flags, "send", &[])?;
             Command::Send(text.join(" "))
+        }
+        ["settings", rest @ ..] => {
+            options(&flags, "settings", &[])?;
+            Command::Settings(match rest {
+                [] | ["list"] => Settings::List(None),
+                ["list", page] => Settings::List(Some(page.to_string())),
+                ["get"] => return usage(say!("`settings get` needs a setting, like boards.fold_tests")),
+                ["get", key] => Settings::Get(key.to_string()),
+                ["set"] | ["set", _] => {
+                    return usage(say!("`settings set` needs a setting and a value, like boards.fold_tests off"));
+                }
+                ["set", key, value @ ..] => Settings::Set(key.to_string(), value.join(" ")),
+                _ => return usage(say!("`settings` is list, get or set")),
+            })
         }
         ["check"] => {
             options(&flags, "check", &[])?;
@@ -366,6 +399,23 @@ mod tests {
         assert!(usage("send").contains("what to send"), "{}", usage("send"));
         assert!(usage("send hi --task x").contains("--task"));
         assert!(HELP.contains("says where it went"), "its help says it answers: {HELP}");
+    }
+
+    #[test]
+    fn settings_are_listed_read_one_by_one_and_set() {
+        assert_eq!(command("settings"), Command::Settings(Settings::List(None)));
+        assert_eq!(command("settings list keys"), Command::Settings(Settings::List(Some("keys".into()))));
+        assert_eq!(
+            command("settings get boards.fold_tests"),
+            Command::Settings(Settings::Get("boards.fold_tests".into()))
+        );
+        assert_eq!(
+            command("settings set keys.ClearPane cmd-k"),
+            Command::Settings(Settings::Set("keys.ClearPane".into(), "cmd-k".into()))
+        );
+        assert!(usage("settings get").contains("a setting"), "{}", usage("settings get"));
+        assert!(usage("settings set boards.fold_tests").contains("a value"), "{}", usage("settings set x"));
+        assert!(usage("settings sound").contains("list, get or set"), "{}", usage("settings sound"));
     }
 
     #[test]
