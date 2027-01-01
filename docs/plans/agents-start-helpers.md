@@ -65,7 +65,7 @@ any pane of its space, as today.
   (`reviewer`, as ⌘R sets one), else what runs (`codex`).
 - **Said:** the answer, `started Codex in rizu, beside you: wait_for_agent rizu waits for its
   turn to end`; the status bar, for 5 s, `Claude Code started Codex in rizu` (the note
-  `create_and_start_task` already says, `{agent} started {where}`).
+  `create_and_start_task` says, `{agent} started {task}`, naming a pane instead of a task).
 - **In the same copy:** a helper works in the caller's folder, on the same copy of the code. Two
   agents editing the same files at once trip over each other, as they would in one folder by
   hand; the tool's description says so, and that separate work is a task of its own
@@ -119,7 +119,9 @@ any pane of its space, as today.
   ring, `done` in its tab) while the agent that started it works, and once the wait has handed
   it back it is read, as if you had seen it. If the caller stops without reading it, it waits on
   you like any agent's turn over: blue, counted, a banner. So a review handed back in seconds
-  never posts `Codex finished` to you, and one nobody read never goes unseen.
+  never posts `Codex finished` to you, and one nobody read never goes unseen. A caller that works
+  on for long holds it quiet that long: the caller's own turn ending is what lights it, the one
+  moment its answer is yours to look at.
 - **It lives until it is closed**, as any agent lives as long as its command (§7). The caller may
   close it with `close_pane` once nothing more is needed (the description says so); ⇧⌘T brings
   it back, its session resumed. A caller that ends leaves its helpers as plain agents of the task.
@@ -187,10 +189,15 @@ Test first, as always; pure in core, thin in the app.
   with the refusal naming them; the start line from a profile and a prompt, quoted
   (`agents::start_line` grown a prompt); the wait's answer from a helper's state, the time it was
   last told something and now, each row of the table above; the read rule (a helper's turn over
-  quiet while its caller works, read once waited on, blue once its caller stops) in
-  `Agent::lit`; the limits, each with its words (`say!`, `docs/messages.md`).
-- **protocol:** `StartAgent`, `SendToAgent`, `WaitForAgent`, each needing the pane's secret
-  except the wait (reading and waiting stay open, §10); `helper_of` in the space file.
+  quiet while its caller works, read once waited on, blue once its caller stops) as a flag on
+  the helper's `Agent` (its turn held for its caller) that `Agent::lit` reads, set and cleared
+  by `Agents`, which alone sees both panes: so every surface (card, sidebar, count, ⇧⌘U,
+  banners, the Dock) still reads one function; the limits, each with its words (`say!`,
+  `docs/messages.md`).
+- **protocol:** `StartAgent`, `SendToAgent`, `WaitForAgent`, **all three needing the pane's
+  secret**, the wait too: it acts only on the caller's own helpers, and its answer marks a turn
+  read, so a forged wait could put out a blue dot you should see (§10 "A pane proves it is
+  one"); `helper_of` in the space file.
 - **app:** the start reuses `create_and_start_task`'s start and `run`'s placement; the wait holds
   its connection as `wait_for_exit` does and is answered from `agents_model`'s report; the send
   is `oyez send`'s typing, aimed at a pane.
