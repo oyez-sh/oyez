@@ -608,7 +608,17 @@ struct Switch {
 }
 
 /// Settings › Boards, section by section (`oyez-settings-boards`).
-const BOARDS: [(&str, &[Switch]); 2] = [
+const BOARDS: [(&str, &[Switch]); 3] = [
+    (
+        "cards",
+        &[Switch {
+            id: "show-ids",
+            title: "Show task ids on cards",
+            note: Some("Under each title, in grey. Off: under the pointer and on the selected card."),
+            on: |boards| boards.show_ids,
+            flip: |boards| boards.show_ids = !boards.show_ids,
+        }],
+    ),
     (
         "status changes",
         &[
@@ -1409,6 +1419,7 @@ esac
             boards
         };
         for (selector, after) in [
+            ("setting-show-ids", off(|boards| boards.show_ids = false)),
             ("setting-confirm-hooks", off(|boards| boards.confirm_hooks = false)),
             ("setting-open-layout", off(|boards| boards.open_layout = false)),
             ("setting-since-you-looked", off(|boards| boards.since_you_looked = false)),

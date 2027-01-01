@@ -94,6 +94,8 @@ pub struct Boards {
     /// The diff folds tests, and generated files and lockfiles, at first.
     pub fold_tests: bool,
     pub fold_generated: bool,
+    /// A card says its task's id under its title (`oyez-card` C + id); off, in its tip.
+    pub show_ids: bool,
 }
 
 impl Default for Boards {
@@ -104,6 +106,7 @@ impl Default for Boards {
             since_you_looked: true,
             fold_tests: true,
             fold_generated: true,
+            show_ids: true,
         }
     }
 }
@@ -219,6 +222,7 @@ impl Boards {
             since_you_looked: flag("since_you_looked", defaults.since_you_looked),
             fold_tests: flag("fold_tests", defaults.fold_tests),
             fold_generated: flag("fold_generated", defaults.fold_generated),
+            show_ids: flag("show_ids", defaults.show_ids),
         }
     }
 
@@ -237,6 +241,7 @@ impl Boards {
             ("since_you_looked", Json::Bool(self.since_you_looked)),
             ("fold_tests", Json::Bool(self.fold_tests)),
             ("fold_generated", Json::Bool(self.fold_generated)),
+            ("show_ids", Json::Bool(self.show_ids)),
         ])
     }
 }
@@ -550,6 +555,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oyez-boards-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert!(Boards::default().confirm_hooks, "asks, until you say not to");
+        assert!(Boards::default().show_ids, "a card says its id, until you say not to");
         remember(&path, Path::new("/a/personal"), None).unwrap();
         let off = Boards {
             confirm_hooks: false,
@@ -557,6 +563,7 @@ mod tests {
             since_you_looked: false,
             fold_tests: false,
             fold_generated: false,
+            show_ids: false,
         };
         set_boards(&path, off).unwrap();
         remember(&path, Path::new("/b/oss"), None).unwrap();

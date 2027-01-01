@@ -131,6 +131,7 @@ pub fn expected() -> Samples {
                 since_you_looked: false,
                 fold_tests: false,
                 fold_generated: false,
+                show_ids: true,
             },
             agents: Agents { open_panes: false, back_at_launch: true },
             general: General { check_updates: false },

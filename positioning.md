@@ -330,7 +330,7 @@ The app's own words follow the same rules, and a few of its own (§6, §7, §12,
 silent (Volume, §8 here): no capitals, no wordmark, no slogans.
 
 - **A state is a word or two, lowercase:** `thinking`, `needs permission`, `needs you`, `done`,
-  `quiet 1m`, `testing 16s`. A fact, then its action, after a middle dot:
+  `finished` (a card's agent whose turn is over, not yet seen), `quiet 1m`, `testing 16s`. A fact, then its action, after a middle dot:
   `no agents connected · connect`.
 - **Silence when all is well.** "The sync you don't see is the good sync": the status bar says
   the agents and what runs; what needs you comes up as a notice at the window's bottom right, and

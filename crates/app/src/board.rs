@@ -11,14 +11,14 @@ use std::time::SystemTime;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
     HitboxBehavior, Hsla, InteractiveElement, IntoElement, ListAlignment, ListOffset, ListState, OngoingScroll,
-    ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    ParentElement, Pixels, Render, Rgba, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
     StyledText, Subscription, Task, WeakEntity, Window, actions, canvas, div, list, prelude::FluentBuilder, px,
     relative,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
 use oyez_core::agents::Lit;
-use oyez_core::board_view::{self, ColumnView, Doing, Last, RowState, RowView, Side};
-use oyez_core::meta_line;
+use oyez_core::board_view::{self, ColumnView, RowState, RowView, Side};
+use oyez_core::card;
 use oyez_core::selection::{self, Arrow};
 use oyez_core::task::TaskId;
 use oyez_core::vault::NO_STATUS;
@@ -116,6 +116,13 @@ pub struct BoardView {
     _ages: Task<()>,
     /// A hook runs on one of its cards: drawn again each second, its time said (`push 3s`).
     ticking: bool,
+    /// Cards' tips under the pointer: a rest shows one, and the next at once after it, as a
+    /// shortcut's hint (`hints`).
+    tips: crate::hints::Hints,
+    _tip_due: Option<Task<()>>,
+    /// Whether cards say their ids (Settings › Boards), as last laid out.
+    ids: bool,
+    _prefs: Subscription,
 }
 
 impl BoardView {
@@ -180,6 +187,10 @@ impl BoardView {
             _code: code,
             _ages: ages,
             ticking: false,
+            tips: Default::default(),
+            _tip_due: None,
+            ids: crate::prefs::boards(cx).show_ids,
+            _prefs: crate::prefs::observe(cx),
         };
         view.refresh(cx);
         view
@@ -639,6 +650,59 @@ impl BoardView {
         cx.emit(OpenTask(task));
     }
 
+    /// What a card's agent needs from you was clicked: its space, at the pane that waits.
+    fn open_waiting(&mut self, task: TaskId, cx: &mut Context<Self>) {
+        self.last_opened = Some(task.clone());
+        cx.emit(OpenWaiting(task));
+    }
+
+    /// The pointer onto or off a card: its tip shows once it has rested there.
+    fn tip_hover(&mut self, task: &TaskId, on: bool, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if on {
+            self.tips.enter(task.as_str(), now);
+        } else {
+            self.tips.leave(task.as_str(), now);
+        }
+        // Looked at again when it is due: one timer, the next.
+        let wait = self.tips.due().map(|due| due.saturating_duration_since(now));
+        self._tip_due = wait.map(|wait| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |view, cx| {
+                    let now = cx.background_executor().now();
+                    view.tips.shown(now);
+                    cx.notify();
+                });
+            })
+        });
+        cx.notify();
+    }
+
+    /// A click or a scroll: no tip shows now, nor waits to.
+    fn dismiss_tip(&mut self, cx: &mut Context<Self>) {
+        if self.tips.showing().is_some() || self.tips.due().is_some() {
+            self.tips.dismiss();
+            self._tip_due = None;
+            cx.notify();
+        }
+    }
+
+    /// Settings › Boards' ids switched: every card laid out again, the scroll kept.
+    fn follow_ids(&mut self, cx: &App) {
+        let ids = crate::prefs::boards(cx).show_ids;
+        if std::mem::replace(&mut self.ids, ids) == ids {
+            return;
+        }
+        let count = self.columns.len();
+        for (index, (list, column)) in self.lists.iter().zip(&self.columns).enumerate() {
+            let top = list.logical_scroll_top();
+            let len = self.list_len(index, count, column.rows.len());
+            list.splice(0..len, len);
+            list.scroll_to(top);
+        }
+    }
+
     /// Moves the selected task, else the one under the pointer, to the column beside it (⌥← /
     /// ⌥→). The selection goes with it.
     fn move_hovered(&mut self, side: Side, cx: &mut Context<Self>) {
@@ -933,6 +997,7 @@ impl Focusable for BoardView {
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.edge_scroll(window, cx);
+        self.follow_ids(cx);
         let menu = self.menu.clone().map(|menu| self.menu_element(&menu, cx));
         let column_menu = self.column_menu.and_then(|index| self.column_menu_element(index, cx));
         let tagging = self.tagging.as_ref().map(|tagging| self.tags_element(tagging, cx));
@@ -943,9 +1008,14 @@ impl Render for BoardView {
         self.placed.borrow_mut().resize(self.columns.len(), Bounds::default());
         let (selected, hovered, whole_last, count) =
             (self.selected.clone(), self.hovered.clone(), self.whole_last, self.columns.len());
+        // A card's tip: the one the pointer rested on; the selected one, unless a menu is over it.
+        let menus = self.menu.is_some() || self.tagging.is_some() || self.dragging.is_some();
+        let tipped = self.tips.showing().map(String::from);
+        let (tipped, ids) = (Rc::new((tipped, menus)), self.ids);
         let columns = self.columns.iter().zip(&self.lists).enumerate().map(|(index, (column, state))| {
             let (rows, this, dragged, placed) = (column.clone(), this.clone(), dragged.clone(), self.placed.clone());
             let (selected, hovered, heights) = (selected.clone(), hovered.clone(), self.heights.clone());
+            let tipped = tipped.clone();
             let quiet = index + 1 == count;
             let group = SharedString::from(format!("column-group-{index}"));
             let record = self.placed.clone();
@@ -999,7 +1069,9 @@ impl Render for BoardView {
                             .unwrap_or(px(layout::COLUMN_MIN_WIDTH));
                         let is_selected = selected.as_ref() == Some(&row_view.id);
                         let hovered = hovered.as_ref() == Some(&row_view.id);
-                        let shown = Shown { veiled, selected: is_selected, hovered, quiet, width };
+                        let (rested, menus) = &*tipped;
+                        let tip = !menus && (is_selected || rested.as_deref() == Some(row_view.id.as_str()));
+                        let shown = Shown { veiled, selected: is_selected, hovered, quiet, width, ids, tip };
                         let avatar = crate::avatars::avatar(row_view.assignee.as_deref(), cx);
                         row(row_view, index, shown, avatar, heights.clone(), this.clone(), cx.reduce_motion())
                     })
@@ -1189,6 +1261,12 @@ pub struct OpenTask(pub TaskId);
 
 impl EventEmitter<OpenTask> for BoardView {}
 
+/// What a card's agent needs from you was clicked: open its space at the pane that waits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenWaiting(pub TaskId);
+
+impl EventEmitter<OpenWaiting> for BoardView {}
+
 /// ⌘⌫ on the selected task, or Delete task in its menu: delete it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeleteTask(pub TaskId);
@@ -1225,7 +1303,14 @@ impl Render for DragPreview {
             .line_height(relative(text::LINE_HEIGHT))
             .child(row_body(
                 &self.row,
-                Face { active: true, quiet: false, width: self.width },
+                Face {
+                    active: true,
+                    ground: colour::GROUND,
+                    quiet: false,
+                    width: self.width,
+                    ids: crate::prefs::boards(cx).show_ids,
+                    tipped: false,
+                },
                 crate::avatars::avatar(self.row.assignee.as_deref(), cx),
                 cx.reduce_motion(),
                 None,
@@ -1343,9 +1428,13 @@ struct Shown {
     selected: bool,
     /// Under the pointer: on the selected ground.
     hovered: bool,
-    /// In the last column: its title quiet, no meta line.
+    /// In the last column: its title quiet, no line.
     quiet: bool,
     width: Pixels,
+    /// It says its id (Settings › Boards).
+    ids: bool,
+    /// Its tip shows.
+    tip: bool,
 }
 
 /// A task row in column `column`: it can be hovered (for ⌥← / ⌥→), selected and dragged. Its
@@ -1359,7 +1448,7 @@ fn row(
     board: WeakEntity<BoardView>,
     reduce_motion: bool,
 ) -> AnyElement {
-    let Shown { veiled, selected, hovered, quiet, width } = shown;
+    let Shown { veiled, selected, hovered, quiet, width, ids, tip } = shown;
     let task = row.id.clone();
     let measured = row.id.clone();
     let id = row.id.to_string();
@@ -1383,7 +1472,14 @@ fn row(
                 if board.hovered != before {
                     cx.notify();
                 }
+                board.tip_hover(&task, *hovered, cx);
             });
+        })
+        .on_mouse_down(gpui::MouseButton::Left, {
+            let board = on_click_board.clone();
+            move |_, _, cx| {
+                let _ = board.update(cx, |board, cx| board.dismiss_tip(cx));
+            }
         })
         .on_click({
             let (board, task) = (on_click_board.clone(), row.id.clone());
@@ -1462,7 +1558,20 @@ fn row(
         })
         .child(div().mx(px(layout::ROW_RING_REACH)).child(row_body(
             row,
-            Face { active: hovered || selected, quiet, width },
+            Face {
+                active: hovered || selected,
+                ground: if selected {
+                    colour::SHEET
+                } else if hovered {
+                    colour::SELECTED
+                } else {
+                    colour::GROUND
+                },
+                quiet,
+                width,
+                ids,
+                tipped: tip,
+            },
             avatar,
             reduce_motion,
             Some(tags_board),
@@ -1522,126 +1631,35 @@ pub(crate) fn avatar_circle(avatar: Avatar, id: &str) -> AnyElement {
     }
 }
 
-/// How many of the meta line's characters a card `width` wide holds: the face is monospaced.
-fn meta_chars(width: Pixels) -> usize {
+/// How many characters a card's lines hold at `width`: the face is monospaced, and they start
+/// after the dot.
+fn line_chars(width: Pixels) -> usize {
     let line = f32::from(width) - layout::DOT - layout::ROW_COLUMN_GAP;
     (line / (text::META * text::ADVANCE)).floor().max(0.) as usize
 }
 
-/// What a card's meta line ends with: its age, quiet; what is doing, its word in the primary tone
-/// (`testing 16s`); a hook that failed, `hook failed` in coral (§16: failure), which hook and when
-/// under the pointer.
-fn last_part(last: &Last, id: &str, doing_selector: String) -> AnyElement {
-    let part = div().min_w_0().truncate();
-    match last {
-        Last::Age(age) => part.child(SharedString::from(age.clone())).into_any_element(),
-        Last::Doing(Doing { word: Some(word), time }) => part
-            .child(
-                div()
-                    .debug_selector(move || doing_selector)
-                    .flex_none()
-                    .text_color(colour::TEXT)
-                    .child(SharedString::from(word.clone())),
-            )
-            .when(!time.is_empty(), |part| part.child(SharedString::from(format!(" {time}"))))
-            .flex()
-            .into_any_element(),
-        Last::Doing(Doing { word: None, time }) => part.child(SharedString::from(time.clone())).into_any_element(),
-        Last::Failed { what, context } => {
-            let (selector, tip_selector) = (format!("row-failed-{id}"), format!("row-failed-tip-{id}"));
-            let (what, context) = (SharedString::from(what.clone()), SharedString::from(context.clone()));
-            div()
-                .id(SharedString::from(selector.clone()))
-                .debug_selector(move || selector)
-                .min_w_0()
-                .truncate()
-                .text_color(colour::FAILED)
-                .child(Last::FAILED)
-                .tooltip(move |_, cx| {
-                    let tip = Tip { what: what.clone(), context: context.clone(), selector: tip_selector.clone() };
-                    cx.new(|_| tip).into()
-                })
-                .into_any_element()
+/// How many its title's lines hold: as many, less its assignee's circle when it has one.
+fn title_chars(width: Pixels, avatar: bool) -> usize {
+    let circle = if avatar { layout::AVATAR + layout::ROW_COLUMN_GAP } else { 0. };
+    line_chars(width - px(circle))
+}
+
+/// A card's title as its state says it (`oyez-card` C, tone first): bright while an agent or a
+/// hook is on it (lime, blue, violet, coral), grey at rest, grey and regular in the last column.
+fn title_face(state: RowState, quiet: bool) -> (Rgba, gpui::FontWeight) {
+    match state {
+        _ if quiet => (colour::TEXT_SECONDARY, text::REGULAR),
+        RowState::Working | RowState::Waiting | RowState::Automating | RowState::Failed => {
+            (colour::TEXT, text::SEMIBOLD)
         }
+        RowState::Idle | RowState::Done => (colour::TEXT_SECONDARY, text::SEMIBOLD),
     }
 }
 
-/// A card's tags, at its meta line's right edge (`oyez-task-states` "A card with tags", B): plain
-/// words in the quiet tone, then how many more, two characters at least from what is before them.
-/// `shown` are the first of `tags` as they fit; a click on one filters `board` to it, blue under
-/// the pointer (§16: where you can act).
-fn row_tags(
-    id: &str,
-    tags: &[String],
-    shown: Vec<String>,
-    more: usize,
-    board: Option<WeakEntity<BoardView>>,
-) -> AnyElement {
-    let advance = text::META * text::ADVANCE;
-    let selector = format!("row-tags-{id}");
-    let words = shown.into_iter().zip(tags).enumerate().map(|(index, (said, tag))| {
-        let selector = format!("row-tag-{id}-{index}");
-        let word = div()
-            .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector)
-            .child(SharedString::from(said));
-        match board.clone() {
-            None => word,
-            Some(board) => {
-                let tag = tag.clone();
-                word.cursor_pointer().hover(|word| word.text_color(colour::YOU)).on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _ = board.update(cx, |board, cx| board.show_tag(Some(tag.clone()), cx));
-                })
-            }
-        }
-    });
-    let more = (more > 0).then(|| {
-        let selector = format!("row-tags-more-{id}");
-        div().debug_selector(move || selector).child(SharedString::from(format!("+{more}")))
-    });
-    div()
-        .debug_selector(move || selector)
-        .flex_none()
-        .ml_auto()
-        .pl(px(meta_line::TAGS_GAP as f32 * advance))
-        .flex()
-        .gap(px(advance))
-        .children(words)
-        .children(more)
-        .into_any_element()
-}
-
-/// A card's failed hook, under the pointer: what failed, then where and when, quiet.
-struct Tip {
-    what: SharedString,
-    context: SharedString,
-    selector: String,
-}
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let selector = self.selector.clone();
-        div()
-            .debug_selector(move || selector)
-            .py(px(layout::TOOLTIP_PAD.0))
-            .px(px(layout::TOOLTIP_PAD.1))
-            .bg(colour::SHEET)
-            .border(px(layout::HAIRLINE))
-            .border_color(colour::BORDER)
-            .rounded(px(layout::RADIUS))
-            .font_family(text::FAMILY)
-            .text_size(px(text::META))
-            .line_height(relative(text::LINE_HEIGHT))
-            .whitespace_nowrap()
-            .flex()
-            .gap(px(text::META * text::ADVANCE))
-            .child(div().text_color(colour::TEXT).child(self.what.clone()))
-            .child(div().text_color(colour::TEXT_SECONDARY).child(self.context.clone()))
-    }
-}
-
-/// `board`: the board a click on a tag filters; none for a dragged card's copy.
+/// What a card shows (`oyez-card` C + id): its dot, its title whole and its assignee; its id on a
+/// line of its own; one line for what is happening on it, or at rest its work; its tags; and
+/// under the pointer or selected, its tip. Laid out by `card::lay_out`, so nothing is cut.
+/// `board`: the board a click on a tag or a need goes to; none for a dragged card's copy.
 fn row_body(
     row: &RowView,
     face: Face,
@@ -1651,52 +1669,249 @@ fn row_body(
 ) -> impl IntoElement {
     let id = row.id.to_string();
     let state = DotState::from(row.state);
-    let quiet = face.quiet || row.state == RowState::Done;
-    let title_colour = if quiet { colour::TEXT_SECONDARY } else { colour::TEXT };
-    let (title_selector, meta_selector, doing_selector) =
-        (format!("row-title-{id}"), format!("row-meta-{id}"), format!("row-doing-{id}"));
-    // One line, never wrapped: what it ends with kept whole, the quiet parts before it cut to fit
-    // (`meta_line::fit`); the GPUI cut, only past what the face's advance says fits.
-    let meta = (!face.quiet).then(|| {
-        let last_width = row.last.as_ref().map_or(0, |last| last.text().chars().count());
-        let fitted = meta_line::with_tags(&row.parts, last_width, &row.tags, meta_chars(face.width));
-        let quiet = fitted.parts;
+    let (title_colour, weight) = title_face(row.state, face.quiet);
+    let title_selector = format!("row-title-{id}");
+    let laid = card::lay_out(row, line_chars(face.width), face.quiet, face.ids);
+    // Past its last line, a title fades into the card's ground rather than ending in `…`.
+    let capped = card::title_lines(&row.title, title_chars(face.width, avatar.is_some())) > card::TITLE_LINES;
+    let fade = capped.then(|| {
+        let selector = format!("row-title-fade-{id}");
+        let ground = Hsla::from(face.ground);
         div()
-            .debug_selector(move || meta_selector)
-            .pl(px(layout::DOT + layout::ROW_COLUMN_GAP))
-            .flex()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_color(colour::TEXT_SECONDARY)
-            .when(!quiet.is_empty(), |line| line.child(div().min_w_0().truncate().child(SharedString::from(quiet))))
-            .children(row.last.as_ref().map(|last| last_part(last, &id, doing_selector)))
-            .when(!fitted.tags.is_empty(), |line| line.child(row_tags(&id, &row.tags, fitted.tags, fitted.more, board)))
+            .debug_selector(move || selector)
+            .absolute()
+            .bottom_0()
+            .right_0()
+            .w(relative(0.5))
+            .h(px(text::META * text::LINE_HEIGHT))
+            .bg(gpui::linear_gradient(
+                90.,
+                gpui::linear_color_stop(ground.opacity(0.), 0.),
+                gpui::linear_color_stop(ground, 1.),
+            ))
     });
-    // In review: what its agent did, its first sentence, at most two lines (`oyez-board`).
+    let title = row_title(StyledText::new(SharedString::from(row.title.clone())))
+        .debug_selector(move || title_selector)
+        .font_weight(weight)
+        .text_color(title_colour)
+        .children(fade);
+    // Its id, in the quietest grey, a step up on a ground.
+    let id_colour = if face.active { colour::TEXT_SECONDARY } else { colour::QUIET };
+    let ids = laid.id.iter().enumerate().map(|(index, line)| {
+        let selector = format!("row-id-{id}-{index}");
+        div().debug_selector(move || selector).text_color(id_colour).child(SharedString::from(line.clone()))
+    });
+    let advance = text::META * text::ADVANCE;
+    let gap = px(card::TAGS_GAP as f32 * advance);
+    let mut tags = tag_words(row, &laid.tags, board.clone()).into_iter();
+    let beside: Vec<AnyElement> = tags.by_ref().take(laid.tags.beside.len()).collect();
+    let line = (!laid.line.is_empty() || !beside.is_empty()).then(|| {
+        let selector = format!("row-line-{id}");
+        let parts = laid.line.iter().enumerate().flat_map(|(index, part)| {
+            let separator = (index > 0).then(|| div().child(card::SEPARATOR).into_any_element());
+            separator.into_iter().chain([line_part(part, &row.id, board.clone())])
+        });
+        let beside = (!beside.is_empty()).then(|| {
+            let selector = format!("row-tags-beside-{id}");
+            div()
+                .debug_selector(move || selector)
+                .when(!laid.line.is_empty(), |tags| tags.ml(gap))
+                .flex()
+                .gap(gap)
+                .children(beside)
+        });
+        div().debug_selector(move || selector).flex().children(parts).children(beside)
+    });
+    let tag_lines: Vec<_> = laid
+        .tags
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(index, words)| {
+            let selector = format!("row-tags-{id}-{index}");
+            div().debug_selector(move || selector).flex().gap(gap).children(tags.by_ref().take(words.len()))
+        })
+        .collect();
+    let tip = (face.tipped && !laid.tip.is_empty()).then(|| card_tip(&id, &laid.tip));
+    // Several agents' dots reach below the one dot's place: the card leaves them room.
+    let dots = row.agents.len().max(1) as f32;
+    let stack = dots * layout::DOT + (dots - 1.) * layout::DOT_GAP;
     div()
+        .relative()
         .py(px(layout::ROW_PAD))
         .border_b(px(layout::HAIRLINE))
         // On a ground, its hairline gives way.
         .border_color(if face.active { gpui::transparent_black().into() } else { colour::HAIRLINE })
         .flex()
-        .flex_col()
-        .gap(px(layout::ROW_GAP))
+        .items_start()
+        .gap(px(layout::ROW_COLUMN_GAP))
+        .child(div().flex_none().min_h(px(layout::ROW_DOT_TOP + stack)).pt(px(layout::ROW_DOT_TOP)).child(row_dots(
+            row,
+            state,
+            reduce_motion,
+        )))
         .child(
             div()
+                .flex_1()
+                .min_w_0()
                 .flex()
-                .items_center()
-                .gap(px(layout::ROW_COLUMN_GAP))
-                .child(row_dots(row, state, reduce_motion))
+                .flex_col()
+                .gap(px(layout::ROW_GAP))
+                .whitespace_nowrap()
+                .text_color(colour::TEXT_SECONDARY)
                 .child(
-                    row_title(StyledText::new(SharedString::from(row.title.clone())))
-                        .debug_selector(move || title_selector)
-                        .font_weight(if face.quiet { text::REGULAR } else { text::SEMIBOLD })
-                        .text_color(title_colour),
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(layout::ROW_COLUMN_GAP))
+                        .whitespace_normal()
+                        .child(title)
+                        .children(avatar.map(|avatar| avatar_circle(avatar, &id))),
                 )
-                .children(avatar.map(|avatar| avatar_circle(avatar, &id))),
+                .children(ids)
+                .children(line)
+                .children(tag_lines),
         )
-        .children(meta)
+        .children(tip)
+}
+
+/// One part of a card's line, whole: a failure in coral; what an agent needs from you in blue,
+/// a click on it going to the pane that waits (§16: blue where you can act); what runs, its word
+/// in the primary tone; the rest, quiet. Then its time.
+fn line_part(part: &card::Part, task: &TaskId, board: Option<WeakEntity<BoardView>>) -> AnyElement {
+    let id = task.to_string();
+    let timed = |word: AnyElement, time: &str| {
+        div()
+            .flex()
+            .child(word)
+            .when(!time.is_empty(), |part| part.child(SharedString::from(format!(" {time}"))))
+            .into_any_element()
+    };
+    match part {
+        card::Part::Failed => {
+            let selector = format!("row-failed-{id}");
+            div()
+                .debug_selector(move || selector)
+                .text_color(colour::FAILED)
+                .child(card::Part::FAILED)
+                .into_any_element()
+        }
+        card::Part::Need { words, since } => {
+            let selector = format!("row-need-{id}");
+            let word = div()
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector)
+                .text_color(colour::YOU)
+                .child(SharedString::from(words.clone()));
+            let word = match board {
+                None => word,
+                Some(board) => {
+                    let task = task.clone();
+                    word.cursor_pointer().hover(|word| word.text_color(colour::YOU_HOVER)).on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        let _ = board.update(cx, |board, cx| board.open_waiting(task.clone(), cx));
+                    })
+                }
+            };
+            timed(word.into_any_element(), since)
+        }
+        card::Part::Doing { word, time } => {
+            let selector = format!("row-doing-{id}");
+            let word =
+                div().debug_selector(move || selector).text_color(colour::TEXT).child(SharedString::from(word.clone()));
+            timed(word.into_any_element(), time)
+        }
+        card::Part::Bell | card::Part::Work(_) => div().child(SharedString::from(part.text())).into_any_element(),
+    }
+}
+
+/// A card's tags as drawn, in order, beside its line first (`laid.beside`), then its lines':
+/// plain words in the quiet tone, a click on one filtering `board` to it, blue under the pointer
+/// (§16: where you can act). A tag past a line is in pieces; each piece filters by its tag.
+fn tag_words(row: &RowView, laid: &card::Tags, board: Option<WeakEntity<BoardView>>) -> Vec<AnyElement> {
+    let id = row.id.to_string();
+    let pieces = laid.beside.iter().chain(laid.lines.iter().flatten());
+    let (mut tag, mut said, mut piece) = (0, String::new(), 0);
+    let mut words = Vec::new();
+    for shown in pieces {
+        let Some(whole) = row.tags.get(tag).cloned() else { break };
+        let selector = if piece == 0 { format!("row-tag-{id}-{tag}") } else { format!("row-tag-{id}-{tag}-{piece}") };
+        let word = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .text_color(colour::QUIET)
+            .child(SharedString::from(shown.clone()));
+        words.push(match board.clone() {
+            None => word.into_any_element(),
+            Some(board) => {
+                let whole = whole.clone();
+                word.cursor_pointer()
+                    .hover(|word| word.text_color(colour::YOU))
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        let _ = board.update(cx, |board, cx| board.show_tag(Some(whole.clone()), cx));
+                    })
+                    .into_any_element()
+            }
+        });
+        said.push_str(shown);
+        piece += 1;
+        if said == format!("#{whole}") {
+            (tag, said, piece) = (tag + 1, String::new(), 0);
+        }
+    }
+    words
+}
+
+/// A card's tip, under it (`oyez-card`): which hook failed, where and when; its id with ids off;
+/// then what the card leaves out, quiet unless it is all there is. Drawn over what is below,
+/// never cut by the column.
+fn card_tip(id: &str, tip: &card::Tip) -> AnyElement {
+    let selector = format!("row-tip-{id}");
+    let failed = tip.failed.as_ref().map(|(what, context)| {
+        let selector = format!("row-tip-failed-{id}");
+        div()
+            .debug_selector(move || selector)
+            .flex()
+            .gap(px(text::META * text::ADVANCE))
+            .child(div().text_color(colour::TEXT).child(SharedString::from(what.clone())))
+            .child(SharedString::from(context.clone()))
+    });
+    let said = tip.id.as_ref().map(|said| {
+        let selector = format!("row-tip-id-{id}");
+        div().debug_selector(move || selector).text_color(colour::TEXT).child(SharedString::from(said.clone()))
+    });
+    let alone = failed.is_none() && said.is_none();
+    let rest = (!tip.rest.is_empty()).then(|| {
+        let rest = tip.rest.join(card::SEPARATOR);
+        div().when(alone, |rest| rest.text_color(colour::TEXT)).child(SharedString::from(rest))
+    });
+    let panel = div()
+        .debug_selector(move || selector)
+        .py(px(layout::TOOLTIP_PAD.0))
+        .px(px(layout::TOOLTIP_PAD.1))
+        .bg(colour::SHEET)
+        .border(px(layout::HAIRLINE))
+        .border_color(colour::BORDER)
+        .rounded(px(layout::RADIUS))
+        .font_family(text::FAMILY)
+        .text_size(px(text::META))
+        .line_height(relative(text::LINE_HEIGHT))
+        .whitespace_nowrap()
+        .text_color(colour::TEXT_SECONDARY)
+        .flex()
+        .flex_col()
+        .children(failed)
+        .children(said)
+        .children(rest);
+    let corner = gpui::anchored().snap_to_window_with_margin(px(layout::MENU_BELOW));
+    div()
+        .absolute()
+        .top(relative(1.))
+        .mt(px(-layout::CARD_TIP_RISE))
+        .left(px(layout::DOT + layout::ROW_COLUMN_GAP))
+        .child(gpui::deferred(corner.child(panel)).with_priority(1))
+        .into_any_element()
 }
 
 /// A row's dot, or with several agents a dot each (`RowView::agents`), stacked down from where its
@@ -1718,19 +1933,22 @@ fn row_dots(row: &RowView, state: DotState, reduce_motion: bool) -> AnyElement {
     div().flex_none().h(px(layout::DOT)).flex().flex_col().gap(px(layout::DOT_GAP)).children(dots).into_any_element()
 }
 
-/// A task's title on its row: two lines at most, the second cut with `…`. GPUI's clamp alone
-/// keeps two lines and lets the second run on, clipped mid-letter at the row's edge.
+/// A task's title on its card: whole, wrapped at its words, up to `card::TITLE_LINES`; past them
+/// it stops there, and its last line fades (`row_body`).
 fn row_title(title: StyledText) -> gpui::Div {
-    div().flex_1().min_w_0().line_clamp(2).text_ellipsis().child(title)
+    div().relative().flex_1().min_w_0().overflow_hidden().line_clamp(card::TITLE_LINES).child(title)
 }
 
-/// How a card is drawn beyond its task: on a ground (under the pointer, or selected), in the
-/// quiet last column, and how wide it is.
+/// How a card is drawn beyond its task: on a ground (under the pointer, or selected) and which,
+/// in the quiet last column, how wide, with its id or not, and with its tip.
 #[derive(Clone, Copy)]
 struct Face {
     active: bool,
+    ground: Rgba,
     quiet: bool,
     width: Pixels,
+    ids: bool,
+    tipped: bool,
 }
 
 /// The last column's `27 more`, under its newest cards: a click shows them all.
@@ -1754,28 +1972,6 @@ fn rest(index: usize, more: usize, board: WeakEntity<BoardView>) -> AnyElement {
 mod tests {
     use super::*;
 
-    /// A long title, drawn 240 px wide.
-    struct LongTitle(StyledText);
-
-    impl Render for LongTitle {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let title = std::mem::replace(&mut self.0, StyledText::new(""));
-            div().w(px(240.)).flex().child(row_title(title))
-        }
-    }
-
-    #[gpui::test]
-    fn a_long_title_is_two_lines_its_second_cut_with_an_ellipsis(cx: &mut TestAppContext) {
-        let long = "M5.7 Board settings, new board, empty states, full log, diff, General, light theme";
-        let text = StyledText::new(long);
-        let layout = text.layout().clone();
-        let (_, cx) = cx.add_window_view(|_, _| LongTitle(text));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let drawn = layout.text();
-        assert!(drawn.ends_with('\u{2026}') && drawn.len() < long.len(), "cut with an ellipsis: {drawn:?}");
-        let lines = layout.line_layouts().iter().map(|line| line.wrap_boundaries.len() + 1).sum::<usize>();
-        assert!(lines <= 2, "two lines at most: {lines}");
-    }
     use crate::test_support::TempDir;
     use gpui::{AppContext, Bounds, Pixels, TestAppContext, VisualTestContext, size};
     use oyez_core::vault::Vault;
@@ -1876,10 +2072,10 @@ mod tests {
         let doing = |cx: &mut VisualTestContext| {
             view.read_with(cx, |view, _| {
                 let row = view.columns.iter().flat_map(|c| c.rows.iter()).find(|r| r.id == task).unwrap();
-                match &row.last {
-                    Some(Last::Doing(Doing { word: Some(word), time })) => Some(format!("{word} {time}")),
+                row.now.iter().find_map(|part| match part {
+                    oyez_core::card::Part::Doing { .. } => Some(part.text()),
                     _ => None,
-                }
+                })
             })
         };
         assert_eq!(doing(cx).as_deref(), Some("push 3s"));
@@ -1932,7 +2128,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_card_is_calm_two_lines_of_title_one_of_meta_and_the_last_column_quiet(cx: &mut TestAppContext) {
+    fn a_card_says_its_title_whole_its_id_under_it_and_the_last_column_quietly(cx: &mut TestAppContext) {
         let long = "A title long enough to need more than two lines in a narrow column, and then some more words";
         let mut files: Vec<(String, String)> = vec![
             ("boards/b/board.yml".into(), "columns: [todo, in-progress, review, done]\n".into()),
@@ -1945,11 +2141,16 @@ mod tests {
         let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let vault = TempDir::vault(&files);
         let (view, cx) = board(cx, &vault, 900.);
-        let title = bounds(cx, "row-title-long");
-        assert_eq!(title.size.height, px(2. * 18.), "two lines, then cut");
-        let meta = bounds(cx, "row-meta-long");
-        assert_eq!(meta.size.height, px(18.), "one line, never wrapped");
-        // An agent at work: its dot says it, its line for how long.
+        let (title, row) = (bounds(cx, "row-title-long"), bounds(cx, "row-long"));
+        let lines = oyez_core::card::title_lines(long, title_chars(px(layout::COLUMN_MIN_WIDTH), false));
+        assert!(lines > 2, "longer than the old two lines: {lines}");
+        assert_eq!(title.size.height, px(lines as f32 * 18.), "whole, never cut");
+        assert!(cx.debug_bounds("row-title-fade-long").is_none(), "five lines or fewer: no fade");
+        let id = bounds(cx, "row-id-long-0");
+        assert_eq!(id.size.height, px(18.), "its id, one line under its title");
+        assert!(id.top() >= title.bottom() && id.bottom() <= row.bottom());
+        assert!(cx.debug_bounds("row-line-long").is_none(), "nothing happening: nothing more");
+        // An agent at work: its dot says it, its tip for how long.
         let model = view.read_with(cx, |view, _| view.model.clone());
         let agents = cx.update(|_, cx| model.read(cx).agents().clone());
         let busy = TaskId::parse("busy").unwrap();
@@ -1959,19 +2160,69 @@ mod tests {
             agents.report(&busy, oyez_core::space::PaneId(0), working, SystemTime::now(), cx).unwrap();
         });
         drawn(cx);
-        assert!(cx.debug_bounds("row-doing-busy").is_none(), "thinking: no word, the dot says it");
-        // The last column: its 8 newest, quiet (no meta line), then how many more; a click shows all.
+        assert!(cx.debug_bounds("row-line-busy").is_none(), "thinking: no line, the dot says it");
+        // The last column: its 8 newest, quiet (its id, no line), then how many more; a click shows all.
         assert_eq!(ids(&view, cx, 3).len(), 10);
         let shown = (0..10)
             .filter(|n| cx.debug_bounds(Box::leak(format!("row-shipped-{n}").into_boxed_str())).is_some())
             .count();
         assert_eq!(shown, 8);
-        assert!(cx.debug_bounds("row-meta-shipped-0").is_none(), "quiet: no meta line");
+        for n in 0..10 {
+            let leak = |what: String| -> &'static str { Box::leak(what.into_boxed_str()) };
+            if cx.debug_bounds(leak(format!("row-shipped-{n}"))).is_some() {
+                assert!(cx.debug_bounds(leak(format!("row-id-shipped-{n}-0"))).is_some(), "its id, as every card's");
+                assert!(cx.debug_bounds(leak(format!("row-line-shipped-{n}"))).is_none(), "quiet: no line");
+            }
+        }
         click(cx, "column-rest-3");
         let shown = (0..10)
             .filter(|n| cx.debug_bounds(Box::leak(format!("row-shipped-{n}").into_boxed_str())).is_some())
             .count();
         assert_eq!(shown, 10, "all of it, until you leave the board");
+    }
+
+    #[gpui::test]
+    fn a_title_past_five_lines_fades_its_last_and_a_long_id_breaks_after_a_hyphen(cx: &mut TestAppContext) {
+        let past = "Crash on launch after the update when a vault's board.yml has a hook with a multi-line command \
+                    and a tab before its first line, seen twice, and then again the day after with another vault";
+        let file = format!("---\nstatus: todo\n---\n# {past}\n");
+        let vault = TempDir::vault(&[
+            ("boards/b/board.yml", "columns: [todo, doing, review, done]\n"),
+            ("boards/b/flaky-hook-confirm-and-dmg-tests.md", &file),
+        ]);
+        let (_, cx) = board(cx, &vault, 4. * layout::COLUMN_MIN_WIDTH + 3. * layout::COLUMN_GAP);
+        let title = bounds(cx, "row-title-flaky-hook-confirm-and-dmg-tests");
+        assert_eq!(title.size.height, px(oyez_core::card::TITLE_LINES as f32 * 18.), "five lines");
+        let fade = bounds(cx, "row-title-fade-flaky-hook-confirm-and-dmg-tests");
+        assert_eq!((fade.bottom(), fade.right()), (title.bottom(), title.right()), "over its last line's end");
+        let (first, second) = (
+            bounds(cx, "row-id-flaky-hook-confirm-and-dmg-tests-0"),
+            bounds(cx, "row-id-flaky-hook-confirm-and-dmg-tests-1"),
+        );
+        assert!(second.top() > first.bottom(), "the id whole, on two lines at the least width");
+    }
+
+    #[gpui::test]
+    fn with_ids_off_a_card_is_its_title_and_its_tip_says_its_id(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        cx.update(|cx| {
+            let off = oyez_core::settings::Boards { show_ids: false, ..Default::default() };
+            crate::prefs::know(off, None, cx)
+        });
+        let (view, cx) = keyed(cx, &vault);
+        assert!(cx.debug_bounds("row-id-drag-cards-0").is_none(), "off: no id under its title");
+        let height = bounds(cx, "row-drag-cards").size.height;
+        assert_eq!(height, px(2. * layout::ROW_PAD + 18. + layout::HAIRLINE), "its title alone");
+        cx.simulate_keystrokes("down");
+        drawn(cx);
+        let selected = selected(&view, cx).unwrap();
+        let tip: &'static str = Box::leak(format!("row-tip-id-{selected}").into_boxed_str());
+        assert!(cx.debug_bounds(tip).is_some(), "selected: its tip says its id");
+        // Turned on in Settings: every card says it, laid out again at once.
+        cx.update(|_, cx| crate::prefs::set_boards(Default::default(), cx));
+        drawn(cx);
+        assert!(cx.debug_bounds("row-id-drag-cards-0").is_some());
+        assert_eq!(bounds(cx, "row-drag-cards").size.height, height + px(layout::ROW_GAP + 18.), "measured again");
     }
 
     fn ids(view: &Entity<BoardView>, cx: &mut VisualTestContext, column: usize) -> Vec<String> {
@@ -2143,10 +2394,10 @@ mod tests {
             }
         });
         drawn(cx);
-        let height = bounds(cx, "row-t0").size.height;
-        for n in 1..=6 {
+        let height = bounds(cx, "row-t1").size.height;
+        for n in 2..=6 {
             let row: &'static str = Box::leak(format!("row-t{n}").into_boxed_str());
-            assert_eq!(bounds(cx, row).size.height, height, "{n} agents: as tall as a card with none");
+            assert_eq!(bounds(cx, row).size.height, height, "{n} agents: as tall as a card with one");
         }
         let dot = |cx: &mut VisualTestContext, name: String| cx.debug_bounds(Box::leak(name.into_boxed_str()));
         assert!(dot(cx, "row-dots-t1-0-waiting".into()).is_none(), "one agent: its one dot");
@@ -2226,15 +2477,28 @@ mod tests {
     }
 
     #[test]
-    fn a_card_s_meta_line_holds_as_many_characters_as_its_width_less_the_dot() {
-        // The drawing's cards (`oyez-task-states`): 28 characters at the least width, 39 at 300 px.
-        assert_eq!(meta_chars(px(layout::COLUMN_MIN_WIDTH)), 28);
-        assert_eq!(meta_chars(px(300.)), 39);
-        assert_eq!(meta_chars(px(0.)), 0);
+    fn a_title_is_bright_while_something_is_on_it_grey_at_rest_and_regular_in_the_last_column() {
+        for lit in [RowState::Working, RowState::Waiting, RowState::Automating, RowState::Failed] {
+            assert_eq!(title_face(lit, false), (colour::TEXT, text::SEMIBOLD), "{lit:?}");
+        }
+        assert_eq!(title_face(RowState::Idle, false), (colour::TEXT_SECONDARY, text::SEMIBOLD), "at rest");
+        assert_eq!(title_face(RowState::Failed, true), (colour::TEXT_SECONDARY, text::REGULAR), "the last column");
+        assert_eq!(title_face(RowState::Done, true), (colour::TEXT_SECONDARY, text::REGULAR));
+    }
+
+    #[test]
+    fn a_card_s_lines_hold_as_many_characters_as_its_width_less_the_dot_its_title_less_its_avatar() {
+        // The drawing's cards (`oyez-card`): 28 characters at the least width, 39 at 300 px.
+        assert_eq!(line_chars(px(layout::COLUMN_MIN_WIDTH)), 28);
+        assert_eq!(line_chars(px(300.)), 39);
+        assert_eq!(line_chars(px(0.)), 0);
+        assert_eq!(title_chars(px(layout::COLUMN_MIN_WIDTH), true), 24);
+        assert_eq!(title_chars(px(300.), true), 35);
+        assert_eq!(title_chars(px(300.), false), 39);
     }
 
     #[gpui::test]
-    fn a_failed_hook_fits_a_card_at_its_narrowest_and_says_the_rest_under_the_pointer(cx: &mut TestAppContext) {
+    fn a_failed_hook_fits_a_card_at_its_narrowest_and_its_tip_says_the_rest(cx: &mut TestAppContext) {
         use oyez_core::checks::{Checks, State};
         // The screenshot (29 December 2026): `· running 42s · × bring mai`, cut at the card's edge.
         let task = "the-app-follows-its-repo-to-oyez-sh";
@@ -2263,18 +2527,23 @@ mod tests {
             "at its narrowest: {row:?}"
         );
         assert!(failed.right() <= row.right(), "whole, inside its card: {failed:?} in {row:?}");
-        assert_eq!(bounds(cx, leak("row-meta")).size.height, px(18.), "one line");
+        assert_eq!(bounds(cx, leak("row-line")).size.height, px(18.), "one line");
         assert!(cx.debug_bounds(Box::leak(format!("row-dot-{task}-working").into_boxed_str())).is_some(), "lime");
-        // Under the pointer: which hook, and when.
-        assert!(cx.debug_bounds(leak("row-failed-tip")).is_none());
-        cx.simulate_mouse_move(failed.center(), None, gpui::Modifiers::default());
-        cx.executor().advance_clock(std::time::Duration::from_secs(1));
+        // The pointer resting on it: its tip, which hook, where and when.
+        assert!(cx.debug_bounds(leak("row-tip")).is_none());
+        cx.simulate_mouse_move(row.center(), None, gpui::Modifiers::default());
         drawn(cx);
-        assert!(cx.debug_bounds(leak("row-failed-tip")).is_some(), "bring main in failed · now");
+        assert!(cx.debug_bounds(leak("row-tip")).is_none(), "a pass shows nothing");
+        cx.executor().advance_clock(crate::hints::DELAY);
+        drawn(cx);
+        assert!(cx.debug_bounds(leak("row-tip-failed")).is_some(), "bring main in failed · now");
+        let tip = bounds(cx, leak("row-tip"));
+        let foot = row.bottom() - px(layout::CARD_TIP_RISE + layout::HAIRLINE);
+        assert!(tip.top() >= foot, "under its card, over its foot: {tip:?} {row:?}");
     }
 
     #[gpui::test]
-    fn a_card_s_tags_end_its_meta_line_at_its_right_edge_the_failure_whole(cx: &mut TestAppContext) {
+    fn a_card_s_tags_are_every_one_whole_beside_its_line_or_under_it(cx: &mut TestAppContext) {
         use oyez_core::checks::{Checks, State};
         let mut files = FILES.to_vec();
         files.push((
@@ -2282,22 +2551,59 @@ mod tests {
             "---\nstatus: review\ntags: [app, phase-5, auth]\n---\n# Sign in with GitHub\n",
         ));
         let vault = TempDir::vault(&files);
+        let failing = |view: &Entity<BoardView>, cx: &mut VisualTestContext| {
+            let model = view.read_with(cx, |view, _| view.model.clone());
+            let mut checks = Checks::started("review", SystemTime::now(), &["bring main in".into()]);
+            checks.checks[0].state = State::Failed;
+            model.update(cx, |model, cx| model.set_checks(&TaskId::parse("sign-in").unwrap(), checks, cx));
+            drawn(cx);
+        };
         let (view, cx) = board(cx, &vault, 4. * layout::COLUMN_MIN_WIDTH + 3. * layout::COLUMN_GAP);
-        let model = view.read_with(cx, |view, _| view.model.clone());
-        let id = TaskId::parse("sign-in").unwrap();
-        let mut checks = Checks::started("review", SystemTime::now(), &["bring main in".into()]);
-        checks.checks[0].state = State::Failed;
-        model.update(cx, |model, cx| model.set_checks(&id, checks, cx));
+        failing(&view, cx);
+        let (row, line) = (bounds(cx, "row-sign-in"), bounds(cx, "row-line-sign-in"));
+        let tags = bounds(cx, "row-tags-sign-in-0");
+        for tag in ["row-tag-sign-in-0", "row-tag-sign-in-1", "row-tag-sign-in-2"] {
+            assert!(bounds(cx, tag).right() <= row.right(), "{tag}: every one, whole, in its card");
+        }
+        assert!(cx.debug_bounds("row-tags-more-sign-in").is_none(), "no `+2`");
+        assert!(tags.top() > line.bottom(), "at the least width, on a line of their own: {tags:?} {line:?}");
+        assert!(cx.debug_bounds("row-tags-beside-sign-in").is_none());
+        cx.simulate_resize(size(gpui::px(1400.), gpui::px(700.)));
         drawn(cx);
-        let (row, meta) = (bounds(cx, "row-sign-in"), bounds(cx, "row-meta-sign-in"));
-        let (failed, tags) = (bounds(cx, "row-failed-sign-in"), bounds(cx, "row-tags-sign-in"));
-        assert!(cx.debug_bounds("row-tag-sign-in-0").is_some(), "#app");
-        assert!(cx.debug_bounds("row-tag-sign-in-1").is_none(), "at the least width, the first and how many more");
-        assert!(cx.debug_bounds("row-tags-more-sign-in").is_some(), "+2");
-        assert!(failed.right() <= tags.left(), "the failure whole, before them: {failed:?} {tags:?}");
-        assert_eq!(tags.right(), meta.right(), "at the line's right edge");
-        assert!(meta.right() <= row.right(), "inside its card");
-        assert_eq!(meta.size.height, px(18.), "one line");
+        let (line, beside) = (bounds(cx, "row-line-sign-in"), bounds(cx, "row-tags-beside-sign-in"));
+        assert_eq!(beside.top(), line.top(), "wider: beside the line's words");
+    }
+
+    #[gpui::test]
+    fn what_an_agent_needs_is_blue_and_a_click_on_it_goes_to_the_pane_that_waits(cx: &mut TestAppContext) {
+        use oyez_core::agents::{Detail, Report};
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = keyed(cx, &vault);
+        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (opened, waited) = (heard.clone(), heard.clone());
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, open: &OpenTask, _| opened.borrow_mut().push(format!("open {}", open.0)))
+                .detach();
+            cx.subscribe(&view, move |_, open: &OpenWaiting, _| {
+                waited.borrow_mut().push(format!("waiting {}", open.0))
+            })
+            .detach();
+        });
+        let model = view.read_with(cx, |view, _| view.model.clone());
+        let agents = cx.update(|_, cx| model.read(cx).agents().clone());
+        let task = TaskId::parse("drag-cards").unwrap();
+        agents.update(cx, |agents, cx| {
+            agents.opened(&task, oyez_core::space::PaneId(0));
+            let asks = Detail { message: Some("Claude needs your permission to use Bash".into()), ..Detail::default() };
+            agents
+                .report_with(&task, oyez_core::space::PaneId(0), Report::NeedsYou, asks, SystemTime::now(), cx)
+                .unwrap();
+        });
+        drawn(cx);
+        click(cx, "row-need-drag-cards");
+        assert_eq!(*heard.borrow(), ["waiting drag-cards"], "to its pane, not only its space");
+        click(cx, "row-title-drag-cards");
+        assert_eq!(*heard.borrow(), ["waiting drag-cards", "open drag-cards"], "anywhere else: its space");
     }
 
     #[gpui::test]

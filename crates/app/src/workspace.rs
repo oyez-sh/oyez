@@ -234,6 +234,9 @@ impl Workspace {
             cx.subscribe_in(&board, window, |workspace, _, event: &OpenTask, window, cx| {
                 workspace.open_task(&event.0, window, cx)
             }),
+            cx.subscribe_in(&board, window, |workspace, _, event: &crate::board::OpenWaiting, window, cx| {
+                workspace.open_waiting(&event.0, window, cx)
+            }),
             cx.subscribe_in(&board, window, |workspace, _, event: &NewTaskIn, window, cx| {
                 workspace.new_task(Some(event.0.clone()), window, cx)
             }),
@@ -1833,6 +1836,16 @@ impl Workspace {
         match self.spaces.get(&task).cloned() {
             Some(space) => space.update(cx, |space, cx| space.focus_pane_at(pane, window, cx)),
             None => self.focus_on_start = Some((task, pane)),
+        }
+    }
+
+    /// What a card's agent needs from you was clicked: its space, the pane that waits focused (as
+    /// ⇧⌘U); its agent answered meanwhile, its space as a click on the card.
+    fn open_waiting(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = self.model.read(cx).agents().read(cx).agents().waiting_pane(task);
+        match pane {
+            Some(pane) => self.open_task_at(task.clone(), pane, window, cx),
+            None => self.open_task(task, window, cx),
         }
     }
 
@@ -5392,10 +5405,10 @@ mod tests {
             let board = w.board().read(cx);
             let row = board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == "fix-auth");
             let row = row.unwrap();
-            let word = match &row.last {
-                Some(oyez_core::board_view::Last::Doing(doing)) => doing.word.clone(),
+            let word = row.now.iter().find_map(|part| match part {
+                oyez_core::card::Part::Doing { word, .. } => Some(word.clone()),
                 _ => None,
-            };
+            });
             (row.state, word)
         })
     }
@@ -6268,6 +6281,26 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_click_on_what_a_card_s_agent_needs_opens_its_space_at_the_pane_that_waits(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        let (board, agents) = workspace.read_with(cx, |w, cx| (w.board().clone(), w.model().read(cx).agents().clone()));
+        let waiting = oyez_core::space::PaneId(7);
+        agents.update(cx, |agents, cx| {
+            agents.opened(&task("drag-cards"), waiting);
+            let needs = oyez_core::agents::Report::NeedsYou;
+            agents.report(&task("drag-cards"), waiting, needs, std::time::SystemTime::now(), cx).unwrap();
+        });
+        board.update(cx, |_, cx| cx.emit(crate::board::OpenWaiting(task("drag-cards"))));
+        assert_eq!(here(&workspace, cx), Location::Space(task("drag-cards")));
+        let focus = workspace.read_with(cx, |w, _| w.focus_on_start.clone());
+        assert_eq!(focus, Some((task("drag-cards"), waiting)), "the pane that waits, once its space starts");
+        // Its agent answered meanwhile: its space, as a click anywhere on the card.
+        board.update(cx, |_, cx| cx.emit(crate::board::OpenWaiting(task("export-md"))));
+        assert_eq!(here(&workspace, cx), Location::Space(task("export-md")));
+    }
+
+    #[gpui::test]
     fn a_task_s_id_command_clicked_in_a_space_opens_its_space_and_back_returns(cx: &mut TestAppContext) {
         let vault = TempDir::vault(FILES);
         let (workspace, cx) = workspace(cx, &vault, None);
@@ -6323,7 +6356,7 @@ mod tests {
     fn meta(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> String {
         workspace.read_with(cx, |w, cx| {
             let board = w.board().read(cx);
-            board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == id).unwrap().meta()
+            board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == id).unwrap().said()
         })
     }
 
