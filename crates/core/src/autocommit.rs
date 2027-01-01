@@ -16,8 +16,8 @@ pub const COMMIT_MAX_WAIT: Duration = Duration::from_secs(60);
 /// What is committed: the boards, nothing else of the vault.
 pub const BOARDS: &str = "boards";
 /// And the files shared beside them, which reach every Mac as the boards do: how each repo's copy
-/// is set up, and what a new task holds.
-pub const SHARED: [&str; 2] = [crate::repos_file::FILE, crate::template::FILE];
+/// is set up, what a new task holds, and the boards' views.
+pub const SHARED: [&str; 3] = [crate::repos_file::FILE, crate::template::FILE, crate::views_file::FILE];
 /// A write's temp file (`crate::fs::write_atomic`): never staged.
 pub const TEMP_SUFFIX: &str = ".oyez-tmp";
 

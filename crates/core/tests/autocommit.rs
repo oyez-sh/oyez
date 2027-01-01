@@ -67,10 +67,11 @@ fn the_files_shared_beside_the_boards_are_committed_with_them() {
     let vault = vault();
     fs::write(vault.0.join("template.md"), "# {title}\n\n## Spec\n{spec}\n").unwrap();
     fs::write(vault.0.join("repos.yml"), "github.com/me/a:\n").unwrap();
+    fs::write(vault.0.join("views.yml"), "views:\n  - name: mine\n    show: \"@me\"\n").unwrap();
     fs::write(vault.0.join("README.md"), "mine, not the vault's to commit").unwrap();
     let changes = pending(&vault.0).unwrap();
     let paths: Vec<&str> = changes.iter().map(|(changed, _)| changed.path.as_str()).collect();
-    assert_eq!(paths, ["repos.yml", "template.md"]);
+    assert_eq!(paths, ["repos.yml", "template.md", "views.yml"]);
 }
 
 #[test]

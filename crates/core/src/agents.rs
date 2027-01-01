@@ -406,7 +406,7 @@ impl TaskAgents {
     }
 
     /// Its card's dots when it has several agents: one each, waiting on you first, the first
-    /// `CARD_DOTS` only (the meta line keeps the count). None with one agent or none: its one dot
+    /// `CARD_DOTS` only (its tip keeps the count). None with one agent or none: its one dot
     /// says it (decisions.md §7, `oyez-board`).
     pub fn dots(&self) -> Vec<Lit> {
         let waiting = self.needs_you + self.done;
@@ -417,14 +417,22 @@ impl TaskAgents {
         lit.take(CARD_DOTS).collect()
     }
 
-    /// What its meta line says of its agents that its dot does not (David, 30 December 2026):
-    /// `needs permission`, or for several `2 agents, 1 needs you`. One thinking, waiting on you or
-    /// done, its dot says it.
+    /// What they need from you, as a card says it in blue (`oyez-card`): a permission asked, else
+    /// anything else stuck on you (a question), else a turn over not seen yet; none while no agent
+    /// waits on you.
+    pub fn need(&self) -> Option<&'static str> {
+        match () {
+            _ if self.asks_permission > 0 => Some("needs permission"),
+            _ if self.needs_you > 0 => Some("needs you"),
+            _ if self.done > 0 => Some("finished"),
+            _ => None,
+        }
+    }
+
+    /// How many they are, for a card's tip, when they are several: `2 agents, 1 needs you` (its
+    /// stacked dots show 3 at most). One agent says nothing here: its dot and its need say it.
     pub fn words(&self) -> Option<String> {
         let count = self.working + self.needs_you + self.done;
-        if count == 1 {
-            return (self.asks_permission == 1).then(|| "needs permission".to_string());
-        }
         // Several: what most needs you, said first.
         let detail = match () {
             _ if self.asks_permission == 1 && self.needs_you == 1 => Some("1 needs permission".to_string()),
@@ -688,6 +696,13 @@ impl Agents {
     pub fn counts(&self) -> (usize, usize) {
         let count = |lit| self.panes.values().filter(|agent| agent.lit() == Some(lit)).count();
         (count(Lit::Working), count(Lit::Waiting))
+    }
+
+    /// The pane of `task` whose agent has waited on you longest, where a click on its card's need
+    /// goes.
+    pub fn waiting_pane(&self, task: &TaskId) -> Option<PaneId> {
+        let waiting = self.panes.iter().filter(|((of, _), agent)| of == task && agent.waits());
+        waiting.map(|((_, pane), agent)| (agent.since, *pane)).min().map(|(_, pane)| pane)
     }
 
     /// The task to go to next for what waits on you (⇧⌘U), and its pane that has waited longest:
@@ -1085,7 +1100,8 @@ mod tests {
         let asks = Detail { message: Some("Claude needs your permission to use Bash".into()), ..Detail::default() };
         agents.report_with(&t, pane, Report::NeedsYou, asks, at(3));
         assert_eq!(agents.of_pane(&t, pane).unwrap().words(), "needs permission");
-        assert_eq!(agents.of_task(&t).words().as_deref(), Some("needs permission"));
+        assert_eq!(agents.of_task(&t).words(), None, "one agent: its need says it (`need`), not a count");
+        assert_eq!(agents.of_task(&t).need(), Some("needs permission"));
         assert_eq!(agents.agent_running(&t, pane), None, "its command is over");
         let waits = Detail { message: Some("Claude is waiting for your input".into()), ..Detail::default() };
         agents.report_with(&t, pane, Report::NeedsYou, waits, at(4));
@@ -1102,6 +1118,27 @@ mod tests {
         agents.report(&t, pane, Report::Done, at(6));
         assert_eq!(agents.of_task(&t).words().as_deref(), Some("2 agents, 1 needs permission"));
         assert_eq!(agents.of_pane(&t, pane).unwrap().message, None, "said for that wait only");
+    }
+
+    #[test]
+    fn a_card_says_what_a_task_s_agents_need_from_you_and_which_pane_waits() {
+        let mut agents = Agents::default();
+        let t = task("wikilinks");
+        assert_eq!(agents.of_task(&t).need(), None);
+        assert_eq!(agents.waiting_pane(&t), None);
+        agents.report(&t, PaneId(0), Report::Working, at(1));
+        assert_eq!(agents.of_task(&t).need(), None, "working: nothing of yours");
+        agents.report(&t, PaneId(1), Report::Done, at(2));
+        assert_eq!(agents.of_task(&t).need(), Some("finished"), "a turn over, not seen");
+        assert_eq!(agents.waiting_pane(&t), Some(PaneId(1)));
+        let waits = Detail { message: Some("Claude is waiting for your input".into()), ..Detail::default() };
+        agents.report_with(&t, PaneId(2), Report::NeedsYou, waits, at(3));
+        assert_eq!(agents.of_task(&t).need(), Some("needs you"), "stuck on you says more than a turn over");
+        let asks = Detail { message: Some("Claude needs your permission to use Bash".into()), ..Detail::default() };
+        agents.report_with(&t, PaneId(0), Report::NeedsYou, asks, at(4));
+        assert_eq!(agents.of_task(&t).need(), Some("needs permission"), "a permission, most of all");
+        assert_eq!(agents.waiting_pane(&t), Some(PaneId(1)), "the one waiting longest, as \u{21e7}\u{2318}U goes");
+        assert_eq!(agents.waiting_pane(&task("other")), None);
     }
 
     #[test]

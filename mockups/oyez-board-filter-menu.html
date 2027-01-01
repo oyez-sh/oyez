@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oyez · board, filter menu</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+body{margin:0;background:var(--ground);font-family:'JetBrains Mono',ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+a{color:var(--you);text-decoration:none}a:hover{color:var(--you-hover)}
+button{font:inherit}
+@keyframes breathe{0%,100%{opacity:.3}50%{opacity:1}}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;display:inline-block}
+.idle{box-shadow:inset 0 0 0 1px var(--idle-ring)}
+.thinking{background:var(--agent);animation:breathe 2.4s ease-in-out infinite}
+.waiting{background:var(--you)}
+.done{background:var(--quiet)}
+.done-t{color:var(--text-secondary)}
+.meta{font-size:12px;color:var(--text-secondary)}.meta.unread{color:var(--text)}
+.av{width:18px;height:18px;flex:none;border-radius:50%;background:var(--hairline);display:block}
+.mi{all:unset;cursor:pointer;display:flex;gap:16px;padding:6px 10px;border-radius:4px;font-size:14px;color:var(--text)}.mi:hover{background:var(--hover)}.mi span{margin-left:auto;font-size:12px;color:var(--text-secondary)}
+.tl{width:12px;height:12px;border-radius:50%;display:inline-block}.ic{all:unset;cursor:pointer;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:4px;color:var(--text-secondary)}.ic:hover{background:var(--hover);color:var(--text)}
+@media (prefers-reduced-motion:reduce){.thinking{animation:none}}
+input::placeholder,textarea::placeholder{color:var(--text-secondary)}
+.cm{font-size:12px;color:var(--text-secondary);display:flex;white-space:nowrap;grid-column:2/4;grid-row:2}.cm .m{min-width:0;overflow:hidden}.cm .t{flex:none;margin-left:auto;padding-left:2ch}.cm .w{color:var(--text)}.f{color:var(--failed)}
+.crumb{display:flex;align-items:center;gap:12px;margin-left:4px;flex:1;min-width:0}
+.q{color:var(--text-secondary)}
+.vw{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--text)}.vw span{color:var(--text-secondary)}
+.mi .qq{margin-left:0;color:var(--text-secondary)}.mi .k{margin-left:auto}
+.sw{display:inline-block;position:relative;width:28px;height:16px;border-radius:8px;background:var(--border);cursor:pointer;flex:none}.sw i{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--text-secondary)}
+/* The card (oyez-card C + id, decisions.md §6 A card): drawn by the card page's own drawing. */
+.kc{position:relative;padding:12px 0;border-bottom:1px solid var(--hairline);display:grid;grid-template-columns:var(--dot) minmax(0,1fr) auto;column-gap:10px;row-gap:var(--s4);align-items:start;font-size:var(--meta);line-height:var(--line-height)}
+.kc.kc-quiet{padding:10px 0}
+.kc>.dot,.kc>.stack{grid-column:1;grid-row:1;margin-top:6px}
+.kc>.stack{height:var(--dot);display:flex;flex-direction:column;gap:var(--s4)}
+.kc .kc-t{grid-column:2;grid-row:1;font-weight:var(--semibold);color:var(--text);overflow-wrap:break-word}
+.kc .kc-t.kc-rest{color:var(--text-secondary)}
+.kc .kc-t.kc-done{color:var(--text-secondary);font-weight:var(--regular)}
+.kc .kc-av{grid-column:3;grid-row:1;width:18px;height:18px;border-radius:50%;background:var(--hairline);display:flex;align-items:center;justify-content:center;font-size:var(--meta);line-height:1;color:var(--text-secondary);object-fit:cover}
+.kc .kc-ln{grid-column:2 / 4;color:var(--text-secondary);white-space:pre}
+.kc .kc-ln.kc-id{color:var(--quiet)}
+.kc.kc-hov .kc-ln.kc-id,.kc.kc-sel .kc-ln.kc-id{color:var(--text-secondary)}
+.kc .kc-w{color:var(--text)}.kc .kc-f{color:var(--failed)}.kc .kc-b{color:var(--you);cursor:pointer}.kc .kc-tag{color:var(--quiet)}.kc .kc-q{color:var(--text-secondary)}
+.kc.kc-hov,.kc.kc-sel{margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:var(--radius);border-bottom-color:transparent}
+.kc.kc-hov{background:var(--selected)}
+.kc.kc-sel{background:var(--sheet);box-shadow:0 0 0 1px var(--border)}
+.kc .kc-tip{position:absolute;z-index:2;left:24px;top:calc(100% - 4px);white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4) var(--s8);font-size:var(--meta);color:var(--text)}
+</style>
+</head>
+<body>
+<div style="position: relative; min-height: 900px">
+<div style="min-height: 900px; display: flex; flex-direction: column; background: var(--ground); color: var(--text); font-size: 14px; line-height: 1.5">
+<header style="height: 40px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--hairline); font-size: 12px"><span aria-hidden="true" style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="width: 4px"></span><span style="display: flex; gap: 4px"><button type="button" class="ic" aria-label="Hide sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M6 2.5v11"></path></svg></button><button type="button" class="ic" aria-label="New board"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></span><span class="crumb"><span>oyez</span><span aria-hidden="true" style="color: var(--quiet)">/</span><span style="position: relative; display: inline-flex"><button type="button" class="vw" aria-haspopup="menu" aria-expanded="false">#web<span aria-hidden="true">▾</span></button></span><span class="q">5 of 23 tasks</span><a href="oyez-new-view.html">save as view…</a><a href="oyez-board.html">clear</a></span></header>
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+
+<aside style="flex: 1 1 200px; box-sizing: border-box; border-right: 1px solid var(--hairline); display: flex; flex-direction: column; position: relative">
+<div class="vault" style="position: relative; padding: 12px 16px 0"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Vault: personal. Switch or add a vault" style="all: unset; cursor: pointer; box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; font-size: 12px; color: var(--text-secondary)">personal<svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6l5 5 5-5"></path></svg><span class="dot waiting" title="team: 1 waiting on you"></span></button></div>
+<nav style="flex: 1; padding: 8px 16px 20px; display: flex; flex-direction: column">
+<a href="#" style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; background: var(--selected); color: var(--text)">oyez<span style="margin-left: auto; display: flex; gap: 4px"><span class="dot thinking"></span><span class="dot thinking"></span><span class="dot waiting"></span><span class="dot waiting"></span></span></a>
+<a href="#" style="padding: 6px 8px; color: var(--text-secondary)">website</a>
+<a href="#" style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; color: var(--text-secondary)">infra<span style="margin-left: auto; display: flex; gap: 4px"><span class="dot waiting"></span><span class="dot waiting"></span></span></a>
+<a href="#" style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; color: var(--text-secondary)">experiments<span style="margin-left: auto; display: flex; gap: 4px"><span class="dot thinking"></span></span></a>
+</nav>
+
+<div style="border-top: 1px solid var(--hairline); padding: 3px 16px; display: flex"><button type="button" class="ic" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" style="color: var(--text-secondary)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M2 5h7M12 5h2M2 11h2M7 11h7"></path><circle cx="10.5" cy="5" r="1.5"></circle><circle cx="5.5" cy="11" r="1.5"></circle></svg></button></div>
+</aside>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+
+<main style="flex: 1; box-sizing: border-box; padding: 24px 48px 48px">
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 32px; align-items: start">
+
+<section style="position: relative">
+<div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">todo<span>2</span></h2><button type="button" class="ic" aria-label="todo options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in todo" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Pricing page in the site’s voice</span><span class="kc-ln kc-id">pricing-page-voice</span><span class="kc-ln"><span class="kc-tag">#copy</span></span></article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">The site’s download button</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">download-button</span>
+<div role="menu" aria-label="download-button" style="position: absolute; z-index: 5; top: calc(100% + 10px); left: -10px; padding: 4px; background: var(--sheet); border: 1px solid var(--hairline); border-radius: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.45); display: flex; flex-direction: column; font-size: 14px; top: 34px; left: 96px; width: 230px"><button type="button" role="menuitem" class="mi">Open<span>↵</span></button><button type="button" role="menuitem" aria-haspopup="menu" class="mi">Move to<span>▸</span></button><button type="button" role="menuitem" class="mi">Tags…</button><div style="position: relative; display: flex; flex-direction: column"><button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="true" class="mi" style="background: var(--hover)">Filter<span>▸</span></button><div role="menu" aria-label="Filter" style="position: absolute; z-index: 5; top: calc(100% + 10px); left: -10px; padding: 4px; background: var(--sheet); border: 1px solid var(--hairline); border-radius: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.45); display: flex; flex-direction: column; font-size: 14px; top: -5px; left: calc(100% + 4px); width: 200px"><div style="padding: 6px 10px 2px; font-size: 12px; color: var(--text-secondary)">assignee</div><button type="button" role="menuitemcheckbox" aria-checked="false" class="mi" style="background: var(--hover)">me</button><button type="button" role="menuitemcheckbox" aria-checked="false" class="mi">marie</button><button type="button" role="menuitemcheckbox" aria-checked="false" class="mi">gizem</button><button type="button" role="menuitemcheckbox" aria-checked="false" class="mi">no one</button><div style="height: 1px; margin: 4px 0; background: var(--hairline)"></div><div style="padding: 6px 10px 2px; font-size: 12px; color: var(--text-secondary)">tags</div><button type="button" role="menuitemcheckbox" aria-checked="true" class="mi">#web<span class="k" style="color: var(--text)">✓</span></button><button type="button" role="menuitemcheckbox" aria-checked="false" class="mi">#app</button><button type="button" role="menuitemcheckbox" aria-checked="false" class="mi">#copy</button><button type="button" role="menuitemcheckbox" aria-checked="false" class="mi">#pricing</button></div></div><div style="height: 1px; margin: 4px 0; background: var(--hairline)"></div><button type="button" role="menuitem" class="mi">Delete task<span>⌘⌫</span></button></div></article>
+</section>
+<section style="position: relative">
+<div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">ongoing<span>1</span></h2><button type="button" class="ic" aria-label="ongoing options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in ongoing" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
+<article class="kc"><span class="dot thinking"></span><span class="kc-t">The site says what the app says</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">site-follows-app</span><span class="kc-ln"><span class="kc-w">testing</span> 16s</span></article>
+</section>
+<section style="position: relative">
+<div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">review<span>0</span></h2><button type="button" class="ic" aria-label="review options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in review" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
+</section>
+<section style="position: relative">
+<div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">done<span>2</span></h2><button type="button" class="ic" aria-label="done options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in done" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done">The site follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">site-follows-repo</span></article>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done">A changelog page</span><img class="kc-av" src="avatars/marie.png" alt="marie"><span class="kc-ln kc-id">changelog-page</span></article>
+</section>
+
+</div>
+</main>
+
+<footer style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 8px 48px; border-top: 1px solid var(--hairline); font-size: 12px">
+<span style="display: inline-flex; align-items: center; gap: 8px"><span class="dot thinking"></span>3 agents working</span>
+<span aria-hidden="true" style="color: var(--quiet)">·</span>
+<a href="#pane-layout" style="display: inline-flex; align-items: center; gap: 8px"><span class="dot waiting"></span>4 waiting on you</a>
+</footer>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>

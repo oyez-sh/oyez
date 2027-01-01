@@ -49,7 +49,18 @@ pub fn item(
     enabled: bool,
     lit: bool,
 ) -> Stateful<Div> {
-    entry(selector, title.into(), right.into(), enabled, lit, false)
+    entry(selector, title.into(), None, right.into(), enabled, lit, false)
+}
+
+/// An item with a quiet note after its title (a view's query: `mine  @me`), else as `item`.
+pub fn noted(
+    selector: String,
+    title: impl Into<SharedString>,
+    note: impl Into<SharedString>,
+    right: impl Into<SharedString>,
+    lit: bool,
+) -> Stateful<Div> {
+    entry(selector, title.into(), Some(note.into()), right.into(), true, lit, false)
 }
 
 /// An item that removes or deletes something: as `item`, its title coral under the pointer.
@@ -59,13 +70,14 @@ pub fn destructive(
     right: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
-    entry(selector, title.into(), right.into(), enabled, false, true)
+    entry(selector, title.into(), None, right.into(), enabled, false, true)
 }
 
 /// An item, its hover set once: GPUI allows one.
 fn entry(
     selector: String,
     title: SharedString,
+    note: Option<SharedString>,
     right: SharedString,
     enabled: bool,
     lit: bool,
@@ -83,6 +95,7 @@ fn entry(
         .when(enabled, |item| item.cursor_pointer().hover(move |style| hovered(style, destructive)))
         .when(lit, |item| item.bg(colour::HOVER))
         .child(title)
+        .children(note.map(|note| div().text_size(px(text::META)).text_color(colour::TEXT_SECONDARY).child(note)))
         .child(div().ml_auto().text_size(px(text::META)).text_color(colour::TEXT_SECONDARY).child(right))
 }
 
@@ -93,6 +106,37 @@ fn hovered(style: StyleRefinement, destructive: bool) -> StyleRefinement {
     if destructive { style.text_color(colour::FAILED) } else { style }
 }
 
+/// Where the pointer is for a menu that opens under it (the title's `+`, a board's `▾`): on its
+/// button, on the menu. Open while either has it; once neither has, it closes after a grace
+/// (`NEW_MENU_GRACE`), so the pointer can cross the gap between them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hover {
+    on_button: bool,
+    on_menu: bool,
+}
+
+impl Hover {
+    /// The pointer onto or off the button (`button`) or the menu (`menu`), what is not said as it
+    /// was: whether either has it now.
+    pub fn moved(&mut self, button: Option<bool>, menu: Option<bool>) -> bool {
+        self.on_button = button.unwrap_or(self.on_button);
+        self.on_menu = menu.unwrap_or(self.on_menu);
+        self.on_button || self.on_menu
+    }
+}
+
+/// A section's label over its items (`assignee`, `tags`): quiet, at the meta size.
+pub fn label(title: &'static str) -> impl IntoElement {
+    let (top, side, bottom) = layout::MENU_LABEL_PAD;
+    div()
+        .pt(px(top))
+        .px(px(side))
+        .pb(px(bottom))
+        .text_size(px(text::META))
+        .text_color(colour::TEXT_SECONDARY)
+        .child(title)
+}
+
 /// A hairline between groups of items.
 pub fn rule() -> impl IntoElement {
     div().my(px(layout::MENU_RULE_MARGIN)).h(px(layout::HAIRLINE)).bg(colour::HAIRLINE)
@@ -101,6 +145,16 @@ pub fn rule() -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_under_the_pointer_is_open_while_its_button_or_it_has_the_pointer() {
+        let mut hover = Hover::default();
+        assert!(hover.moved(Some(true), None), "onto the button");
+        assert!(hover.moved(None, Some(true)), "onto the menu, the button's still said");
+        assert!(hover.moved(Some(false), None), "off the button, on the menu");
+        assert!(!hover.moved(None, Some(false)), "off both: it closes");
+        assert!(!hover.moved(Some(false), Some(false)));
+    }
 
     #[test]
     fn a_destructive_item_turns_coral_under_the_pointer() {

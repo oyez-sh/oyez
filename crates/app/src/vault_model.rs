@@ -30,6 +30,12 @@ pub struct SharedChanged;
 
 impl EventEmitter<SharedChanged> for VaultModel {}
 
+/// The boards' views changed (`views.yml` read again): the board shown follows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewsChanged;
+
+impl EventEmitter<ViewsChanged> for VaultModel {}
+
 /// A task's checks changed, on a board (its name), or every task's were read (`None`): what its
 /// cards say, not its files, so nothing is committed for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +54,15 @@ pub struct VaultModel {
     problems: Option<(SharedString, PathBuf)>,
     /// What `repos.yml` gets wrong, as last read (off the UI thread).
     repos_problem: Option<Problem>,
+    /// The boards' views, as `views.yml` was last read (off the UI thread); and why it could not
+    /// be read, when it could not, its views kept as last read.
+    views: oyez_core::views_file::Views,
+    views_unread: Option<String>,
+    /// The view each board was last shown in, this Mac's (`.oyez/board-views.json`).
+    chosen: oyez_core::board_views::Chosen,
+    /// Who `@me` is, once found; and whether it is being or was looked for this launch.
+    me: Option<String>,
+    finding_me: bool,
     /// Why a task just started here has no assignee (you are not known), and whether that was said
     /// this launch: it is said once.
     unassigned: Option<SharedString>,
@@ -177,6 +192,7 @@ impl VaultModel {
                         model.apply(update, cx);
                         if shared {
                             model.read_repos(cx);
+                            model.read_views(cx);
                             cx.emit(SharedChanged);
                         }
                     });
@@ -197,6 +213,11 @@ impl VaultModel {
             move_trouble: None,
             problems,
             repos_problem,
+            views: Default::default(),
+            views_unread: None,
+            chosen: Default::default(),
+            me: None,
+            finding_me: false,
             unassigned: None,
             said_unassigned: false,
             moves: HashMap::new(),
@@ -219,6 +240,8 @@ impl VaultModel {
         // Read at launch as the system ran short: read again too.
         model.read_again_soon(cx);
         model.read_repos(cx);
+        model.read_views(cx);
+        model.read_chosen(cx);
         model
     }
 
@@ -434,11 +457,23 @@ impl VaultModel {
         cx.notify();
     }
 
-    /// What the status bar says of the vault's files it cannot use, its boards' and `repos.yml`.
+    /// What the status bar says of the vault's files it cannot use, its boards', `repos.yml` and
+    /// `views.yml` (a board its views name gone with the board).
     fn note_problems(&mut self) {
         let mut problems = self.vault.problems();
         problems.extend(self.repos_problem.clone());
+        problems.extend(self.views_problem());
         self.problems = problems_note(&problems);
+    }
+
+    /// What `views.yml` gets wrong, as last read, the boards it names checked against the vault's.
+    fn views_problem(&self) -> Option<Problem> {
+        let path = PathBuf::from(oyez_core::views_file::FILE);
+        if let Some(why) = &self.views_unread {
+            return Some(Problem { path, message: why.clone() });
+        }
+        let message = self.views.mistakes(|board| self.vault.board(board).is_some())?;
+        Some(Problem { path, message })
     }
 
     /// Reads `repos.yml` for what it gets wrong, off the UI thread: at launch, and as it changes.
@@ -749,6 +784,136 @@ impl VaultModel {
         self.you = Arc::new(you);
     }
 
+    /// The vault's views, as `views.yml` was last read.
+    pub fn views(&self) -> &oyez_core::views_file::Views {
+        &self.views
+    }
+
+    /// Saves the view `name` showing `show` on `board` (every board with none) in `views.yml`, off
+    /// the UI thread, then reads the file again: what went wrong, if anything, to be said.
+    pub fn save_view(
+        &mut self,
+        name: &str,
+        show: &str,
+        board: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Task<Result<(), String>> {
+        let (root, name, show, board) =
+            (self.root.clone(), name.to_string(), show.to_string(), board.map(String::from));
+        let writing = cx.background_executor().spawn(async move {
+            oyez_core::views_file::add_view(&root, &name, &show, board.as_deref())?;
+            oyez_core::views_file::load(&root)
+        });
+        cx.spawn(async move |this, cx| {
+            let views = writing.await?;
+            // Read back at once, so the view shows as it is chosen; the watcher's read agrees.
+            let _ = this.update(cx, |model, cx| {
+                if views != model.views {
+                    model.views = views;
+                    model.note_problems();
+                    cx.emit(ViewsChanged);
+                    cx.notify();
+                }
+            });
+            Ok(())
+        })
+    }
+
+    /// Who `@me` is: you as the vault knows you, once found (`find_me`).
+    pub fn me(&self) -> Option<&str> {
+        self.me.as_deref()
+    }
+
+    /// Finds who you are, once a launch, off the UI thread (git, ssh): only once a view asks for
+    /// `@me`, so a board with none costs nothing.
+    pub fn find_me(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.finding_me, true) {
+            return;
+        }
+        let (you, root) = (self.you.clone(), self.root.clone());
+        let finding = cx.background_executor().spawn(async move { you.in_dir(&root) });
+        cx.spawn(async move |this, cx| {
+            let me = finding.await;
+            let _ = this.update(cx, |model, cx| {
+                if me.is_some() {
+                    model.me = me;
+                    cx.emit(ViewsChanged);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The view `board` was last shown in, this Mac's.
+    pub fn chosen_view(&self, board: &str) -> Option<&str> {
+        self.chosen.of(board)
+    }
+
+    /// `board` shown in `view`, or in none: kept for the next launch, off the UI thread. A
+    /// convenience, so one not kept is said nowhere, as the boards' order is not (§16).
+    pub fn choose_view(&mut self, board: &str, view: Option<&str>, cx: &mut Context<Self>) {
+        if self.chosen.of(board) == view {
+            return;
+        }
+        self.chosen.set(board, view);
+        let (root, chosen) = (self.root.clone(), self.chosen.clone());
+        cx.background_executor().spawn(async move { oyez_core::board_views::save(&root, &chosen) }).detach();
+    }
+
+    /// Board `from` renamed `to`: the view it was last shown in goes with it.
+    pub fn rename_chosen_view(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let view = self.chosen.of(from).map(String::from);
+        if view.is_some() {
+            self.chosen.set(from, None);
+            self.choose_view(to, view.as_deref(), cx);
+        }
+    }
+
+    /// Reads the view each board was last shown in, off the UI thread: at launch.
+    fn read_chosen(&mut self, cx: &mut Context<Self>) {
+        let root = self.root.clone();
+        let reading = cx.background_executor().spawn(async move {
+            oyez_core::state::fresh_if_garbled(oyez_core::board_views::load(&root)).unwrap_or_default()
+        });
+        cx.spawn(async move |this, cx| {
+            let chosen = reading.await;
+            let _ = this.update(cx, |model, cx| {
+                // One chosen meanwhile is newer.
+                if model.chosen == oyez_core::board_views::Chosen::default() && chosen != model.chosen {
+                    model.chosen = chosen;
+                    cx.emit(ViewsChanged);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Reads `views.yml` off the UI thread: at launch, and as it changes. One that cannot be read
+    /// keeps its views as last read, and says why.
+    pub(crate) fn read_views(&mut self, cx: &mut Context<Self>) {
+        let root = self.root.clone();
+        let reading = cx.background_executor().spawn(async move { oyez_core::views_file::load(&root) });
+        cx.spawn(async move |this, cx| {
+            let read = reading.await;
+            let _ = this.update(cx, |model, cx| {
+                let unread = read.as_ref().err().cloned();
+                let changed = matches!(&read, Ok(views) if *views != model.views);
+                if let Ok(views) = read {
+                    model.views = views;
+                }
+                if changed || unread != model.views_unread {
+                    model.views_unread = unread;
+                    model.note_problems();
+                    cx.emit(ViewsChanged);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Who you are, for this vault.
     pub fn you(&self) -> &Arc<oyez_core::you::Finder> {
         &self.you
@@ -976,6 +1141,71 @@ pub mod tests {
             "{:?}",
             said(cx)
         );
+    }
+
+    #[gpui::test]
+    fn the_views_are_read_at_launch_and_again_as_views_yml_changes_a_board_gone_said(cx: &mut TestAppContext) {
+        let views = "views:\n  - name: mine\n    show: \"@me\"\n  - name: web\n    boards: [b]\n";
+        let vault = TempDir::vault(&[("boards/b/one.md", TASK), ("views.yml", views)]);
+        let model = model(cx, &vault);
+        let names = |cx: &mut TestAppContext, board: &'static str| {
+            model.read_with(cx, |model, _| model.views().on(board).map(|view| view.name.clone()).collect::<Vec<_>>())
+        };
+        assert!(crate::test_support::until(|| {
+            settle(cx);
+            names(cx, "b") == ["mine", "web"]
+        }));
+        assert_eq!(names(cx, "c"), ["mine"]);
+        std::fs::write(vault.0.join("views.yml"), "views:\n  - name: web\n    boards: [gone]\n").unwrap();
+        // As the watcher hears it change.
+        model.update(cx, |model, cx| model.read_views(cx));
+        let said = |cx: &mut TestAppContext| model.read_with(cx, |model, _| model.problems().map(|s| s.to_string()));
+        assert!(
+            crate::test_support::until(|| {
+                settle(cx);
+                said(cx).is_some_and(|said| said.starts_with("views.yml: line 2: the view `web` names `gone`"))
+            }),
+            "{:?}",
+            said(cx)
+        );
+        assert!(names(cx, "b").is_empty());
+    }
+
+    #[gpui::test]
+    fn a_view_saved_is_written_then_read_and_the_view_chosen_is_kept_for_next_launch(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(&[("boards/b/one.md", TASK)]);
+        let model = model(cx, &vault);
+        let saving = model.update(cx, |model, cx| model.save_view("my web", "#web @me", Some("b"), cx));
+        settle(cx);
+        assert_eq!(cx.foreground_executor().block_test(saving), Ok(()));
+        settle(cx);
+        let raw = std::fs::read_to_string(vault.0.join("views.yml")).unwrap();
+        assert!(raw.contains("- name: my web"), "{raw}");
+        assert!(model.read_with(cx, |model, _| model.views().on("b").any(|view| view.name == "my web")));
+        model.update(cx, |model, cx| model.choose_view("b", Some("my web"), cx));
+        assert_eq!(model.read_with(cx, |model, _| model.chosen_view("b").map(String::from)), Some("my web".into()));
+        settle(cx);
+        let again = self::model(cx, &vault);
+        assert!(crate::test_support::until(|| {
+            settle(cx);
+            again.read_with(cx, |model, _| model.chosen_view("b") == Some("my web"))
+        }));
+    }
+
+    #[gpui::test]
+    fn who_you_are_is_found_once_off_the_ui_thread_when_a_view_asks(cx: &mut TestAppContext) {
+        use oyez_core::you::Finder;
+        let vault = TempDir::vault(&[("boards/b/one.md", TASK)]);
+        let model = model(cx, &vault);
+        let settings = vault.0.join("support/settings.json");
+        vault.write("support/settings.json", r#"{"schema":2,"username":"xd4v"}"#);
+        let machine = oyez_core::machine::Machine::here(&vault.0);
+        let finder = Finder::new(&vault.0, machine, Some(settings), Box::new(|_: &[String]| None), false);
+        model.update(cx, |model, _| model.set_you(finder));
+        assert_eq!(model.read_with(cx, |model, _| model.me().map(String::from)), None, "not asked yet");
+        model.update(cx, |model, cx| model.find_me(cx));
+        settle(cx);
+        assert_eq!(model.read_with(cx, |model, _| model.me().map(String::from)), Some("xd4v".into()));
     }
 
     #[test]

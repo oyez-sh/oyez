@@ -66,8 +66,9 @@ const TOOLS: [Tool; 6] = [
             (
                 "query",
                 "string",
-                "Only the tasks it finds: a word starting with # is a tag it has, each other word is in its title \
-                 or id, in any order and any case (`#web pricing`).",
+                "Only the tasks it finds: a word starting with # is a tag it has, one starting with @ a person it is \
+                 assigned to (any of them; @me is you, @none no one), each other word is in its title or id, in \
+                 any order and any case (`#web @me pricing`).",
                 false,
             ),
         ],

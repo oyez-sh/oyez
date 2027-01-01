@@ -48,6 +48,7 @@ actions!(
         SearchVault,
         DoneTimeline,
         EditReposFile,
+        EditViewsFile,
         EditBoardYml,
         SwitchVault1,
         SwitchVault2,
@@ -171,6 +172,8 @@ pub struct Workspace {
     board_files: HashMap<String, Entity<ReaderView>>,
     /// The vault's `repos.yml`, while it is open in the window (Edit repos.yml).
     repos_file: Option<Entity<ReaderView>>,
+    /// The vault's `views.yml`, in oyez's own editor (Edit views.yml…).
+    views_file: Option<Entity<ReaderView>>,
     /// The done timeline, once shown (`oyez-done-timeline`): one, following the board.
     timeline: Option<(Entity<crate::timeline::TimelineView>, Subscription)>,
     /// Keeping its task folders light: a pass a minute after it is made, then once a day.
@@ -220,19 +223,26 @@ impl Workspace {
             Some(Location::ReposFile(board)) if vault.board(&board).is_some() => {
                 (Location::ReposFile(board.clone()), Some(board))
             }
+            Some(Location::ViewsFile(board)) if vault.board(&board).is_some() => {
+                (Location::ViewsFile(board.clone()), Some(board))
+            }
             _ => (first(), None),
         };
         let shown = match &place {
             Location::Board(board)
             | Location::BoardFile(board)
             | Location::Done(board)
-            | Location::ReposFile(board) => Some(board.clone()),
+            | Location::ReposFile(board)
+            | Location::ViewsFile(board) => Some(board.clone()),
             Location::Space(_) => behind.clone(),
         };
         let board = cx.new(|cx| BoardView::new(model.clone(), shown, cx));
         let subscriptions = vec![
             cx.subscribe_in(&board, window, |workspace, _, event: &OpenTask, window, cx| {
                 workspace.open_task(&event.0, window, cx)
+            }),
+            cx.subscribe_in(&board, window, |workspace, _, event: &crate::board::OpenWaiting, window, cx| {
+                workspace.open_waiting(&event.0, window, cx)
             }),
             cx.subscribe_in(&board, window, |workspace, _, event: &NewTaskIn, window, cx| {
                 workspace.new_task(Some(event.0.clone()), window, cx)
@@ -245,6 +255,14 @@ impl Workspace {
             cx.subscribe(&board, |workspace, _, event: &crate::board::SetLayout, cx| workspace.set_layout(event, cx)),
             cx.subscribe_in(&board, window, |workspace, _, _: &EditBoardFile, window, cx| {
                 workspace.edit_board_file(window, cx)
+            }),
+            cx.subscribe_in(&board, window, |workspace, _, _: &crate::board::EditViewsFile, window, cx| {
+                workspace.edit_views_file(window, cx)
+            }),
+            cx.subscribe(&board, |workspace, _, not: &crate::board::ViewNotSaved, cx| {
+                let said = oyez_core::say!("view {} not saved", not.name);
+                workspace.say(Note::Done { said, failed: Some(not.why.clone()) }, cx);
+                cx.notify();
             }),
             cx.subscribe_in(&model, window, |workspace, _, _: &VaultChanged, window, cx| {
                 workspace.leave_if_gone(window, cx)
@@ -303,6 +321,7 @@ impl Workspace {
             recent: Vec::new(),
             board_files: HashMap::new(),
             repos_file: None,
+            views_file: None,
             timeline: None,
             _lightening: cx.spawn(async move |this, cx| {
                 let mut wait = lighten::FIRST_AFTER;
@@ -454,7 +473,9 @@ impl Workspace {
                 let here = match self.current() {
                     Location::Board(_) => Some(Scope::Board),
                     Location::Space(_) => Some(Scope::Space),
-                    Location::BoardFile(_) | Location::Done(_) | Location::ReposFile(_) => None,
+                    Location::BoardFile(_) | Location::Done(_) | Location::ReposFile(_) | Location::ViewsFile(_) => {
+                        None
+                    }
                 };
                 if let Some(here) = here.filter(|here| !scopes.contains(here)) {
                     scopes.insert(scopes.len() - 1, here);
@@ -1836,6 +1857,16 @@ impl Workspace {
         }
     }
 
+    /// What a card's agent needs from you was clicked: its space, the pane that waits focused (as
+    /// ⇧⌘U); its agent answered meanwhile, its space as a click on the card.
+    fn open_waiting(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = self.model.read(cx).agents().read(cx).agents().waiting_pane(task);
+        match pane {
+            Some(pane) => self.open_task_at(task.clone(), pane, window, cx),
+            None => self.open_task(task, window, cx),
+        }
+    }
+
     /// Opens a task's space on what search found in a pane: the pane focused, the place shown
     /// there; now, or once the space has started.
     fn open_task_found(
@@ -1865,7 +1896,8 @@ impl Workspace {
             Location::Board(board)
             | Location::BoardFile(board)
             | Location::Done(board)
-            | Location::ReposFile(board) => Some(board.clone()),
+            | Location::ReposFile(board)
+            | Location::ViewsFile(board) => Some(board.clone()),
             Location::Space(task) => self.model.read(cx).vault().board_of(task).map(String::from),
         };
         if let Some(board) = board {
@@ -1913,7 +1945,10 @@ impl Workspace {
     fn go_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let board = match self.current() {
             Location::Space(task) => self.model.read(cx).vault().board_of(task).map(String::from),
-            Location::BoardFile(board) | Location::ReposFile(board) | Location::Done(board) => Some(board.clone()),
+            Location::BoardFile(board)
+            | Location::ReposFile(board)
+            | Location::ViewsFile(board)
+            | Location::Done(board) => Some(board.clone()),
             Location::Board(_) => None,
         };
         if let Some(board) = board {
@@ -2278,7 +2313,11 @@ impl Workspace {
                     .map(|why| format!("the hooks you trusted on it are asked about again: {why}"));
                 // Its place in the sidebar: a convenience, so one not kept is said nowhere (§16).
                 let _ = oyez_core::boards_order::rename_board(&root, &from, &to);
-                Ok::<_, String>((changes, copies.or(trust)))
+                // Its views follow it, in `views.yml`: one that cannot is said, and shows nowhere.
+                let views = oyez_core::views_file::rename_board(&root, &from, &to)
+                    .err()
+                    .map(|why| oyez_core::say!("its views name it as it was: {why}"));
+                Ok::<_, String>((changes, copies.or(trust).or(views)))
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -2290,6 +2329,7 @@ impl Workspace {
                     Ok((changes, failed)) => {
                         workspace.model.update(cx, |model, cx| {
                             model.rename_in_order(&from, &to);
+                            model.rename_chosen_view(&from, &to, cx);
                             model.changed(changes, cx)
                         });
                         workspace.history.rename_board(&from, &to);
@@ -2397,7 +2437,8 @@ impl Workspace {
                     Location::Board(board)
                     | Location::BoardFile(board)
                     | Location::Done(board)
-                    | Location::ReposFile(board) => *board == plan.board,
+                    | Location::ReposFile(board)
+                    | Location::ViewsFile(board) => *board == plan.board,
                     Location::Space(task) => plan.tasks.iter().any(|(gone, _)| gone == task),
                 };
                 if on_it {
@@ -2593,6 +2634,9 @@ impl Workspace {
             [oyez_core::repos_file::FILE] if let Some(board) = shown => {
                 self.show_vault_file(path, Location::ReposFile(board), window, cx)
             }
+            [oyez_core::views_file::FILE] if let Some(board) = shown => {
+                self.show_vault_file(path, Location::ViewsFile(board), window, cx)
+            }
             _ => cx.reveal_path(&path),
         }
     }
@@ -2624,6 +2668,36 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Edit views.yml…, from the views menu or the command palette: the vault's `views.yml` as
+    /// `repos.yml` is edited, made first (off the UI thread) when it is not there, saying how a
+    /// view is written. One that cannot be made is said.
+    fn edit_views_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(board) = self.board.read(cx).board().map(String::from) else { return };
+        let root = self.model.read(cx).root().to_path_buf();
+        let making = cx.background_executor().spawn(async move { oyez_core::views_file::file_to_edit(&root) });
+        cx.spawn_in(window, async move |this, cx| {
+            let made = making.await;
+            let _ = this.update_in(cx, |workspace, window, cx| match made {
+                Ok(path) => workspace.show_vault_file(path, Location::ViewsFile(board), window, cx),
+                Err(why) => {
+                    workspace.say(Note::Done { said: oyez_core::say!("views.yml not opened"), failed: Some(why) }, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// ⌘W on the vault's `views.yml`, saved or let go: closed, and back where you came from.
+    fn close_views_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Location::ViewsFile(board) = self.current().clone() else { return };
+        self.views_file = None;
+        self.step(false, window, cx);
+        if self.current() == &Location::ViewsFile(board.clone()) {
+            self.go(Location::Board(board), window, cx);
+        }
     }
 
     /// ⌘W on the vault's `repos.yml`, saved or let go: closed, and back where you came from.
@@ -2717,6 +2791,13 @@ impl Workspace {
                     }
                 };
                 timeline.update(cx, |timeline, cx| timeline.show_board(&board, cx));
+            }
+            Location::ViewsFile(board) => {
+                self.board.update(cx, |view, cx| view.open(&board, cx));
+                let path = self.model.read(cx).root().join(oyez_core::views_file::FILE);
+                let name = oyez_core::views_file::FILE;
+                self.views_file
+                    .get_or_insert_with(|| cx.new(|cx| ReaderView::new(path, name.into(), None, None, window, cx)));
             }
             Location::ReposFile(board) => {
                 self.board.update(cx, |view, cx| view.open(&board, cx));
@@ -3080,6 +3161,7 @@ impl Workspace {
             Location::Board(_) => Some(self.board.focus_handle(cx)),
             Location::Done(_) => self.timeline.as_ref().map(|(timeline, _)| timeline.focus_handle(cx)),
             Location::ReposFile(_) => self.repos_file.as_ref().map(|reader| reader.focus_handle(cx)),
+            Location::ViewsFile(_) => self.views_file.as_ref().map(|reader| reader.focus_handle(cx)),
             Location::BoardFile(board) => self.board_files.get(board).map(|reader| reader.focus_handle(cx)),
             Location::Space(task) => self.spaces.get(task).and_then(|space| space.read(cx).focused_handle(cx)),
         };
@@ -3090,9 +3172,11 @@ impl Workspace {
 /// Whether a place is still there to go back or forward to: its board, its task.
 fn still_there(vault: &Vault, place: &Location) -> bool {
     match place {
-        Location::Board(board) | Location::BoardFile(board) | Location::Done(board) | Location::ReposFile(board) => {
-            vault.board(board).is_some()
-        }
+        Location::Board(board)
+        | Location::BoardFile(board)
+        | Location::Done(board)
+        | Location::ReposFile(board)
+        | Location::ViewsFile(board) => vault.board(board).is_some(),
         Location::Space(task) => vault.find(task).is_ok(),
     }
 }
@@ -3143,6 +3227,9 @@ impl Render for Workspace {
             Location::ReposFile(_) => {
                 self.repos_file.clone().map(|reader| file_screen(reader, Workspace::close_repos_file, cx))
             }
+            Location::ViewsFile(_) => {
+                self.views_file.clone().map(|reader| file_screen(reader, Workspace::close_views_file, cx))
+            }
             Location::Board(_) => None,
         };
         // A space and a task's changes run edge to edge, with their own padding; the board has the
@@ -3181,6 +3268,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|w, _: &DoneTimeline, window, cx| w.open_timeline(window, cx)))
             .on_action(cx.listener(|w, _: &CloseTab, window, cx| w.close_timeline(window, cx)))
             .on_action(cx.listener(|w, _: &EditReposFile, window, cx| w.edit_repos_file(window, cx)))
+            .on_action(cx.listener(|w, _: &EditViewsFile, window, cx| w.edit_views_file(window, cx)))
             .on_action(cx.listener(|w, _: &EditBoardYml, window, cx| w.edit_board_file(window, cx)))
             .on_action(cx.listener(|w, _: &GoBack, window, cx| w.step(false, window, cx)))
             .on_action(cx.listener(|w, _: &GoUp, window, cx| w.go_up(window, cx)))
@@ -5392,10 +5480,10 @@ mod tests {
             let board = w.board().read(cx);
             let row = board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == "fix-auth");
             let row = row.unwrap();
-            let word = match &row.last {
-                Some(oyez_core::board_view::Last::Doing(doing)) => doing.word.clone(),
+            let word = row.now.iter().find_map(|part| match part {
+                oyez_core::card::Part::Doing { word, .. } => Some(word.clone()),
                 _ => None,
-            };
+            });
             (row.state, word)
         })
     }
@@ -6268,6 +6356,26 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_click_on_what_a_card_s_agent_needs_opens_its_space_at_the_pane_that_waits(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        let (board, agents) = workspace.read_with(cx, |w, cx| (w.board().clone(), w.model().read(cx).agents().clone()));
+        let waiting = oyez_core::space::PaneId(7);
+        agents.update(cx, |agents, cx| {
+            agents.opened(&task("drag-cards"), waiting);
+            let needs = oyez_core::agents::Report::NeedsYou;
+            agents.report(&task("drag-cards"), waiting, needs, std::time::SystemTime::now(), cx).unwrap();
+        });
+        board.update(cx, |_, cx| cx.emit(crate::board::OpenWaiting(task("drag-cards"))));
+        assert_eq!(here(&workspace, cx), Location::Space(task("drag-cards")));
+        let focus = workspace.read_with(cx, |w, _| w.focus_on_start.clone());
+        assert_eq!(focus, Some((task("drag-cards"), waiting)), "the pane that waits, once its space starts");
+        // Its agent answered meanwhile: its space, as a click anywhere on the card.
+        board.update(cx, |_, cx| cx.emit(crate::board::OpenWaiting(task("export-md"))));
+        assert_eq!(here(&workspace, cx), Location::Space(task("export-md")));
+    }
+
+    #[gpui::test]
     fn a_task_s_id_command_clicked_in_a_space_opens_its_space_and_back_returns(cx: &mut TestAppContext) {
         let vault = TempDir::vault(FILES);
         let (workspace, cx) = workspace(cx, &vault, None);
@@ -6323,7 +6431,7 @@ mod tests {
     fn meta(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> String {
         workspace.read_with(cx, |w, cx| {
             let board = w.board().read(cx);
-            board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == id).unwrap().meta()
+            board.columns().iter().flat_map(|c| c.rows.iter()).find(|r| r.id.as_str() == id).unwrap().said()
         })
     }
 
@@ -6543,6 +6651,35 @@ mod tests {
             let reader = w.board_files.get("b")?;
             reader.read(cx).content().is_some().then(|| reader.read(cx).editor().read(cx).value().to_string())
         })
+    }
+
+    #[gpui::test]
+    fn edit_views_yml_opens_the_vault_s_views_made_saying_how_a_view_is_written(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (workspace, cx) = workspace(cx, &vault, None);
+        cx.dispatch_action(EditViewsFile);
+        let opened = crate::test_support::until(|| {
+            settle(cx);
+            here(&workspace, cx) == Location::ViewsFile("b".into())
+        });
+        assert!(opened, "the window shows it, the board behind");
+        let file = vault.0.join("views.yml");
+        let text = |cx: &mut VisualTestContext| {
+            workspace.read_with(cx, |w, cx| {
+                let reader = w.views_file.as_ref()?;
+                reader.read(cx).content().is_some().then(|| reader.read(cx).editor().read(cx).value().to_string())
+            })
+        };
+        let read = crate::test_support::until(|| {
+            settle(cx);
+            text(cx).is_some_and(|text| text.starts_with("# The views of this vault") && file.exists())
+        });
+        assert!(read, "made, saying how a view is written, read into oyez's editor");
+        cx.simulate_keystrokes("cmd-w");
+        assert!(crate::test_support::until(|| {
+            settle(cx);
+            here(&workspace, cx) == Location::Board("b".into())
+        }));
     }
 
     #[gpui::test]

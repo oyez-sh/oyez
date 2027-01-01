@@ -758,61 +758,14 @@ fn breadcrumb(
     let board_view = workspace.read(cx).board().read(cx);
     let Some(board) = board_view.board().map(String::from) else { return div().into_any_element() };
     match here {
-        Location::Board(_) => {
-            let count = board_view.task_count();
-            // Filtered to a tag (`oyez-board-tag`): `#web  5 of 23 tasks  clear`, Escape too.
-            let tag = board_view.tag().map(|tag| format!("#{tag}"));
-            let (tasks, count_selector) = match tag {
-                Some(_) => {
-                    let all = board_view.all_tasks();
-                    (
-                        format!("{count} of {}", oyez_core::words::count(all, "task")),
-                        format!("crumb-count-{count}-of-{all}"),
-                    )
-                }
-                None => (oyez_core::words::count(count, "task"), format!("crumb-count-{count}")),
-            };
-            let clear = tag.is_some().then(|| {
-                let board = workspace.read(cx).board().clone();
-                div()
-                    .id("crumb-clear")
-                    .debug_selector(|| "crumb-clear".into())
-                    .flex_none()
-                    .cursor_pointer()
-                    .text_color(colour::YOU)
-                    .hover(|style| style.text_color(colour::YOU_HOVER))
-                    // A click, not the title bar's drag of the window.
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, _, cx| board.update(cx, |board, cx| board.show_tag(None, cx)))
-                    .child("clear")
-            });
-            // Its name, renamed where it is said, as a task's title is: the row fills the bar, so
-            // the field has room.
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .gap(px(layout::BREADCRUMB_GAP))
-                .child(title.clone())
-                .children(
-                    tag.map(|tag| {
-                        div().debug_selector(|| "crumb-tag".into()).flex_none().child(SharedString::from(tag))
-                    }),
-                )
-                .child(
-                    div()
-                        .debug_selector(move || count_selector)
-                        .flex_none()
-                        .text_color(colour::TEXT_SECONDARY)
-                        .child(SharedString::from(tasks)),
-                )
-                .children(clear)
-                .into_any_element()
-        }
+        Location::Board(_) => board_crumb(workspace, title, cx),
         Location::Done(_) => timeline_crumb(workspace, &board, cx),
         // The vault's, not the board's: its name alone.
         Location::ReposFile(_) => {
             div().debug_selector(|| "crumb-repos-file".into()).child(oyez_core::repos_file::FILE).into_any_element()
+        }
+        Location::ViewsFile(_) => {
+            div().debug_selector(|| "crumb-views-file".into()).child(oyez_core::views_file::FILE).into_any_element()
         }
         Location::Space(_) | Location::BoardFile(_) => {
             // A task's title, or the board's file.
@@ -863,6 +816,151 @@ fn breadcrumb(
 
 /// The done timeline's breadcrumb (`oyez-done-timeline`): its board (back to it), its last
 /// column, the range (a click opens its menu, `oyez-done-range`), how many tasks.
+/// A board's title (`oyez-board-view`, `oyez-board-tag`, `oyez-new-view`): its name, renamed where
+/// it is said; then, once it has views or a filter, a quiet `/` and what it shows with its `▾` (the
+/// views menu, under the pointer or on a click); how many tasks, of how many when filtered; and a
+/// filter not saved offers `save as view…` and `clear`, in blue, or its name field while saved.
+fn board_crumb(
+    workspace: &Entity<Workspace>,
+    title: &Entity<crate::crumb_title::CrumbTitle>,
+    cx: &mut gpui::App,
+) -> gpui::AnyElement {
+    use oyez_core::board_view::Crumb;
+    let board = workspace.read(cx).board().clone();
+    let (crumb, count, all, saving) = {
+        let view = board.read(cx);
+        let here = view.has_views(cx);
+        let crumb = oyez_core::board_view::crumb(view.view(), view.filter(), here);
+        let saving = view.saving().map(|(field, every)| (field.clone(), every));
+        (crumb, view.task_count(), view.all_tasks(), saving)
+    };
+    let (tasks, count_selector) = match crumb {
+        Crumb::View(_) | Crumb::Filter(_) => {
+            (format!("{count} of {}", oyez_core::words::count(all, "task")), format!("crumb-count-{count}-of-{all}"))
+        }
+        Crumb::Plain | Crumb::AllTasks => (oyez_core::words::count(count, "task"), format!("crumb-count-{count}")),
+    };
+    // A click, not the title bar's drag of the window.
+    let link = |selector: &'static str, words: &'static str| {
+        div()
+            .id(selector)
+            .debug_selector(move || selector.into())
+            .flex_none()
+            .cursor_pointer()
+            .text_color(colour::YOU)
+            .hover(|style| style.text_color(colour::YOU_HOVER))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(words)
+    };
+    let shown = match &crumb {
+        Crumb::Plain => None,
+        Crumb::AllTasks => Some("all tasks".to_string()),
+        Crumb::View(name) => Some(name.clone()),
+        Crumb::Filter(filter) => Some(filter.clone()),
+    };
+    let slot = shown.map(|shown| {
+        let menu = board.update(cx, |view, cx| view.views_menu_element(cx));
+        let (hovering, opening) = (board.clone(), board.clone());
+        div()
+            .flex_none()
+            .relative()
+            .child(
+                div()
+                    .id("crumb-view")
+                    .debug_selector(|| "crumb-view".into())
+                    .cursor_pointer()
+                    .flex()
+                    .gap(px(layout::VIEW_CHEVRON_GAP))
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_hover(move |hovered, _, cx| {
+                        hovering.update(cx, |view, cx| view.hover_views_menu(Some(*hovered), None, cx))
+                    })
+                    .on_click(move |_, _, cx| opening.update(cx, |view, cx| view.open_views_menu(cx)))
+                    .child(SharedString::from(shown))
+                    .child(div().text_color(colour::TEXT_SECONDARY).child("\u{25be}")),
+            )
+            .children(menu.map(|menu| {
+                gpui::deferred(
+                    div().absolute().top(px(layout::TIMELINE_MENU_BELOW + text::BODY)).left(px(-10.0)).child(menu),
+                )
+                .with_priority(2)
+            }))
+    });
+    let filtered = matches!(crumb, Crumb::Filter(_));
+    let after: Vec<gpui::AnyElement> = match (filtered, saving) {
+        (false, _) => Vec::new(),
+        (true, Some((field, every_board))) => {
+            let (switching, leaving) = (board.clone(), board.clone());
+            vec![
+                crate::form::field_box(true)
+                    .debug_selector(|| "view-name".into())
+                    // Escape is the field's: nothing saved, the filter kept.
+                    .capture_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            leaving.update(cx, |view, cx| view.leave_saving(window, cx));
+                            cx.stop_propagation();
+                        }
+                    })
+                    .flex_none()
+                    .w(px(layout::VIEW_NAME_WIDTH))
+                    .h(px(layout::VIEW_NAME_HEIGHT))
+                    .px(px(layout::VIEW_NAME_PAD_X))
+                    .text_size(px(text::META))
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(gpui_base::input::Input::new(&field))
+                    .into_any_element(),
+                div()
+                    .id("view-every-board")
+                    .debug_selector(|| "view-every-board".into())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(layout::STATUS_DOT_GAP))
+                    .cursor_pointer()
+                    .text_color(colour::TEXT_SECONDARY)
+                    .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+                        // The name field keeps the keyboard: its blur would save.
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .on_click(move |_, _, cx| switching.update(cx, |view, cx| view.toggle_every_board(cx)))
+                    .child(crate::settings_view::switch(every_board))
+                    .child("every board")
+                    .into_any_element(),
+            ]
+        }
+        (true, None) => {
+            let (saving, clearing) = (board.clone(), board.clone());
+            vec![
+                link("crumb-save-view", "save as view\u{2026}")
+                    .on_click(move |_, window, cx| saving.update(cx, |view, cx| view.start_saving(window, cx)))
+                    .into_any_element(),
+                link("crumb-clear", "clear")
+                    .on_click(move |_, _, cx| clearing.update(cx, |view, cx| view.show_tag(None, cx)))
+                    .into_any_element(),
+            ]
+        }
+    };
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(layout::BREADCRUMB_GAP))
+        .child(title.clone())
+        .children(slot.is_some().then(|| div().flex_none().text_color(colour::QUIET).child("/")))
+        .children(slot)
+        .child(
+            div()
+                .debug_selector(move || count_selector)
+                .flex_none()
+                .text_color(colour::TEXT_SECONDARY)
+                .child(SharedString::from(tasks)),
+        )
+        .children(after)
+        .into_any_element()
+}
+
 fn timeline_crumb(workspace: &Entity<Workspace>, board: &str, cx: &mut gpui::App) -> gpui::AnyElement {
     let Some(timeline) = workspace.read(cx).timeline().cloned() else { return div().into_any_element() };
     let (column, range, count) = {
@@ -3162,21 +3260,72 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_board_filtered_to_a_tag_says_it_and_how_many_of_its_tasks_with_clear(cx: &mut TestAppContext) {
+    fn a_board_filtered_to_a_tag_says_it_and_how_many_of_its_tasks_with_save_and_clear(cx: &mut TestAppContext) {
         let mut files = FILES.to_vec();
         files.push(("boards/alpha/tagged.md", "---\nstatus: todo\ntags: [web]\n---\n# Tagged\n"));
         let vault = TempDir::vault(&files);
         let cx = open(cx, &vault);
-        assert!(bounds(cx, "crumb-alpha").is_some() && bounds(cx, "crumb-tag").is_none());
+        assert!(bounds(cx, "crumb-alpha").is_some() && bounds(cx, "crumb-view").is_none(), "no view, no filter");
         let tag = bounds(cx, "row-tag-tagged-0").unwrap().center();
         cx.simulate_click(tag, Modifiers::default());
         redraw(cx);
-        assert!(bounds(cx, "crumb-tag").is_some(), "#web");
+        assert!(bounds(cx, "crumb-view").is_some(), "#web \u{25be}");
         assert!(bounds(cx, "crumb-count-1-of-2").is_some(), "1 of 2 tasks");
+        assert!(bounds(cx, "crumb-save-view").is_some());
         let clear = bounds(cx, "crumb-clear").unwrap().center();
         cx.simulate_click(clear, Modifiers::default());
         redraw(cx);
-        assert!(bounds(cx, "crumb-tag").is_none() && bounds(cx, "crumb-count-2").is_some(), "the whole board");
+        assert!(bounds(cx, "crumb-view").is_none() && bounds(cx, "crumb-count-2").is_some(), "the whole board");
+    }
+
+    #[gpui::test]
+    fn the_views_menu_opens_under_the_pointer_and_a_view_chosen_is_the_title(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("views.yml", "views:\n  - name: mine\n    show: \"@nobody\"\n"));
+        let vault = TempDir::vault(&files);
+        let cx = open(cx, &vault);
+        let shown = crate::test_support::until(|| {
+            redraw(cx);
+            bounds(cx, "crumb-view").is_some()
+        });
+        assert!(shown, "all tasks \u{25be}, once the board has views");
+        let chevron = bounds(cx, "crumb-view").unwrap().center();
+        cx.simulate_mouse_move(chevron, None, Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "views-menu").is_some(), "open under the pointer");
+        assert!(bounds(cx, "views-menu-Edit views.yml").is_some());
+        let mine = bounds(cx, "views-menu-mine").unwrap().center();
+        cx.simulate_mouse_move(mine, None, Modifiers::default());
+        cx.simulate_click(mine, Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "views-menu").is_none(), "a choice closes it");
+        assert!(bounds(cx, "crumb-count-0-of-1").is_some(), "mine: none of its 1 task");
+        assert!(bounds(cx, "crumb-save-view").is_none(), "a view is saved already");
+    }
+
+    #[gpui::test]
+    fn save_as_view_is_a_name_field_in_the_title_and_escape_leaves_it(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/alpha/tagged.md", "---\nstatus: todo\ntags: [web]\n---\n# Tagged\n"));
+        let vault = TempDir::vault(&files);
+        let cx = open(cx, &vault);
+        let tag = bounds(cx, "row-tag-tagged-0").unwrap().center();
+        cx.simulate_click(tag, Modifiers::default());
+        redraw(cx);
+        let save = bounds(cx, "crumb-save-view").unwrap().center();
+        cx.simulate_click(save, Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "view-name").is_some() && bounds(cx, "view-every-board").is_some());
+        assert!(bounds(cx, "crumb-save-view").is_none() && bounds(cx, "crumb-clear").is_none());
+        let every = bounds(cx, "view-every-board").unwrap().center();
+        cx.simulate_click(every, Modifiers::default());
+        redraw(cx);
+        assert!(bounds(cx, "view-name").is_some(), "the switch keeps the field");
+        cx.simulate_input("web");
+        cx.simulate_keystrokes("escape");
+        redraw(cx);
+        assert!(bounds(cx, "view-name").is_none() && bounds(cx, "crumb-save-view").is_some(), "left, the filter kept");
+        assert!(!vault.0.join("views.yml").exists(), "nothing saved");
     }
 
     #[gpui::test]

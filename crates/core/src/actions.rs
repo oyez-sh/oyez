@@ -112,10 +112,12 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
         }
         Err(e) => return Err(say!("The vault at {} could not be read: {e}.", root.display())),
     };
-    // Every file of the vault oyez reads, said as it reads it: the boards', and `repos.yml`, read
-    // where it is used but said here too, so an agent that wrote it knows before a task opens.
+    // Every file of the vault oyez reads, said as it reads it: the boards', and `repos.yml` and
+    // `views.yml`, read where they are used but said here too, so an agent that wrote one knows
+    // before it is used.
     let mut found = vault.problems();
     found.extend(crate::repos_file::problem(root));
+    found.extend(crate::views_file::problem(root, |board| vault.board(board).is_some()));
     found.sort_by(|a, b| a.path.cmp(&b.path));
     let mut problems = output::problems(&found);
     let mut failed = false;
@@ -135,7 +137,10 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
             output::created_board(&name, &columns, &path, json)
         }
         Action::TaskList { board, status, query } => {
-            { output::tasks(&vault, board.as_deref(), status.as_deref(), query.as_deref().unwrap_or_default(), json) }
+            // `@me` is you as the vault knows you (your username in Settings, else git's and ssh's).
+            let me = || crate::you::Finder::here(root, true).in_dir(root);
+            let query = query.as_deref().unwrap_or_default();
+            { output::tasks(&vault, board.as_deref(), status.as_deref(), query, &me, json) }
                 .ok_or_else(|| say!("no board `{}` in this vault", board.unwrap_or_default()))?
         }
         Action::TaskNew { title, board, status, id, spec, repos, tags, from } => {

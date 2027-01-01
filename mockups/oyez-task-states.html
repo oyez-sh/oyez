@@ -35,6 +35,23 @@ a{color:var(--you)}a:hover{color:var(--you-hover)}
 .cm.tg{display:flex}.cm.tg .m{min-width:0;overflow:hidden;white-space:nowrap}.cm.tg .t{flex:none;margin-left:auto;padding-left:2ch}
 .on{color:var(--you);cursor:pointer}
 @media (prefers-reduced-motion:reduce){.thinking,.automating{animation:none}}
+/* The card (oyez-card C + id, decisions.md §6 A card): drawn by the card page's own drawing. */
+.kc{position:relative;padding:12px 0;border-bottom:1px solid var(--hairline);display:grid;grid-template-columns:var(--dot) minmax(0,1fr) auto;column-gap:10px;row-gap:var(--s4);align-items:start;font-size:var(--meta);line-height:var(--line-height)}
+.kc.kc-quiet{padding:10px 0}
+.kc>.dot,.kc>.stack{grid-column:1;grid-row:1;margin-top:6px}
+.kc>.stack{height:var(--dot);display:flex;flex-direction:column;gap:var(--s4)}
+.kc .kc-t{grid-column:2;grid-row:1;font-weight:var(--semibold);color:var(--text);overflow-wrap:break-word}
+.kc .kc-t.kc-rest{color:var(--text-secondary)}
+.kc .kc-t.kc-done{color:var(--text-secondary);font-weight:var(--regular)}
+.kc .kc-av{grid-column:3;grid-row:1;width:18px;height:18px;border-radius:50%;background:var(--hairline);display:flex;align-items:center;justify-content:center;font-size:var(--meta);line-height:1;color:var(--text-secondary);object-fit:cover}
+.kc .kc-ln{grid-column:2 / 4;color:var(--text-secondary);white-space:pre}
+.kc .kc-ln.kc-id{color:var(--quiet)}
+.kc.kc-hov .kc-ln.kc-id,.kc.kc-sel .kc-ln.kc-id{color:var(--text-secondary)}
+.kc .kc-w{color:var(--text)}.kc .kc-f{color:var(--failed)}.kc .kc-b{color:var(--you);cursor:pointer}.kc .kc-tag{color:var(--quiet)}.kc .kc-q{color:var(--text-secondary)}
+.kc.kc-hov,.kc.kc-sel{margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:var(--radius);border-bottom-color:transparent}
+.kc.kc-hov{background:var(--selected)}
+.kc.kc-sel{background:var(--sheet);box-shadow:0 0 0 1px var(--border)}
+.kc .kc-tip{position:absolute;z-index:2;left:24px;top:calc(100% - 4px);white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4) var(--s8);font-size:var(--meta);color:var(--text)}
 </style>
 </head>
 <body>
@@ -90,105 +107,93 @@ a{color:var(--you)}a:hover{color:var(--you-hover)}
 </div>
 <div style="display: grid; grid-template-columns: 200px 280px; column-gap: 24px; align-items: start">
 <div style="font-size: 12px; color: var(--text-secondary); padding-top: 12px">on a card, as its hooks run</div>
-<article style="padding: 12px 0; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: start; font-size: 12px">
-<span class="dot automating" style="grid-column: 1; margin-top: 6px"></span>
-<span class="ct" style="grid-column: 2">Persist pane layout per task</span>
-<span class="cm" style="grid-column: 2">pane-layout · <span class="w">push</span> 3s</span>
-</article>
+<article style="border-top: 1px solid var(--hairline)" class="kc"><span class="dot automating"></span><span class="kc-t" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="kc-ln kc-id">pane-layout</span><span class="kc-ln"><span class="kc-w">push</span> 3s</span></article>
 </div>
 <div style="display: flex; flex-direction: column; gap: 24px; padding-top: 16px; border-top: 1px solid var(--hairline)">
 <div style="display: flex; align-items: baseline; gap: 24px">
 <div style="font-weight: 500">A card at its narrowest</div>
-<div style="font-size: 12px; color: var(--text-secondary)">one meta line: its id, then the one thing the dot can’t say</div>
+<div style="font-size: 12px; color: var(--text-secondary)">its title whole, its id, then what is happening or its work; nothing cut (oyez-card)</div>
 </div>
-<div style="display: grid; grid-template-columns: 200px 220px 220px 300px; column-gap: 48px; row-gap: 16px; align-items: start">
+<div style="display: grid; grid-template-columns: 200px 220px 220px 300px; column-gap: 80px; row-gap: 16px; align-items: start">
 <div></div>
-<div style="font-size: 12px; color: var(--text-secondary)">today · 220 px</div>
-<div style="font-size: 12px; color: var(--text-secondary)">drawn · 220 px, the minimum</div>
-<div style="font-size: 12px; color: var(--text-secondary)">drawn · 300 px</div>
-<div class="case"><span>calm</span><br>its id and age</div>
-<div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm now"><span class="q">app-follows-repo · 2h ago</span></span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 2h ago</span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 2h ago</span></article></div>
-<div class="case"><span>a long id</span><br>cut first; what is newest kept whole</div>
-<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="cm now"><span class="q">card-fits-hook-failures · +184 −22 · 13m ago</span></span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="cm">card-f… · +184 −22 · 13m ago</span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="cm">card-fits-hook-fa… · +184 −22 · 13m ago</span></article></div>
-<div class="case"><span>an agent thinking</span><br>the dot says thinking; the line, for how long</div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm now"><span class="q">app-follows-repo</span><span class="k"> · <span class="w">thinking</span> 42s</span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 42s</span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · 42s</span></article></div>
-<div class="case"><span>waiting on you</span><br>the dot says it; the line, since when</div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm now"><span class="q">release-notes</span><span class="k"> · <span class="w">needs you</span> 3m</span></span></article></div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · 3m</span></article></div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · 3m</span></article></div>
-<div class="case"><span>what the dot can’t say</span><br>a test run, a hook running: kept</div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="cm now"><span class="q">pane-layout</span><span class="k"> · <span class="w">testing</span> 16s</span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="cm">pane-layout · <span class="w">testing</span> 16s</span></article></div>
-<div><article class="card"><span class="dot automating"></span><span class="ct" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="cm">pane-layout · <span class="w">push</span> 3s</span></article></div>
-<div class="case"><span>its checks passed</span><br>as today: the column’s hooks are its checks</div>
-<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">New task description</span><span class="cm now"><span class="q">small-task · ✓ 2 checks · 13m ago</span></span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">New task description</span><span class="cm">smal… · ✓ 2 checks · 13m ago</span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">New task description</span><span class="cm">small-task · ✓ 2 checks · 13m ago</span></article></div>
-<div class="case"><span>a hook failed</span><br>in coral, in place of its age</div>
-<div><article class="card"><span class="dot failed"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm now"><span class="q">app-follows-repo</span><span class="k"> · <span class="f">× bring main in failed</span></span></span></article></div>
-<div><article class="card"><span class="dot failed"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-r… · <span class="f">hook failed</span></span></article></div>
-<div><article class="card"><span class="dot failed"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · <span class="f">hook failed</span></span></article></div>
-<div class="case"><span>an agent fixing it</span><br>the screenshot: the dot is the agent’s</div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm now"><span class="q">app-follows-repo</span><span class="k"> · <span class="w">running</span> 42s</span><span class="k"> · <span class="f">× bring main in failed</span></span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-r… · <span class="f">hook failed</span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm">app-follows-repo · <span class="f">hook failed</span></span></article></div>
-<div class="case"><span>under the pointer</span><br>which one, where, when</div>
-<div><article class="card"><span class="dot failed"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm now"><span class="q">site-follows-app</span><span class="k"> · <span class="f">× bring main in failed</span></span></span></article></div>
-<div><article class="card hov"><span class="dot failed"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm">site-follows-… · <span class="f">hook failed</span></span><span class="tip" style="left: 28px">bring main in failed <span class="q">in oyez · 4m ago</span></span></article></div>
-<div><article class="card hov"><span class="dot failed"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm">site-follows-app · <span class="f">hook failed</span></span><span class="tip" style="left: 28px">bring main in failed <span class="q">in oyez · 4m ago</span></span></article></div>
-<div class="case"><span>all at once, narrowest</span><br>a long id, an agent waiting</div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm now"><span class="q">card-fits-hook-failures</span><span class="k"> · <span class="w">needs you</span> 4m</span><span class="k"> · <span class="f">× what users get failed</span></span></span></article></div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm">card-fits-hoo… · <span class="f">hook failed</span></span></article></div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct">Cards fit what failed at any width</span><span class="av">m</span><span class="cm">card-fits-hook-failures · <span class="f">hook failed</span></span></article></div>
+<div style="font-size: 12px; color: var(--text-secondary)">ids off · 220 px</div>
+<div style="font-size: 12px; color: var(--text-secondary)">220 px, the least</div>
+<div style="font-size: 12px; color: var(--text-secondary)">300 px</div>
+<div class="case"><span>at rest</span><br>its title and its id; its age in its tip</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span></article></div>
+<div class="case"><span>a long id</span><br>at rest, its work; the id whole</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="kc-ln">+184 −22</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="kc-ln kc-id">card-fits-hook-failures</span><span class="kc-ln">+184 −22</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Redesign the compact card, failures too</span><span class="kc-ln kc-id">card-fits-hook-failures</span><span class="kc-ln">+184 −22</span></article></div>
+<div class="case"><span>an agent thinking</span><br>the dot says it; the tip, for how long</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span></article></div>
+<div class="case"><span>waiting on you</span><br>what it needs, in blue, and since when</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot waiting"></span><span class="kc-t" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="kc-ln"><span class="kc-b">needs you</span> 3m</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot waiting"></span><span class="kc-t" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="kc-ln kc-id">release-notes</span><span class="kc-ln"><span class="kc-b">needs you</span> 3m</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot waiting"></span><span class="kc-t" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="kc-ln kc-id">release-notes</span><span class="kc-ln"><span class="kc-b">needs you</span> 3m</span></article></div>
+<div class="case"><span>what the dot can't say</span><br>a test run, kept whole</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="kc-ln"><span class="kc-w">testing</span> 16s</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="kc-ln kc-id">pane-layout</span><span class="kc-ln"><span class="kc-w">testing</span> 16s</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">Persist pane layout per task</span><span class="kc-ln kc-id">pane-layout</span><span class="kc-ln"><span class="kc-w">testing</span> 16s</span></article></div>
+<div class="case"><span>its checks passed</span><br>the column's hooks are its checks</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">New task description</span><span class="kc-ln">✓ 2 checks</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">New task description</span><span class="kc-ln kc-id">small-task</span><span class="kc-ln">✓ 2 checks</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">New task description</span><span class="kc-ln kc-id">small-task</span><span class="kc-ln">✓ 2 checks</span></article></div>
+<div class="case"><span>a hook failed</span><br>in coral, first on its line</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot failed"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln"><span class="kc-f">hook failed</span></span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot failed"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span><span class="kc-ln"><span class="kc-f">hook failed</span></span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot failed"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span><span class="kc-ln"><span class="kc-f">hook failed</span></span></article></div>
+<div class="case"><span>an agent fixing it</span><br>the dot is the agent's, the line the failure's</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln"><span class="kc-f">hook failed</span> · <span class="kc-w">running</span> 42s</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span><span class="kc-ln"><span class="kc-f">hook failed</span> · <span class="kc-w">running</span> 42s</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span><span class="kc-ln"><span class="kc-f">hook failed</span> · <span class="kc-w">running</span> 42s</span></article></div>
+<div class="case"><span>under the pointer</span><br>its tip: which hook, where, when</div>
+<div style="padding-bottom: 48px"><article class="kc kc-hov"><span class="dot failed"></span><span class="kc-t" style="grid-column: 2 / 4">The site says what the app says</span><span class="kc-ln"><span class="kc-f">hook failed</span></span><span class="kc-tip">bring main in failed <span class="kc-q">in oyez · 4m ago</span><br><span class="kc-w">site-follows-app</span></span></article></div>
+<div style="padding-bottom: 48px"><article class="kc kc-hov"><span class="dot failed"></span><span class="kc-t" style="grid-column: 2 / 4">The site says what the app says</span><span class="kc-ln kc-id">site-follows-app</span><span class="kc-ln"><span class="kc-f">hook failed</span></span><span class="kc-tip">bring main in failed <span class="kc-q">in oyez · 4m ago</span></span></article></div>
+<div style="padding-bottom: 48px"><article class="kc kc-hov"><span class="dot failed"></span><span class="kc-t" style="grid-column: 2 / 4">The site says what the app says</span><span class="kc-ln kc-id">site-follows-app</span><span class="kc-ln"><span class="kc-f">hook failed</span></span><span class="kc-tip">bring main in failed <span class="kc-q">in oyez · 4m ago</span></span></article></div>
+<div class="case"><span>all at once, narrowest</span><br>a long id, an agent waiting, a failure</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot waiting"></span><span class="kc-t">Cards fit what failed at any width</span><span class="kc-av">m</span><span class="kc-ln"><span class="kc-f">hook failed</span> · <span class="kc-b">needs you</span> 4m</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot waiting"></span><span class="kc-t">Cards fit what failed at any width</span><span class="kc-av">m</span><span class="kc-ln kc-id">card-fits-hook-failures</span><span class="kc-ln"><span class="kc-f">hook failed</span> · <span class="kc-b">needs you</span> 4m</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot waiting"></span><span class="kc-t">Cards fit what failed at any width</span><span class="kc-av">m</span><span class="kc-ln kc-id">card-fits-hook-failures</span><span class="kc-ln"><span class="kc-f">hook failed</span> · <span class="kc-b">needs you</span> 4m</span></article></div>
 </div>
 </div>
 <div style="display: flex; flex-direction: column; gap: 24px; padding-top: 16px; border-top: 1px solid var(--hairline)">
 <div style="display: flex; align-items: baseline; gap: 24px">
 <div style="font-weight: 500">A card with tags</div>
-<div style="font-size: 12px; color: var(--text-secondary)">the merged board: each task #app or #web, at the meta line’s right edge, plain words in grey, never a colour</div>
+<div style="font-size: 12px; color: var(--text-secondary)">every tag whole, plain words in the quiet tone, beside the line or under it, never a colour</div>
 </div>
 <div style="display: grid; grid-template-columns: 200px 220px 300px; column-gap: 48px; row-gap: 16px; align-items: start">
 <div></div>
-<div style="font-size: 12px; color: var(--text-secondary)">220 px, the minimum</div>
+<div style="font-size: 12px; color: var(--text-secondary)">220 px, the least</div>
 <div style="font-size: 12px; color: var(--text-secondary)">300 px</div>
-
-<div class="case"><span>calm</span><br>its id and age</div>
-<div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">app-follows-… · 2h ago</span><span class="t">#app</span></span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct">The app follows its repo to oyez-sh</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">app-follows-repo · 2h ago</span><span class="t">#app</span></span></article></div>
-
-<div class="case"><span>a long id</span><br>cut first, the tag kept whole</div>
-<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Pricing page in the site’s voice</span><span class="cm tg"><span class="m">pricing-pag… · 13m ago</span><span class="t">#web</span></span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">Pricing page in the site’s voice</span><span class="cm tg"><span class="m">pricing-page… · +64 −12 · 13m ago</span><span class="t">#web</span></span></article></div>
-
+<div class="case"><span>at rest</span><br>a tag alone makes its line</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span><span class="kc-ln"><span class="kc-tag">#app</span></span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">The app follows its repo to oyez-sh</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">app-follows-repo</span><span class="kc-ln"><span class="kc-tag">#app</span></span></article></div>
+<div class="case"><span>a long id</span><br>the id whole, the tag after the work</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Pricing page in the site&#x27;s voice</span><span class="kc-ln kc-id">pricing-page-voice</span><span class="kc-ln">+64 −12  <span class="kc-tag">#web</span></span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Pricing page in the site&#x27;s voice</span><span class="kc-ln kc-id">pricing-page-voice</span><span class="kc-ln">+64 −12  <span class="kc-tag">#web</span></span></article></div>
 <div class="case"><span>an agent thinking</span><br>room for all of it</div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">task-tags · 42s</span><span class="t">#app</span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct">Tags you can see, set and find</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">task-tags · 42s</span><span class="t">#app</span></span></article></div>
-
-<div class="case"><span>what the dot can’t say</span><br>a test run, kept whole</div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct" style="grid-column: 2 / 4">The site’s download button</span><span class="cm tg"><span class="m">downloa… · <span class="w">testing</span> 16s</span><span class="t">#web</span></span></article></div>
-<div><article class="card"><span class="dot thinking"></span><span class="ct" style="grid-column: 2 / 4">The site’s download button</span><span class="cm tg"><span class="m">download-button · <span class="w">testing</span> 16s</span><span class="t">#web</span></span></article></div>
-
-<div class="case"><span>a hook failed</span><br>the failure kept whole</div>
-<div><article class="card"><span class="dot failed"></span><span class="ct">Notarize the release build</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">notariz… · <span class="f">hook failed</span></span><span class="t">#app</span></span></article></div>
-<div><article class="card"><span class="dot failed"></span><span class="ct">Notarize the release build</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="cm tg"><span class="m">notarize-build · <span class="f">hook failed</span></span><span class="t">#app</span></span></article></div>
-
-<div class="case"><span>three tags</span><br>the first, then how many more</div>
-<div><article class="card"><span class="dot idle"></span><span class="ct">Sign in with GitHub</span><span class="av">m</span><span class="cm tg"><span class="m">github-si… · 3d ago</span><span class="t">#app +2</span></span></article></div>
-<div><article class="card"><span class="dot idle"></span><span class="ct">Sign in with GitHub</span><span class="av">m</span><span class="cm tg"><span class="m">github-sign-in · 3d ago</span><span class="t">#app +2</span></span></article></div>
-
-<div class="case"><span>no tags</span><br>as today</div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · 3m</span></article></div>
-<div><article class="card"><span class="dot waiting"></span><span class="ct" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="cm">release-notes · 3m</span></article></div>
-
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t">Tags you can see, set and find</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">task-tags</span><span class="kc-ln"><span class="kc-tag">#app</span></span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t">Tags you can see, set and find</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">task-tags</span><span class="kc-ln"><span class="kc-tag">#app</span></span></article></div>
+<div class="case"><span>what the dot can't say</span><br>a test run, the tag beside it</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">The site&#x27;s download button</span><span class="kc-ln kc-id">download-button</span><span class="kc-ln"><span class="kc-w">testing</span> 16s  <span class="kc-tag">#web</span></span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">The site&#x27;s download button</span><span class="kc-ln kc-id">download-button</span><span class="kc-ln"><span class="kc-w">testing</span> 16s  <span class="kc-tag">#web</span></span></article></div>
+<div class="case"><span>a hook failed</span><br>the failure whole, the tag beside it</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot failed"></span><span class="kc-t">Notarize the release build</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">notarize-build</span><span class="kc-ln"><span class="kc-f">hook failed</span>  <span class="kc-tag">#app</span></span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot failed"></span><span class="kc-t">Notarize the release build</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">notarize-build</span><span class="kc-ln"><span class="kc-f">hook failed</span>  <span class="kc-tag">#app</span></span></article></div>
+<div class="case"><span>three tags</span><br>every one, never +2</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">Sign in with GitHub</span><span class="kc-av">m</span><span class="kc-ln kc-id">github-sign-in</span><span class="kc-ln"><span class="kc-tag">#app  #phase-5  #auth</span></span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">Sign in with GitHub</span><span class="kc-av">m</span><span class="kc-ln kc-id">github-sign-in</span><span class="kc-ln"><span class="kc-tag">#app  #phase-5  #auth</span></span></article></div>
+<div class="case"><span>no tags</span><br>as any card</div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot waiting"></span><span class="kc-t" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="kc-ln kc-id">release-notes</span><span class="kc-ln"><span class="kc-b">needs you</span> 3m</span></article></div>
+<div style="padding-bottom: 0px"><article class="kc"><span class="dot waiting"></span><span class="kc-t" style="grid-column: 2 / 4">Release notes for 0.4</span><span class="kc-ln kc-id">release-notes</span><span class="kc-ln"><span class="kc-b">needs you</span> 3m</span></article></div>
 <div class="case"><span>under the pointer</span><br>blue: a click shows only #web</div>
-<div><article class="card hov"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm tg"><span class="m">site-follows… · 4m ago</span><span class="t on">#web</span></span></article></div>
-<div><article class="card hov"><span class="dot idle"></span><span class="ct" style="grid-column: 2 / 4">The site says what the app says</span><span class="cm tg"><span class="m">site-follows-app · 4m ago</span><span class="t on">#web</span></span></article></div>
+<div style="padding-bottom: 48px"><article class="kc kc-hov"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">The site says what the app says</span><span class="kc-ln kc-id">site-follows-app</span><span class="kc-ln"><span class="kc-tag" style="color: var(--you)">#web</span></span><span class="kc-tip">4m ago</span></article></div>
+<div style="padding-bottom: 48px"><article class="kc kc-hov"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">The site says what the app says</span><span class="kc-ln kc-id">site-follows-app</span><span class="kc-ln"><span class="kc-tag" style="color: var(--you)">#web</span></span><span class="kc-tip">4m ago</span></article></div>
 </div>
 </div>
 </div>

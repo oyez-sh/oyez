@@ -11,17 +11,19 @@ use std::time::SystemTime;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
     HitboxBehavior, Hsla, InteractiveElement, IntoElement, ListAlignment, ListOffset, ListState, OngoingScroll,
-    ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    ParentElement, Pixels, Render, Rgba, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
     StyledText, Subscription, Task, WeakEntity, Window, actions, canvas, div, list, prelude::FluentBuilder, px,
     relative,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
 use oyez_core::agents::Lit;
-use oyez_core::board_view::{self, ColumnView, Doing, Last, RowState, RowView, Side};
-use oyez_core::meta_line;
+use oyez_core::board_view::{self, ColumnView, Offered, RowState, RowView, Side};
+use oyez_core::card;
 use oyez_core::selection::{self, Arrow};
+use oyez_core::tags::{Filter, Person};
 use oyez_core::task::TaskId;
 use oyez_core::vault::NO_STATUS;
+use oyez_core::views_file::View;
 
 use crate::avatars::Avatar;
 use crate::dot::{DotState, dot};
@@ -29,7 +31,7 @@ use crate::keymap::{self, Command};
 use crate::menu;
 use crate::tags_field::{Entered, TagsField};
 use crate::theme::{colour, layout, motion, text};
-use crate::vault_model::{ChecksChanged, VaultChanged, VaultModel};
+use crate::vault_model::{ChecksChanged, VaultChanged, VaultModel, ViewsChanged};
 
 actions!(
     board,
@@ -46,7 +48,17 @@ actions!(
         SelectLastColumn,
         OpenSelected,
         DeleteSelected,
-        Deselect
+        Deselect,
+        View1,
+        View2,
+        View3,
+        View4,
+        View5,
+        View6,
+        View7,
+        View8,
+        View9,
+        AllTasks
     ]
 );
 
@@ -83,9 +95,19 @@ pub struct BoardView {
     renamed: Option<(String, String)>,
     /// The finished columns shown whole (`27 more` clicked), by index, until another board is shown.
     whole: BTreeSet<usize>,
-    /// The one tag the board is filtered to (`oyez-board-tag`), the window's alone, until it is
-    /// cleared or another board is shown.
-    tag: Option<String>,
+    /// What the board is filtered to (`oyez-board-tag`, `oyez-board-filter-menu`): a view's, or
+    /// ticked in Filter ▸ and not saved, then the window's alone until cleared or another board
+    /// is shown. Naming nothing, every task.
+    filter: Filter,
+    /// The view shown, by name, when `filter` is its (`oyez-board-view`).
+    view: Option<String>,
+    /// The title's views menu (`oyez-board-views-menu`): open while the pointer is on its `▾` or
+    /// on it, its Filter ▸ shown or not.
+    views_menu: ViewsMenu,
+    /// Filter ▸ open where the board's ground was right-clicked.
+    filtering: Option<gpui::Point<Pixels>>,
+    /// `save as view…` clicked: the name field in its place (`oyez-new-view`).
+    saving: Option<Saving>,
     /// How many tasks the board has, the filter aside.
     all: usize,
     /// The task last opened from this board, which the first arrow selects.
@@ -110,12 +132,20 @@ pub struct BoardView {
     _changed: Subscription,
     /// Its tasks' checks changed: its cards say them.
     _checked: Subscription,
+    _views: Subscription,
     /// The agents' states, which light the rows' dots.
     _agents: Option<Subscription>,
     _code: Option<Subscription>,
     _ages: Task<()>,
     /// A hook runs on one of its cards: drawn again each second, its time said (`push 3s`).
     ticking: bool,
+    /// Cards' tips under the pointer: a rest shows one, and the next at once after it, as a
+    /// shortcut's hint (`hints`).
+    tips: crate::hints::Hints,
+    _tip_due: Option<Task<()>>,
+    /// Whether cards say their ids (Settings › Boards), as last laid out.
+    ids: bool,
+    _prefs: Subscription,
 }
 
 impl BoardView {
@@ -131,6 +161,12 @@ impl BoardView {
             if changed.0.is_none() || changed.0 == view.board {
                 view.refresh(cx);
             }
+        });
+        // `views.yml` read again, a view saved, the board's view read at launch, you found.
+        let views = cx.subscribe(&model, |view: &mut BoardView, _, _: &ViewsChanged, cx| {
+            let board = view.board.clone();
+            view.follow_views(board.as_deref(), cx);
+            view.refresh(cx);
         });
         let agents = model.read(cx).agents().clone();
         let agents = Some(cx.observe(&agents, |view, _, cx| view.refresh(cx)));
@@ -163,7 +199,11 @@ impl BoardView {
             renaming: None,
             renamed: None,
             whole: BTreeSet::new(),
-            tag: None,
+            filter: Filter::default(),
+            view: None,
+            views_menu: ViewsMenu::default(),
+            filtering: None,
+            saving: None,
             all: 0,
             last_opened: None,
             heights: Rc::default(),
@@ -176,10 +216,15 @@ impl BoardView {
             pointer: None,
             _changed: changed,
             _checked: checked,
+            _views: views,
             _agents: agents,
             _code: code,
             _ages: ages,
             ticking: false,
+            tips: Default::default(),
+            _tip_due: None,
+            ids: crate::prefs::boards(cx).show_ids,
+            _prefs: crate::prefs::observe(cx),
         };
         view.refresh(cx);
         view
@@ -204,7 +249,7 @@ impl BoardView {
         &self.columns
     }
 
-    /// How many tasks the board shown has, filtered to its tag.
+    /// How many tasks the board shown has, filtered.
     pub fn task_count(&self) -> usize {
         self.columns.iter().map(|column| column.rows.len()).sum()
     }
@@ -214,24 +259,115 @@ impl BoardView {
         self.all
     }
 
-    /// The tag it is filtered to.
-    pub fn tag(&self) -> Option<&str> {
-        self.tag.as_deref()
+    /// What it is filtered to; naming nothing, every task.
+    pub fn filter(&self) -> &Filter {
+        &self.filter
     }
 
-    /// Filters the board to `tag`, or shows it whole with none.
+    /// The view it shows, by name.
+    pub fn view(&self) -> Option<&str> {
+        self.view.as_deref()
+    }
+
+    /// The views on the board shown, in `views.yml`'s order.
+    pub fn views_here(&self, cx: &gpui::App) -> Vec<View> {
+        let Some(board) = self.board.as_deref() else { return Vec::new() };
+        self.model.read(cx).views().on(board).cloned().collect()
+    }
+
+    /// Whether the board shown has views: its title says what it shows once it has.
+    pub fn has_views(&self, cx: &gpui::App) -> bool {
+        self.board.as_deref().is_some_and(|board| self.model.read(cx).views().on(board).next().is_some())
+    }
+
+    /// The view named `name` on the board shown, in any case.
+    fn view_named(&self, name: &str, cx: &gpui::App) -> Option<View> {
+        self.views_here(cx).into_iter().find(|view| oyez_core::tags::same(&view.name, name))
+    }
+
+    /// A click on a card's tag filters the board to it alone; none shows it whole.
     pub fn show_tag(&mut self, tag: Option<String>, cx: &mut Context<Self>) {
-        if tag != self.tag {
-            self.tag = tag;
-            self.refresh(cx);
+        let filter = tag.map(|tag| Filter { tags: vec![tag], people: Vec::new() }).unwrap_or_default();
+        self.set_filter(None, filter, cx);
+    }
+
+    /// The board in the view `name`, as `views.yml` says it, or all tasks with none (or none of
+    /// that name here): kept as the board's view, for the next time it is shown.
+    pub fn choose_view(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+        let view = name.and_then(|name| self.view_named(&name, cx));
+        let filter = view.as_ref().map(|view| Filter::read(&view.show)).unwrap_or_default();
+        self.set_filter(view.map(|view| view.name), filter, cx);
+    }
+
+    /// ⌃1 to ⌃9: the board's view at `index`, in `views.yml`'s order; ⌃0 (none), all tasks.
+    pub fn choose_nth_view(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        match index {
+            None => self.choose_view(None, cx),
+            Some(index) => {
+                if let Some(view) = self.views_here(cx).into_iter().nth(index) {
+                    self.choose_view(Some(view.name), cx);
+                }
+            }
         }
+    }
+
+    /// A tick in Filter ▸: the person or tag named, or no longer; the filter is no view's now.
+    pub fn tick(&mut self, offered: &Offered, cx: &mut Context<Self>) {
+        let mut filter = self.filter.clone();
+        match offered {
+            Offered::Person(person) => filter.tick_person(person.clone()),
+            Offered::Tag(tag) => filter.tick_tag(tag),
+        }
+        self.set_filter(None, filter, cx);
+    }
+
+    /// The board shown through `filter`, the view `view`'s or none: the board's view kept.
+    fn set_filter(&mut self, view: Option<String>, filter: Filter, cx: &mut Context<Self>) {
+        if let Some(board) = self.board.clone() {
+            self.model.update(cx, |model, cx| model.choose_view(&board, view.as_deref(), cx));
+        }
+        self.view = view;
+        self.filter = filter;
+        self.saving = None;
+        self.find_me(cx);
+        self.refresh(cx);
+    }
+
+    /// Who `@me` is, looked for once a filter names you.
+    fn find_me(&mut self, cx: &mut Context<Self>) {
+        if self.filter.has_person(&Person::Me) {
+            self.model.update(cx, |model, cx| model.find_me(cx));
+        }
+    }
+
+    /// The view shown follows `views.yml` (its `show:` edited, it renamed or gone: all tasks),
+    /// and a board just shown is in the view it was last in.
+    fn follow_views(&mut self, board: Option<&str>, cx: &mut Context<Self>) {
+        let Some(board) = board else { return };
+        let model = self.model.read(cx);
+        let chosen = || self.filter.is_empty().then(|| model.chosen_view(board).map(String::from)).flatten();
+        let Some(name) = self.view.clone().or_else(chosen) else { return };
+        let view = model.views().on(board).find(|view| oyez_core::tags::same(&view.name, &name)).cloned();
+        match view {
+            Some(view) => {
+                self.filter = Filter::read(&view.show);
+                self.view = Some(view.name);
+            }
+            None if self.view.is_some() => {
+                self.view = None;
+                self.filter = Filter::default();
+            }
+            None => {}
+        }
+        self.find_me(cx);
     }
 
     /// Shows `board`, if the vault has it.
     pub fn open(&mut self, board: &str, cx: &mut Context<Self>) {
         if self.board.as_deref() != Some(board) && self.model.read(cx).vault().board(board).is_some() {
             self.board = Some(board.to_string());
-            self.tag = None;
+            (self.view, self.filter, self.saving) = (None, Filter::default(), None);
+            self.follow_views(Some(board), cx);
             self.lists.clear();
             self.scroll.set_offset(gpui::Point::default());
             self.refresh(cx);
@@ -311,7 +447,7 @@ impl BoardView {
     /// A right-click on a task's row: it is selected, and its menu opens at the pointer.
     fn open_menu(&mut self, task: TaskId, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         self.selected = Some(task.clone());
-        self.menu = Some(TaskMenu { task, at, submenu: false });
+        self.menu = Some(TaskMenu { task, at, submenu: Submenu::None });
         cx.notify();
     }
 
@@ -383,13 +519,223 @@ impl BoardView {
         }
     }
 
+    /// Filter ▸ (`oyez-board-filter-menu`): you, the board's people, no one, then its tags, each
+    /// ticked while the filter names it; a click ticks it, and the panel stays for the next.
+    fn filter_panel(&self, selector: &'static str, cx: &mut Context<Self>) -> gpui::Div {
+        let (people, tags) = match self.board.as_deref().and_then(|board| self.model.read(cx).vault().board(board)) {
+            Some(board) => board_view::offers(board, &self.filter, self.model.read(cx).me()),
+            None => (Vec::new(), Vec::new()),
+        };
+        let item = |offer: board_view::Offer| {
+            let said = offer.text();
+            let shown = format!("{selector}-{said}");
+            let what = offer.what.clone();
+            menu::item(shown, said, if offer.ticked { "\u{2713}" } else { "" }, true, false)
+                .on_click(cx.listener(move |view, _, _, cx| view.tick(&what, cx)))
+        };
+        let people: Vec<_> = people.into_iter().map(item).collect();
+        let tags: Vec<_> = tags.into_iter().map(item).collect();
+        let has_tags = !tags.is_empty();
+        menu::panel(layout::FILTER_MENU_WIDTH)
+            .debug_selector(move || selector.into())
+            .child(menu::label("assignee"))
+            .children(people)
+            .when(has_tags, |panel| panel.child(menu::rule()).child(menu::label("tags")).children(tags))
+    }
+
+    /// Filter ▸ alone, where the board's ground was right-clicked.
+    fn filtering_element(&self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) -> AnyElement {
+        let panel = self.filter_panel("board-filter", cx).on_mouse_down_out(cx.listener(|view, _, _, cx| {
+            view.filtering = None;
+            cx.notify();
+        }));
+        let corner = gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Window)
+            .position(at)
+            .snap_to_window_with_margin(px(layout::MENU_BELOW));
+        gpui::deferred(corner.child(panel)).with_priority(2).into_any_element()
+    }
+
+    /// The pointer on or off the title's `▾` (`button`) or its menu: open while on either; off
+    /// both, closed once `NEW_MENU_GRACE` has passed, as the `+` menu is (coming back meanwhile
+    /// drops the close).
+    pub fn hover_views_menu(&mut self, button: Option<bool>, menu: Option<bool>, cx: &mut Context<Self>) {
+        let state = &mut self.views_menu;
+        if state.hover.moved(button, menu) {
+            (state.open, state._closing) = (true, None);
+            return cx.notify();
+        }
+        state._closing = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(motion::NEW_MENU_GRACE).await;
+            let _ = view.update(cx, |view, cx| view.close_views_menu(cx));
+        }));
+    }
+
+    /// A click on the `▾`: its menu open, as the pointer resting there opened it already.
+    pub fn open_views_menu(&mut self, cx: &mut Context<Self>) {
+        if !self.views_menu.open {
+            self.views_menu.open = true;
+            cx.notify();
+        }
+    }
+
+    fn close_views_menu(&mut self, cx: &mut Context<Self>) {
+        self.views_menu = ViewsMenu::default();
+        cx.notify();
+    }
+
+    /// The views menu (`oyez-board-views-menu`) under the title's `▾`: the board's views, each
+    /// with what it shows and ⌃1 to ⌃9 (the one shown ticked), all tasks ⌃0, Filter ▸, and Edit
+    /// views.yml…. A choice closes it; Filter ▸'s ticks keep it open.
+    pub fn views_menu_element(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.views_menu.open {
+            return None;
+        }
+        let filter_shown = |shown: bool| {
+            cx.listener(move |view: &mut BoardView, hovered: &bool, _, cx| {
+                if *hovered && view.views_menu.filter != shown {
+                    view.views_menu.filter = shown;
+                    cx.notify();
+                }
+            })
+        };
+        let keys = [
+            Command::View1,
+            Command::View2,
+            Command::View3,
+            Command::View4,
+            Command::View5,
+            Command::View6,
+            Command::View7,
+            Command::View8,
+            Command::View9,
+        ];
+        let views = self.views_here(cx);
+        let count = views.len();
+        let items = views.into_iter().enumerate().map(|(index, shown)| {
+            let here = self.view.as_deref().is_some_and(|name| oyez_core::tags::same(name, &shown.name));
+            let key = keys.get(index).map_or(String::new(), |key| keymap::shown(*key).to_string());
+            let right = keyed_right(here, &key);
+            let selector = format!("views-menu-{}", shown.name);
+            let name = shown.name.clone();
+            menu::noted(selector, shown.name.clone(), shown.show, right, here).on_hover(filter_shown(false)).on_click(
+                cx.listener(move |view, _, _, cx| {
+                    view.close_views_menu(cx);
+                    view.choose_view(Some(name.clone()), cx);
+                }),
+            )
+        });
+        let all_here = self.view.is_none() && self.filter.is_empty();
+        let all_right = keyed_right(all_here, &keymap::shown(Command::AllTasks));
+        let panel = menu::panel(layout::VIEWS_MENU_WIDTH)
+            .id("views-menu")
+            .debug_selector(|| "views-menu".into())
+            .on_hover(cx.listener(|view, hovered: &bool, _, cx| view.hover_views_menu(None, Some(*hovered), cx)))
+            .children(items)
+            .child(menu::rule())
+            .child(
+                menu::item("views-menu-all tasks".into(), "all tasks", all_right, true, all_here)
+                    .on_hover(filter_shown(false))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.close_views_menu(cx);
+                        view.choose_view(None, cx);
+                    })),
+            )
+            .child(menu::rule())
+            .child(
+                menu::item("views-menu-Filter".into(), "Filter", "\u{25B8}", true, self.views_menu.filter)
+                    .on_hover(filter_shown(true)),
+            )
+            .child(
+                menu::item("views-menu-Edit views.yml".into(), "Edit views.yml\u{2026}", "", true, false)
+                    .on_hover(filter_shown(false))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.close_views_menu(cx);
+                        cx.emit(EditViewsFile);
+                    })),
+            );
+        let beside = px(layout::SUBMENU_GAP - layout::MENU_PAD - layout::HAIRLINE);
+        let level = layout::MENU_ITEM_PAD.0 * 2.0 + text::BODY * text::LINE_HEIGHT;
+        // Level with Filter: after the views, all tasks and two rules.
+        let above = level * (count + 1) as f32 + 2. * (2. * layout::MENU_RULE_MARGIN + layout::HAIRLINE);
+        let submenu = self.views_menu.filter.then(|| {
+            self.filter_panel("views-menu-filter", cx)
+                .id("views-menu-filter-panel")
+                .on_hover(cx.listener(|view, hovered: &bool, _, cx| view.hover_views_menu(None, Some(*hovered), cx)))
+                .mt(px(above))
+                .ml(beside)
+        });
+        let both = div()
+            .flex()
+            .items_start()
+            .on_mouse_down_out(cx.listener(|view, _, _, cx| view.close_views_menu(cx)))
+            .child(panel)
+            .children(submenu);
+        Some(both.into_any_element())
+    }
+
+    /// `save as view…`: the filter's name typed where it was (`oyez-new-view`).
+    pub fn start_saving(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = cx.new(|cx| crate::form::input(InputState::new(window, cx)));
+        let entered = cx.subscribe_in(&field, window, |view, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                view.save_view(window, cx);
+            }
+        });
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        self.saving = Some(Saving { field, every_board: false, _entered: entered });
+        cx.notify();
+    }
+
+    /// The name field of a filter being saved, and whether it is for every board.
+    pub fn saving(&self) -> Option<(&Entity<InputState>, bool)> {
+        self.saving.as_ref().map(|saving| (&saving.field, saving.every_board))
+    }
+
+    /// `every board` switched: the view saved for every board, or this one.
+    pub fn toggle_every_board(&mut self, cx: &mut Context<Self>) {
+        if let Some(saving) = self.saving.as_mut() {
+            saving.every_board = !saving.every_board;
+            cx.notify();
+        }
+    }
+
+    /// Escape in the name field: nothing saved, the filter kept, the keyboard back on the board.
+    pub fn leave_saving(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The name typed kept: the filter saved as that view, off the UI thread, and shown as it at
+    /// once; one not saved is said, the filter kept. No name typed saves nothing.
+    fn save_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(saving) = self.saving.take() else { return };
+        window.focus(&self.focus, cx);
+        let name = saving.field.read(cx).value().trim().to_string();
+        let Some(board) = self.board.clone().filter(|_| !name.is_empty()) else { return cx.notify() };
+        let on = (!saving.every_board).then_some(board.as_str());
+        let show = self.filter.text();
+        let writing = self.model.update(cx, |model, cx| model.save_view(&name, &show, on, cx));
+        cx.spawn(async move |view, cx| {
+            let saved = writing.await;
+            let _ = view.update(cx, |view, cx| match saved {
+                Ok(()) => view.choose_view(Some(name.clone()), cx),
+                Err(why) => cx.emit(ViewNotSaved { name: name.clone(), why }),
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// The task menu (`oyez-task-menu`): Open, Move to and its columns (its own one grey, not
     /// to be chosen), a hairline, Delete task. Kept in the window.
     fn menu_element(&self, menu: &TaskMenu, cx: &mut Context<Self>) -> AnyElement {
         let task = menu.task.clone();
         let current = self.columns.iter().find(|column| column.rows.iter().any(|row| row.id == task));
         let current = current.map(|column| column.name.clone()).unwrap_or_default();
-        let submenu_shown = |shown: bool| {
+        let submenu_shown = |shown: Submenu| {
             cx.listener(move |view: &mut BoardView, hovered: &bool, _, cx| {
                 if let Some(menu) = view.menu.as_mut().filter(|menu| *hovered && menu.submenu != shown) {
                     menu.submenu = shown;
@@ -402,22 +748,26 @@ impl BoardView {
             .debug_selector(|| "task-menu".into())
             .child(
                 menu::item("task-menu-Open".into(), "Open", keymap::shown(Command::OpenSelected), true, false)
-                    .on_hover(submenu_shown(false))
+                    .on_hover(submenu_shown(Submenu::None))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.close_menu(cx);
                         view.open_task(open.clone(), cx);
                     })),
             )
             .child(
-                menu::item("task-menu-Move to".into(), "Move to", "\u{25B8}", true, menu.submenu)
-                    .on_hover(submenu_shown(true)),
+                menu::item("task-menu-Move to".into(), "Move to", "\u{25B8}", true, menu.submenu == Submenu::Move)
+                    .on_hover(submenu_shown(Submenu::Move)),
             )
             .child({
                 let (task, at) = (task.clone(), menu.at);
                 menu::item("task-menu-Tags\u{2026}".into(), "Tags\u{2026}", "", true, false)
-                    .on_hover(submenu_shown(false))
+                    .on_hover(submenu_shown(Submenu::None))
                     .on_click(cx.listener(move |view, _, window, cx| view.edit_tags(task.clone(), at, window, cx)))
             })
+            .child(
+                menu::item("task-menu-Filter".into(), "Filter", "\u{25B8}", true, menu.submenu == Submenu::Filter)
+                    .on_hover(submenu_shown(Submenu::Filter)),
+            )
             .child(menu::rule())
             .child(
                 menu::destructive(
@@ -426,7 +776,7 @@ impl BoardView {
                     keymap::shown(Command::DeleteSelected),
                     true,
                 )
-                .on_hover(submenu_shown(false))
+                .on_hover(submenu_shown(Submenu::None))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.close_menu(cx);
                     cx.emit(DeleteTask(delete.clone()));
@@ -447,13 +797,19 @@ impl BoardView {
         });
         // Beside the panel, its first item level with Move to, over the panel's border.
         let level = layout::MENU_ITEM_PAD.0 * 2.0 + text::BODY * text::LINE_HEIGHT;
-        let submenu = menu.submenu.then(|| {
-            menu::panel(layout::TASK_SUBMENU_WIDTH)
-                .debug_selector(|| "task-menu-move".into())
-                .mt(px(level))
-                .ml(px(layout::SUBMENU_GAP - layout::MENU_PAD - layout::HAIRLINE))
-                .children(columns)
-        });
+        let beside = px(layout::SUBMENU_GAP - layout::MENU_PAD - layout::HAIRLINE);
+        let submenu = match menu.submenu {
+            Submenu::None => None,
+            Submenu::Move => Some(
+                menu::panel(layout::TASK_SUBMENU_WIDTH)
+                    .debug_selector(|| "task-menu-move".into())
+                    .mt(px(level))
+                    .ml(beside)
+                    .children(columns),
+            ),
+            // Level with Filter, the fourth.
+            Submenu::Filter => Some(self.filter_panel("task-menu-filter", cx).mt(px(level * 3.)).ml(beside)),
+        };
         let both = div()
             .flex()
             .items_start()
@@ -644,6 +1000,58 @@ impl BoardView {
         cx.emit(OpenTask(task));
     }
 
+    /// What a card's agent needs from you was clicked: its space, at the pane that waits.
+    fn open_waiting(&mut self, task: TaskId, cx: &mut Context<Self>) {
+        self.last_opened = Some(task.clone());
+        cx.emit(OpenWaiting(task));
+    }
+
+    /// The pointer onto or off a card: its tip shows once it has rested there.
+    fn tip_hover(&mut self, task: &TaskId, on: bool, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if on {
+            self.tips.enter(task.as_str(), now);
+        } else {
+            self.tips.leave(task.as_str(), now);
+        }
+        // Looked at again when it is due: one timer, the next.
+        let wait = self.tips.due().map(|due| due.saturating_duration_since(now));
+        self._tip_due = wait.map(|wait| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |view, cx| {
+                    let now = cx.background_executor().now();
+                    view.tips.shown(now);
+                    cx.notify();
+                });
+            })
+        });
+        cx.notify();
+    }
+
+    /// A click or a scroll: no tip shows now, nor waits to.
+    fn dismiss_tip(&mut self, cx: &mut Context<Self>) {
+        if self.tips.showing().is_some() || self.tips.due().is_some() {
+            self.tips.dismiss();
+            self._tip_due = None;
+            cx.notify();
+        }
+    }
+
+    /// Settings › Boards' ids switched: every card laid out again, the scroll kept.
+    fn follow_ids(&mut self, cx: &App) {
+        let ids = crate::prefs::boards(cx).show_ids;
+        if std::mem::replace(&mut self.ids, ids) == ids {
+            return;
+        }
+        for (index, (list, column)) in self.lists.iter().zip(&self.columns).enumerate() {
+            let top = list.logical_scroll_top();
+            let len = self.list_len(index, column);
+            list.splice(0..len, len);
+            list.scroll_to(top);
+        }
+    }
+
     /// Moves the selected task, else the one under the pointer, to the column beside it (⌥← /
     /// ⌥→). The selection goes with it.
     fn move_hovered(&mut self, side: Side, cx: &mut Context<Self>) {
@@ -687,15 +1095,13 @@ impl BoardView {
         let columns: Vec<ColumnView> = shown.map_or(Vec::new(), |board| {
             board_view::columns(board, SystemTime::now(), &self.rang, agents, &code_words, &check_words)
         });
-        // Another board shows whole.
+        // Another board shows in its own view, or whole.
         if name != self.board {
-            self.tag = None;
+            (self.view, self.filter, self.saving) = (None, Filter::default(), None);
+            self.follow_views(name.as_deref(), cx);
         }
         self.all = columns.iter().map(|column| column.rows.len()).sum();
-        let columns = match &self.tag {
-            Some(tag) => board_view::tagged(columns, tag),
-            None => columns,
-        };
+        let columns = board_view::filtered(columns, &self.filter, self.model.read(cx).me());
         // A hook running says how long it has run (`push 3s`): one tick a second while one does.
         if automating(columns.iter()) && !self.ticking {
             self.ticking = true;
@@ -937,18 +1343,25 @@ impl Focusable for BoardView {
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.edge_scroll(window, cx);
+        self.follow_ids(cx);
         let menu = self.menu.clone().map(|menu| self.menu_element(&menu, cx));
         let column_menu = self.column_menu.and_then(|index| self.column_menu_element(index, cx));
         let tagging = self.tagging.as_ref().map(|tagging| self.tags_element(tagging, cx));
+        let filtering = self.filtering.map(|at| self.filtering_element(at, cx));
         let this = cx.entity().downgrade();
         let from = self.dragging.as_ref().map(|dragged| dragged.from);
         let dragged = self.dragging.as_ref().map(|dragged| dragged.id.clone());
         // Each column's place, recorded as it is painted: a dragged row's copy keeps its width.
         self.placed.borrow_mut().resize(self.columns.len(), Bounds::default());
         let (selected, hovered) = (self.selected.clone(), self.hovered.clone());
+        // A card's tip: the one the pointer rested on; the selected one, unless a menu is over it.
+        let menus = self.menu.is_some() || self.tagging.is_some() || self.dragging.is_some();
+        let tipped = self.tips.showing().map(String::from);
+        let (tipped, ids) = (Rc::new((tipped, menus)), self.ids);
         let columns = self.columns.iter().zip(&self.lists).enumerate().map(|(index, (column, state))| {
             let (rows, this, dragged, placed) = (column.clone(), this.clone(), dragged.clone(), self.placed.clone());
             let (selected, hovered, heights) = (selected.clone(), hovered.clone(), self.heights.clone());
+            let tipped = tipped.clone();
             let (quiet, whole) = (column.finished, self.whole.contains(&index));
             let group = SharedString::from(format!("column-group-{index}"));
             let record = self.placed.clone();
@@ -1002,7 +1415,9 @@ impl Render for BoardView {
                             .unwrap_or(px(layout::COLUMN_MIN_WIDTH));
                         let is_selected = selected.as_ref() == Some(&row_view.id);
                         let hovered = hovered.as_ref() == Some(&row_view.id);
-                        let shown = Shown { veiled, selected: is_selected, hovered, quiet, width };
+                        let (rested, menus) = &*tipped;
+                        let tip = !menus && (is_selected || rested.as_deref() == Some(row_view.id.as_str()));
+                        let shown = Shown { veiled, selected: is_selected, hovered, quiet, width, ids, tip };
                         let avatar = crate::avatars::avatar(row_view.assignee.as_deref(), cx);
                         row(row_view, index, shown, avatar, heights.clone(), this.clone(), cx.reduce_motion())
                     })
@@ -1056,9 +1471,18 @@ impl Render for BoardView {
         // pointer sees it (listened to after the columns, so first), and the up-down part goes on
         // to the column.
         let (handle, swipe, board) = (self.scroll.clone(), self.swipe.clone(), cx.entity_id());
+        let tips = cx.entity().downgrade();
         let swipes = canvas(
             move |bounds, window, _| window.insert_hitbox(bounds.dilate(outset), HitboxBehavior::Normal),
             move |_, hitbox, window, _| {
+                // A scroll anywhere on it hides a card's tip first, the board or a column moving:
+                // cards slide under a still pointer, and none should show its tip on the way.
+                let over = hitbox.clone();
+                window.on_mouse_event(move |_: &ScrollEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture && over.is_hovered(window) {
+                        let _ = tips.update(cx, |view, cx| view.dismiss_tip(cx));
+                    }
+                });
                 window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble || !hitbox.should_handle_scroll(window) {
                         return;
@@ -1080,10 +1504,11 @@ impl Render for BoardView {
         .size_full();
         div()
             .id("board")
+            .debug_selector(|| "board".into())
             .key_context("Board")
             .track_focus(&self.focus)
             // Escape leaves a name as it was, closes a menu, lets go of a drag where it started
-            // (nothing moves, nothing is written), else of the selection, else of the tag.
+            // (nothing moves, nothing is written), else of the selection, else of the filter.
             .on_action(cx.listener(|view, _: &Deselect, window, cx| {
                 if view.renaming.is_some() {
                     view.leave_name(window, cx);
@@ -1091,13 +1516,18 @@ impl Render for BoardView {
                     view.leave_tags(window, cx);
                 } else if view.menu.is_some() {
                     view.close_menu(cx);
+                } else if view.filtering.take().is_some() || view.saving.take().is_some() {
+                    cx.notify();
+                } else if view.views_menu.open {
+                    view.close_views_menu(cx);
                 } else if view.column_menu.is_some() {
                     view.close_column_menu(cx);
                 } else if cx.has_active_drag() {
                     cx.stop_active_drag(window);
                 } else if view.selected.take().is_some() {
                     cx.notify();
-                } else if view.tag.is_some() {
+                } else if view.view.is_none() && !view.filter.is_empty() {
+                    // A filter not saved goes; a view is chosen, and stays.
                     view.show_tag(None, cx);
                 }
             }))
@@ -1141,6 +1571,26 @@ impl Render for BoardView {
                     view.held = None;
                 }
             }))
+            // A right-click on the board's ground (a card's is its own): Filter ▸ there.
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(|view, event: &gpui::MouseDownEvent, _, cx| {
+                    if view.board.is_some() {
+                        view.filtering = Some(event.position);
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_action(cx.listener(|view, _: &AllTasks, _, cx| view.choose_nth_view(None, cx)))
+            .on_action(cx.listener(|view, _: &View1, _, cx| view.choose_nth_view(Some(0), cx)))
+            .on_action(cx.listener(|view, _: &View2, _, cx| view.choose_nth_view(Some(1), cx)))
+            .on_action(cx.listener(|view, _: &View3, _, cx| view.choose_nth_view(Some(2), cx)))
+            .on_action(cx.listener(|view, _: &View4, _, cx| view.choose_nth_view(Some(3), cx)))
+            .on_action(cx.listener(|view, _: &View5, _, cx| view.choose_nth_view(Some(4), cx)))
+            .on_action(cx.listener(|view, _: &View6, _, cx| view.choose_nth_view(Some(5), cx)))
+            .on_action(cx.listener(|view, _: &View7, _, cx| view.choose_nth_view(Some(6), cx)))
+            .on_action(cx.listener(|view, _: &View8, _, cx| view.choose_nth_view(Some(7), cx)))
+            .on_action(cx.listener(|view, _: &View9, _, cx| view.choose_nth_view(Some(8), cx)))
             .on_action(cx.listener(|view, _: &MoveTaskLeft, _, cx| view.move_hovered(Side::Left, cx)))
             .on_action(cx.listener(|view, _: &MoveTaskRight, _, cx| view.move_hovered(Side::Right, cx)))
             .size_full()
@@ -1153,6 +1603,7 @@ impl Render for BoardView {
             .children(menu)
             .children(column_menu)
             .children(tagging)
+            .children(filtering)
     }
 }
 
@@ -1164,6 +1615,21 @@ pub struct RenameColumn {
 }
 
 impl EventEmitter<RenameColumn> for BoardView {}
+
+/// Edit views.yml… chosen in the title's views menu: the vault's views, opened to edit by hand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditViewsFile;
+
+impl EventEmitter<EditViewsFile> for BoardView {}
+
+/// A filter that could not be saved as the view `name`, and why: said in the status bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewNotSaved {
+    pub name: String,
+    pub why: String,
+}
+
+impl EventEmitter<ViewNotSaved> for BoardView {}
 
 /// Edit board.yml… chosen in a column's menu: the board's file, opened to edit its hooks by hand.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1191,6 +1657,12 @@ impl EventEmitter<DeleteColumn> for BoardView {}
 pub struct OpenTask(pub TaskId);
 
 impl EventEmitter<OpenTask> for BoardView {}
+
+/// What a card's agent needs from you was clicked: open its space at the pane that waits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenWaiting(pub TaskId);
+
+impl EventEmitter<OpenWaiting> for BoardView {}
 
 /// ⌘⌫ on the selected task, or Delete task in its menu: delete it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1228,7 +1700,14 @@ impl Render for DragPreview {
             .line_height(relative(text::LINE_HEIGHT))
             .child(row_body(
                 &self.row,
-                Face { active: true, quiet: false, width: self.width },
+                Face {
+                    active: true,
+                    ground: colour::GROUND,
+                    quiet: false,
+                    width: self.width,
+                    ids: crate::prefs::boards(cx).show_ids,
+                    tipped: false,
+                },
                 crate::avatars::avatar(self.row.assignee.as_deref(), cx),
                 cx.reduce_motion(),
                 None,
@@ -1323,12 +1802,47 @@ fn header(
         })
 }
 
-/// A task's menu, open at `at` (in the window), its Move to submenu open or not.
+/// A task's menu, open at `at` (in the window), its Move to or Filter submenu open or neither.
 #[derive(Clone, Debug)]
 struct TaskMenu {
     task: TaskId,
     at: gpui::Point<Pixels>,
-    submenu: bool,
+    submenu: Submenu,
+}
+
+/// The submenu a task's menu shows beside it, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Submenu {
+    None,
+    Move,
+    Filter,
+}
+
+/// What a views menu item says at its right: its key, always, so they read ⌃1, ⌃2 … ⌃0 as the
+/// keyboard does (David, 1 January 2027); the one shown ticked before it.
+fn keyed_right(here: bool, key: &str) -> String {
+    match (here, key.is_empty()) {
+        (false, _) => key.to_string(),
+        (true, true) => "\u{2713}".to_string(),
+        (true, false) => format!("\u{2713}  {key}"),
+    }
+}
+
+/// The title's views menu: whether the pointer is on its `▾` or on it, whether it is open, its
+/// Filter ▸ shown, and the close that waits for the pointer to come back (as the `+` menu's).
+#[derive(Default)]
+pub struct ViewsMenu {
+    hover: menu::Hover,
+    open: bool,
+    filter: bool,
+    _closing: Option<Task<()>>,
+}
+
+/// A filter being saved as a view: its name typed, for this board or every board.
+pub struct Saving {
+    field: Entity<InputState>,
+    every_board: bool,
+    _entered: Subscription,
 }
 
 /// A task's tags as a field, where its menu opened.
@@ -1346,9 +1860,13 @@ struct Shown {
     selected: bool,
     /// Under the pointer: on the selected ground.
     hovered: bool,
-    /// In a finished column: its title quiet, no meta line.
+    /// In a finished column: its title quiet, no line.
     quiet: bool,
     width: Pixels,
+    /// It says its id (Settings › Boards).
+    ids: bool,
+    /// Its tip shows.
+    tip: bool,
 }
 
 /// A task row in column `column`: it can be hovered (for ⌥← / ⌥→), selected and dragged. Its
@@ -1362,7 +1880,7 @@ fn row(
     board: WeakEntity<BoardView>,
     reduce_motion: bool,
 ) -> AnyElement {
-    let Shown { veiled, selected, hovered, quiet, width } = shown;
+    let Shown { veiled, selected, hovered, quiet, width, ids, tip } = shown;
     let task = row.id.clone();
     let measured = row.id.clone();
     let id = row.id.to_string();
@@ -1386,7 +1904,14 @@ fn row(
                 if board.hovered != before {
                     cx.notify();
                 }
+                board.tip_hover(&task, *hovered, cx);
             });
+        })
+        .on_mouse_down(gpui::MouseButton::Left, {
+            let board = on_click_board.clone();
+            move |_, _, cx| {
+                let _ = board.update(cx, |board, cx| board.dismiss_tip(cx));
+            }
         })
         .on_click({
             let (board, task) = (on_click_board.clone(), row.id.clone());
@@ -1465,7 +1990,20 @@ fn row(
         })
         .child(div().mx(px(layout::ROW_RING_REACH)).child(row_body(
             row,
-            Face { active: hovered || selected, quiet, width },
+            Face {
+                active: hovered || selected,
+                ground: if selected {
+                    colour::SHEET
+                } else if hovered {
+                    colour::SELECTED
+                } else {
+                    colour::GROUND
+                },
+                quiet,
+                width,
+                ids,
+                tipped: tip,
+            },
             avatar,
             reduce_motion,
             Some(tags_board),
@@ -1498,8 +2036,6 @@ fn row(
         .into_any_element()
 }
 
-/// What a row shows: its dot, title and assignee, then the meta line, over a hairline.
-/// With `reduce_motion` (macOS's setting), a working task's dot holds still.
 /// An assignee's circle at a card's top right: their picture, or their initial in the quiet tone.
 pub(crate) fn avatar_circle(avatar: Avatar, id: &str) -> AnyElement {
     let circle = div().flex_none().self_start().size(px(layout::AVATAR)).rounded_full().bg(colour::HAIRLINE);
@@ -1525,126 +2061,35 @@ pub(crate) fn avatar_circle(avatar: Avatar, id: &str) -> AnyElement {
     }
 }
 
-/// How many of the meta line's characters a card `width` wide holds: the face is monospaced.
-fn meta_chars(width: Pixels) -> usize {
+/// How many characters a card's lines hold at `width`: the face is monospaced, and they start
+/// after the dot.
+fn line_chars(width: Pixels) -> usize {
     let line = f32::from(width) - layout::DOT - layout::ROW_COLUMN_GAP;
     (line / (text::META * text::ADVANCE)).floor().max(0.) as usize
 }
 
-/// What a card's meta line ends with: its age, quiet; what is doing, its word in the primary tone
-/// (`testing 16s`); a hook that failed, `hook failed` in coral (§16: failure), which hook and when
-/// under the pointer.
-fn last_part(last: &Last, id: &str, doing_selector: String) -> AnyElement {
-    let part = div().min_w_0().truncate();
-    match last {
-        Last::Age(age) => part.child(SharedString::from(age.clone())).into_any_element(),
-        Last::Doing(Doing { word: Some(word), time }) => part
-            .child(
-                div()
-                    .debug_selector(move || doing_selector)
-                    .flex_none()
-                    .text_color(colour::TEXT)
-                    .child(SharedString::from(word.clone())),
-            )
-            .when(!time.is_empty(), |part| part.child(SharedString::from(format!(" {time}"))))
-            .flex()
-            .into_any_element(),
-        Last::Doing(Doing { word: None, time }) => part.child(SharedString::from(time.clone())).into_any_element(),
-        Last::Failed { what, context } => {
-            let (selector, tip_selector) = (format!("row-failed-{id}"), format!("row-failed-tip-{id}"));
-            let (what, context) = (SharedString::from(what.clone()), SharedString::from(context.clone()));
-            div()
-                .id(SharedString::from(selector.clone()))
-                .debug_selector(move || selector)
-                .min_w_0()
-                .truncate()
-                .text_color(colour::FAILED)
-                .child(Last::FAILED)
-                .tooltip(move |_, cx| {
-                    let tip = Tip { what: what.clone(), context: context.clone(), selector: tip_selector.clone() };
-                    cx.new(|_| tip).into()
-                })
-                .into_any_element()
+/// How many its title's lines hold: as many, less its assignee's circle when it has one.
+fn title_chars(width: Pixels, avatar: bool) -> usize {
+    let circle = if avatar { layout::AVATAR + layout::ROW_COLUMN_GAP } else { 0. };
+    line_chars(width - px(circle))
+}
+
+/// A card's title as its state says it (`oyez-card` C, tone first): bright while an agent or a
+/// hook is on it (lime, blue, violet, coral), grey at rest, grey and regular in the last column.
+fn title_face(state: RowState, quiet: bool) -> (Rgba, gpui::FontWeight) {
+    match state {
+        _ if quiet => (colour::TEXT_SECONDARY, text::REGULAR),
+        RowState::Working | RowState::Waiting | RowState::Automating | RowState::Failed => {
+            (colour::TEXT, text::SEMIBOLD)
         }
+        RowState::Idle | RowState::Done => (colour::TEXT_SECONDARY, text::SEMIBOLD),
     }
 }
 
-/// A card's tags, at its meta line's right edge (`oyez-task-states` "A card with tags", B): plain
-/// words in the quiet tone, then how many more, two characters at least from what is before them.
-/// `shown` are the first of `tags` as they fit; a click on one filters `board` to it, blue under
-/// the pointer (§16: where you can act).
-fn row_tags(
-    id: &str,
-    tags: &[String],
-    shown: Vec<String>,
-    more: usize,
-    board: Option<WeakEntity<BoardView>>,
-) -> AnyElement {
-    let advance = text::META * text::ADVANCE;
-    let selector = format!("row-tags-{id}");
-    let words = shown.into_iter().zip(tags).enumerate().map(|(index, (said, tag))| {
-        let selector = format!("row-tag-{id}-{index}");
-        let word = div()
-            .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector)
-            .child(SharedString::from(said));
-        match board.clone() {
-            None => word,
-            Some(board) => {
-                let tag = tag.clone();
-                word.cursor_pointer().hover(|word| word.text_color(colour::YOU)).on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _ = board.update(cx, |board, cx| board.show_tag(Some(tag.clone()), cx));
-                })
-            }
-        }
-    });
-    let more = (more > 0).then(|| {
-        let selector = format!("row-tags-more-{id}");
-        div().debug_selector(move || selector).child(SharedString::from(format!("+{more}")))
-    });
-    div()
-        .debug_selector(move || selector)
-        .flex_none()
-        .ml_auto()
-        .pl(px(meta_line::TAGS_GAP as f32 * advance))
-        .flex()
-        .gap(px(advance))
-        .children(words)
-        .children(more)
-        .into_any_element()
-}
-
-/// A card's failed hook, under the pointer: what failed, then where and when, quiet.
-struct Tip {
-    what: SharedString,
-    context: SharedString,
-    selector: String,
-}
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let selector = self.selector.clone();
-        div()
-            .debug_selector(move || selector)
-            .py(px(layout::TOOLTIP_PAD.0))
-            .px(px(layout::TOOLTIP_PAD.1))
-            .bg(colour::SHEET)
-            .border(px(layout::HAIRLINE))
-            .border_color(colour::BORDER)
-            .rounded(px(layout::RADIUS))
-            .font_family(text::FAMILY)
-            .text_size(px(text::META))
-            .line_height(relative(text::LINE_HEIGHT))
-            .whitespace_nowrap()
-            .flex()
-            .gap(px(text::META * text::ADVANCE))
-            .child(div().text_color(colour::TEXT).child(self.what.clone()))
-            .child(div().text_color(colour::TEXT_SECONDARY).child(self.context.clone()))
-    }
-}
-
-/// `board`: the board a click on a tag filters; none for a dragged card's copy.
+/// What a card shows (`oyez-card` C + id): its dot, its title whole and its assignee; its id on a
+/// line of its own; one line for what is happening on it, or at rest its work; its tags; and
+/// under the pointer or selected, its tip. Laid out by `card::lay_out`, so nothing is cut.
+/// `board`: the board a click on a tag or a need goes to; none for a dragged card's copy.
 fn row_body(
     row: &RowView,
     face: Face,
@@ -1654,52 +2099,249 @@ fn row_body(
 ) -> impl IntoElement {
     let id = row.id.to_string();
     let state = DotState::from(row.state);
-    let quiet = face.quiet || row.state == RowState::Done;
-    let title_colour = if quiet { colour::TEXT_SECONDARY } else { colour::TEXT };
-    let (title_selector, meta_selector, doing_selector) =
-        (format!("row-title-{id}"), format!("row-meta-{id}"), format!("row-doing-{id}"));
-    // One line, never wrapped: what it ends with kept whole, the quiet parts before it cut to fit
-    // (`meta_line::fit`); the GPUI cut, only past what the face's advance says fits.
-    let meta = (!face.quiet).then(|| {
-        let last_width = row.last.as_ref().map_or(0, |last| last.text().chars().count());
-        let fitted = meta_line::with_tags(&row.parts, last_width, &row.tags, meta_chars(face.width));
-        let quiet = fitted.parts;
+    let (title_colour, weight) = title_face(row.state, face.quiet);
+    let title_selector = format!("row-title-{id}");
+    let laid = card::lay_out(row, line_chars(face.width), face.quiet, face.ids);
+    // Past its last line, a title fades into the card's ground rather than ending in `…`.
+    let capped = card::title_lines(&row.title, title_chars(face.width, avatar.is_some())) > card::TITLE_LINES;
+    let fade = capped.then(|| {
+        let selector = format!("row-title-fade-{id}");
+        let ground = Hsla::from(face.ground);
         div()
-            .debug_selector(move || meta_selector)
-            .pl(px(layout::DOT + layout::ROW_COLUMN_GAP))
-            .flex()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_color(colour::TEXT_SECONDARY)
-            .when(!quiet.is_empty(), |line| line.child(div().min_w_0().truncate().child(SharedString::from(quiet))))
-            .children(row.last.as_ref().map(|last| last_part(last, &id, doing_selector)))
-            .when(!fitted.tags.is_empty(), |line| line.child(row_tags(&id, &row.tags, fitted.tags, fitted.more, board)))
+            .debug_selector(move || selector)
+            .absolute()
+            .bottom_0()
+            .right_0()
+            .w(relative(0.5))
+            .h(px(text::META * text::LINE_HEIGHT))
+            .bg(gpui::linear_gradient(
+                90.,
+                gpui::linear_color_stop(ground.opacity(0.), 0.),
+                gpui::linear_color_stop(ground, 1.),
+            ))
     });
-    // In review: what its agent did, its first sentence, at most two lines (`oyez-board`).
+    let title = row_title(StyledText::new(SharedString::from(row.title.clone())))
+        .debug_selector(move || title_selector)
+        .font_weight(weight)
+        .text_color(title_colour)
+        .children(fade);
+    // Its id, in the quietest grey, a step up on a ground.
+    let id_colour = if face.active { colour::TEXT_SECONDARY } else { colour::QUIET };
+    let ids = laid.id.iter().enumerate().map(|(index, line)| {
+        let selector = format!("row-id-{id}-{index}");
+        div().debug_selector(move || selector).text_color(id_colour).child(SharedString::from(line.clone()))
+    });
+    let advance = text::META * text::ADVANCE;
+    let gap = px(card::TAGS_GAP as f32 * advance);
+    let mut tags = tag_words(row, &laid.tags, board.clone()).into_iter();
+    let beside: Vec<AnyElement> = tags.by_ref().take(laid.tags.beside.len()).collect();
+    let line = (!laid.line.is_empty() || !beside.is_empty()).then(|| {
+        let selector = format!("row-line-{id}");
+        let parts = laid.line.iter().enumerate().flat_map(|(index, part)| {
+            let separator = (index > 0).then(|| div().child(card::SEPARATOR).into_any_element());
+            separator.into_iter().chain([line_part(part, &row.id, board.clone())])
+        });
+        let beside = (!beside.is_empty()).then(|| {
+            let selector = format!("row-tags-beside-{id}");
+            div()
+                .debug_selector(move || selector)
+                .when(!laid.line.is_empty(), |tags| tags.ml(gap))
+                .flex()
+                .gap(gap)
+                .children(beside)
+        });
+        div().debug_selector(move || selector).flex().children(parts).children(beside)
+    });
+    let tag_lines: Vec<_> = laid
+        .tags
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(index, words)| {
+            let selector = format!("row-tags-{id}-{index}");
+            div().debug_selector(move || selector).flex().gap(gap).children(tags.by_ref().take(words.len()))
+        })
+        .collect();
+    let tip = (face.tipped && !laid.tip.is_empty()).then(|| card_tip(&id, &laid.tip));
+    // Several agents' dots reach below the one dot's place: the card leaves them room.
+    let dots = row.agents.len().max(1) as f32;
+    let stack = dots * layout::DOT + (dots - 1.) * layout::DOT_GAP;
     div()
+        .relative()
         .py(px(layout::ROW_PAD))
         .border_b(px(layout::HAIRLINE))
         // On a ground, its hairline gives way.
         .border_color(if face.active { gpui::transparent_black().into() } else { colour::HAIRLINE })
         .flex()
-        .flex_col()
-        .gap(px(layout::ROW_GAP))
+        .items_start()
+        .gap(px(layout::ROW_COLUMN_GAP))
+        .child(div().flex_none().min_h(px(layout::ROW_DOT_TOP + stack)).pt(px(layout::ROW_DOT_TOP)).child(row_dots(
+            row,
+            state,
+            reduce_motion,
+        )))
         .child(
             div()
+                .flex_1()
+                .min_w_0()
                 .flex()
-                .items_center()
-                .gap(px(layout::ROW_COLUMN_GAP))
-                .child(row_dots(row, state, reduce_motion))
+                .flex_col()
+                .gap(px(layout::ROW_GAP))
+                .whitespace_nowrap()
+                .text_color(colour::TEXT_SECONDARY)
                 .child(
-                    row_title(StyledText::new(SharedString::from(row.title.clone())))
-                        .debug_selector(move || title_selector)
-                        .font_weight(if face.quiet { text::REGULAR } else { text::SEMIBOLD })
-                        .text_color(title_colour),
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(layout::ROW_COLUMN_GAP))
+                        .whitespace_normal()
+                        .child(title)
+                        .children(avatar.map(|avatar| avatar_circle(avatar, &id))),
                 )
-                .children(avatar.map(|avatar| avatar_circle(avatar, &id))),
+                .children(ids)
+                .children(line)
+                .children(tag_lines),
         )
-        .children(meta)
+        .children(tip)
+}
+
+/// One part of a card's line, whole: a failure in coral; what an agent needs from you in blue,
+/// a click on it going to the pane that waits (§16: blue where you can act); what runs, its word
+/// in the primary tone; the rest, quiet. Then its time.
+fn line_part(part: &card::Part, task: &TaskId, board: Option<WeakEntity<BoardView>>) -> AnyElement {
+    let id = task.to_string();
+    let timed = |word: AnyElement, time: &str| {
+        div()
+            .flex()
+            .child(word)
+            .when(!time.is_empty(), |part| part.child(SharedString::from(format!(" {time}"))))
+            .into_any_element()
+    };
+    match part {
+        card::Part::Failed => {
+            let selector = format!("row-failed-{id}");
+            div()
+                .debug_selector(move || selector)
+                .text_color(colour::FAILED)
+                .child(card::Part::FAILED)
+                .into_any_element()
+        }
+        card::Part::Need { words, since } => {
+            let selector = format!("row-need-{id}");
+            let word = div()
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector)
+                .text_color(colour::YOU)
+                .child(SharedString::from(words.clone()));
+            let word = match board {
+                None => word,
+                Some(board) => {
+                    let task = task.clone();
+                    word.cursor_pointer().hover(|word| word.text_color(colour::YOU_HOVER)).on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        let _ = board.update(cx, |board, cx| board.open_waiting(task.clone(), cx));
+                    })
+                }
+            };
+            timed(word.into_any_element(), since)
+        }
+        card::Part::Doing { word, time } => {
+            let selector = format!("row-doing-{id}");
+            let word =
+                div().debug_selector(move || selector).text_color(colour::TEXT).child(SharedString::from(word.clone()));
+            timed(word.into_any_element(), time)
+        }
+        card::Part::Bell | card::Part::Work(_) => div().child(SharedString::from(part.text())).into_any_element(),
+    }
+}
+
+/// A card's tags as drawn, in order, beside its line first (`laid.beside`), then its lines':
+/// plain words in the quiet tone, a click on one filtering `board` to it, blue under the pointer
+/// (§16: where you can act). A tag past a line is in pieces; each piece filters by its tag.
+fn tag_words(row: &RowView, laid: &card::Tags, board: Option<WeakEntity<BoardView>>) -> Vec<AnyElement> {
+    let id = row.id.to_string();
+    let pieces = laid.beside.iter().chain(laid.lines.iter().flatten());
+    let (mut tag, mut said, mut piece) = (0, String::new(), 0);
+    let mut words = Vec::new();
+    for shown in pieces {
+        let Some(whole) = row.tags.get(tag).cloned() else { break };
+        let selector = if piece == 0 { format!("row-tag-{id}-{tag}") } else { format!("row-tag-{id}-{tag}-{piece}") };
+        let word = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .text_color(colour::QUIET)
+            .child(SharedString::from(shown.clone()));
+        words.push(match board.clone() {
+            None => word.into_any_element(),
+            Some(board) => {
+                let whole = whole.clone();
+                word.cursor_pointer()
+                    .hover(|word| word.text_color(colour::YOU))
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        let _ = board.update(cx, |board, cx| board.show_tag(Some(whole.clone()), cx));
+                    })
+                    .into_any_element()
+            }
+        });
+        said.push_str(shown);
+        piece += 1;
+        if said == format!("#{whole}") {
+            (tag, said, piece) = (tag + 1, String::new(), 0);
+        }
+    }
+    words
+}
+
+/// A card's tip, under it (`oyez-card`): which hook failed, where and when; its id with ids off;
+/// then what the card leaves out, quiet unless it is all there is. Drawn over what is below,
+/// never cut by the column.
+fn card_tip(id: &str, tip: &card::Tip) -> AnyElement {
+    let selector = format!("row-tip-{id}");
+    let failed = tip.failed.as_ref().map(|(what, context)| {
+        let selector = format!("row-tip-failed-{id}");
+        div()
+            .debug_selector(move || selector)
+            .flex()
+            .gap(px(text::META * text::ADVANCE))
+            .child(div().text_color(colour::TEXT).child(SharedString::from(what.clone())))
+            .child(SharedString::from(context.clone()))
+    });
+    let said = tip.id.as_ref().map(|said| {
+        let selector = format!("row-tip-id-{id}");
+        div().debug_selector(move || selector).text_color(colour::TEXT).child(SharedString::from(said.clone()))
+    });
+    let alone = failed.is_none() && said.is_none();
+    let rest = (!tip.rest.is_empty()).then(|| {
+        let rest = tip.rest.join(card::SEPARATOR);
+        div().when(alone, |rest| rest.text_color(colour::TEXT)).child(SharedString::from(rest))
+    });
+    let panel = div()
+        .debug_selector(move || selector)
+        .py(px(layout::TOOLTIP_PAD.0))
+        .px(px(layout::TOOLTIP_PAD.1))
+        .bg(colour::SHEET)
+        .border(px(layout::HAIRLINE))
+        .border_color(colour::BORDER)
+        .rounded(px(layout::RADIUS))
+        .font_family(text::FAMILY)
+        .text_size(px(text::META))
+        .line_height(relative(text::LINE_HEIGHT))
+        .whitespace_nowrap()
+        .text_color(colour::TEXT_SECONDARY)
+        .flex()
+        .flex_col()
+        .children(failed)
+        .children(said)
+        .children(rest);
+    let corner = gpui::anchored().snap_to_window_with_margin(px(layout::MENU_BELOW));
+    div()
+        .absolute()
+        .top(relative(1.))
+        .mt(px(-layout::CARD_TIP_RISE))
+        .left(px(layout::DOT + layout::ROW_COLUMN_GAP))
+        .child(gpui::deferred(corner.child(panel)).with_priority(1))
+        .into_any_element()
 }
 
 /// A row's dot, or with several agents a dot each (`RowView::agents`), stacked down from where its
@@ -1721,19 +2363,22 @@ fn row_dots(row: &RowView, state: DotState, reduce_motion: bool) -> AnyElement {
     div().flex_none().h(px(layout::DOT)).flex().flex_col().gap(px(layout::DOT_GAP)).children(dots).into_any_element()
 }
 
-/// A task's title on its row: two lines at most, the second cut with `…`. GPUI's clamp alone
-/// keeps two lines and lets the second run on, clipped mid-letter at the row's edge.
+/// A task's title on its card: whole, wrapped at its words, up to `card::TITLE_LINES`; past them
+/// it stops there, and its last line fades (`row_body`).
 fn row_title(title: StyledText) -> gpui::Div {
-    div().flex_1().min_w_0().line_clamp(2).text_ellipsis().child(title)
+    div().relative().flex_1().min_w_0().overflow_hidden().line_clamp(card::TITLE_LINES).child(title)
 }
 
-/// How a card is drawn beyond its task: on a ground (under the pointer, or selected), in a quiet
-/// finished column, and how wide it is.
+/// How a card is drawn beyond its task: on a ground (under the pointer, or selected) and which,
+/// in a quiet finished column, how wide, with its id or not, and with its tip.
 #[derive(Clone, Copy)]
 struct Face {
     active: bool,
+    ground: Rgba,
     quiet: bool,
     width: Pixels,
+    ids: bool,
+    tipped: bool,
 }
 
 /// A finished column's `27 more`, under its newest cards: a click shows them all.
@@ -1757,28 +2402,6 @@ fn rest(index: usize, more: usize, board: WeakEntity<BoardView>) -> AnyElement {
 mod tests {
     use super::*;
 
-    /// A long title, drawn 240 px wide.
-    struct LongTitle(StyledText);
-
-    impl Render for LongTitle {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let title = std::mem::replace(&mut self.0, StyledText::new(""));
-            div().w(px(240.)).flex().child(row_title(title))
-        }
-    }
-
-    #[gpui::test]
-    fn a_long_title_is_two_lines_its_second_cut_with_an_ellipsis(cx: &mut TestAppContext) {
-        let long = "M5.7 Board settings, new board, empty states, full log, diff, General, light theme";
-        let text = StyledText::new(long);
-        let layout = text.layout().clone();
-        let (_, cx) = cx.add_window_view(|_, _| LongTitle(text));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let drawn = layout.text();
-        assert!(drawn.ends_with('\u{2026}') && drawn.len() < long.len(), "cut with an ellipsis: {drawn:?}");
-        let lines = layout.line_layouts().iter().map(|line| line.wrap_boundaries.len() + 1).sum::<usize>();
-        assert!(lines <= 2, "two lines at most: {lines}");
-    }
     use crate::test_support::TempDir;
     use gpui::{AppContext, Bounds, Pixels, TestAppContext, VisualTestContext, size};
     use oyez_core::vault::Vault;
@@ -1879,10 +2502,10 @@ mod tests {
         let doing = |cx: &mut VisualTestContext| {
             view.read_with(cx, |view, _| {
                 let row = view.columns.iter().flat_map(|c| c.rows.iter()).find(|r| r.id == task).unwrap();
-                match &row.last {
-                    Some(Last::Doing(Doing { word: Some(word), time })) => Some(format!("{word} {time}")),
+                row.now.iter().find_map(|part| match part {
+                    oyez_core::card::Part::Doing { .. } => Some(part.text()),
                     _ => None,
-                }
+                })
             })
         };
         assert_eq!(doing(cx).as_deref(), Some("push 3s"));
@@ -1929,13 +2552,13 @@ mod tests {
         assert_eq!(header.size.height, px(18. + layout::COLUMN_HEADER_PAD_BOTTOM + layout::HAIRLINE));
         let row = bounds(cx, "row-drag-cards");
         assert_eq!(row.origin.y, header.bottom() + px(layout::COLUMN_LIST_PAD_TOP), "a little air for a ring");
-        // Padding, an 18 px title line, the gap, an 18 px meta line, padding, a hairline.
+        // Padding, an 18 px title line, the gap, its 18 px id line, padding, a hairline.
         assert_eq!(row.size.height, px(2. * layout::ROW_PAD + 18. + layout::ROW_GAP + 18. + layout::HAIRLINE));
         assert!(cx.debug_bounds("avatar-drag-cards").is_none(), "calm: no avatars");
     }
 
     #[gpui::test]
-    fn a_card_is_calm_two_lines_of_title_one_of_meta_and_the_last_column_quiet(cx: &mut TestAppContext) {
+    fn a_card_says_its_title_whole_its_id_under_it_and_the_last_column_quietly(cx: &mut TestAppContext) {
         let long = "A title long enough to need more than two lines in a narrow column, and then some more words";
         let mut files: Vec<(String, String)> = vec![
             ("boards/b/board.yml".into(), "columns: [todo, in-progress, review, done]\n".into()),
@@ -1948,11 +2571,16 @@ mod tests {
         let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let vault = TempDir::vault(&files);
         let (view, cx) = board(cx, &vault, 900.);
-        let title = bounds(cx, "row-title-long");
-        assert_eq!(title.size.height, px(2. * 18.), "two lines, then cut");
-        let meta = bounds(cx, "row-meta-long");
-        assert_eq!(meta.size.height, px(18.), "one line, never wrapped");
-        // An agent at work: its dot says it, its line for how long.
+        let (title, row) = (bounds(cx, "row-title-long"), bounds(cx, "row-long"));
+        let lines = oyez_core::card::title_lines(long, title_chars(px(layout::COLUMN_MIN_WIDTH), false));
+        assert!(lines > 2, "longer than the old two lines: {lines}");
+        assert_eq!(title.size.height, px(lines as f32 * 18.), "whole, never cut");
+        assert!(cx.debug_bounds("row-title-fade-long").is_none(), "five lines or fewer: no fade");
+        let id = bounds(cx, "row-id-long-0");
+        assert_eq!(id.size.height, px(18.), "its id, one line under its title");
+        assert!(id.top() >= title.bottom() && id.bottom() <= row.bottom());
+        assert!(cx.debug_bounds("row-line-long").is_none(), "nothing happening: nothing more");
+        // An agent at work: its dot says it, its tip for how long.
         let model = view.read_with(cx, |view, _| view.model.clone());
         let agents = cx.update(|_, cx| model.read(cx).agents().clone());
         let busy = TaskId::parse("busy").unwrap();
@@ -1962,14 +2590,20 @@ mod tests {
             agents.report(&busy, oyez_core::space::PaneId(0), working, SystemTime::now(), cx).unwrap();
         });
         drawn(cx);
-        assert!(cx.debug_bounds("row-doing-busy").is_none(), "thinking: no word, the dot says it");
-        // The done column: its 8 newest, quiet (no meta line), then how many more; a click shows all.
+        assert!(cx.debug_bounds("row-line-busy").is_none(), "thinking: no line, the dot says it");
+        // The done column: its 8 newest, quiet (its id, no line), then how many more; a click shows all.
         assert_eq!(ids(&view, cx, 3).len(), 10);
         let shown = (0..10)
             .filter(|n| cx.debug_bounds(Box::leak(format!("row-shipped-{n}").into_boxed_str())).is_some())
             .count();
         assert_eq!(shown, 8);
-        assert!(cx.debug_bounds("row-meta-shipped-0").is_none(), "quiet: no meta line");
+        for n in 0..10 {
+            let leak = |what: String| -> &'static str { Box::leak(what.into_boxed_str()) };
+            if cx.debug_bounds(leak(format!("row-shipped-{n}"))).is_some() {
+                assert!(cx.debug_bounds(leak(format!("row-id-shipped-{n}-0"))).is_some(), "its id, as every card's");
+                assert!(cx.debug_bounds(leak(format!("row-line-shipped-{n}"))).is_none(), "quiet: no line");
+            }
+        }
         click(cx, "column-rest-3");
         let shown = (0..10)
             .filter(|n| cx.debug_bounds(Box::leak(format!("row-shipped-{n}").into_boxed_str())).is_some())
@@ -1994,13 +2628,56 @@ mod tests {
             let at = |n: usize| Box::leak(format!("row-{name}-{n}").into_boxed_str()) as &'static str;
             (0..10).filter(|n| cx.debug_bounds(at(*n)).is_some()).count()
         };
-        assert!(cx.debug_bounds("row-meta-busy").is_some(), "a started column's card says what it is doing");
         assert_eq!((shown(cx, "shipped"), shown(cx, "dropped")), (8, 8), "both quiet: their 8 newest");
-        assert!(cx.debug_bounds("row-meta-shipped-0").is_none() && cx.debug_bounds("row-meta-dropped-0").is_none());
+        assert!(cx.debug_bounds("row-line-shipped-0").is_none() && cx.debug_bounds("row-line-dropped-0").is_none());
         click(cx, "column-rest-2");
         assert_eq!((shown(cx, "shipped"), shown(cx, "dropped")), (10, 8), "the one clicked shown whole");
         click(cx, "column-rest-3");
         assert_eq!(shown(cx, "dropped"), 10);
+    }
+
+    #[gpui::test]
+    fn a_title_past_five_lines_fades_its_last_and_a_long_id_breaks_after_a_hyphen(cx: &mut TestAppContext) {
+        let past = "Crash on launch after the update when a vault's board.yml has a hook with a multi-line command \
+                    and a tab before its first line, seen twice, and then again the day after with another vault";
+        let file = format!("---\nstatus: todo\n---\n# {past}\n");
+        let vault = TempDir::vault(&[
+            ("boards/b/board.yml", "columns: [todo, doing, review, done]\n"),
+            ("boards/b/flaky-hook-confirm-and-dmg-tests.md", &file),
+        ]);
+        let (_, cx) = board(cx, &vault, 4. * layout::COLUMN_MIN_WIDTH + 3. * layout::COLUMN_GAP);
+        let title = bounds(cx, "row-title-flaky-hook-confirm-and-dmg-tests");
+        assert_eq!(title.size.height, px(oyez_core::card::TITLE_LINES as f32 * 18.), "five lines");
+        let fade = bounds(cx, "row-title-fade-flaky-hook-confirm-and-dmg-tests");
+        assert_eq!((fade.bottom(), fade.right()), (title.bottom(), title.right()), "over its last line's end");
+        let (first, second) = (
+            bounds(cx, "row-id-flaky-hook-confirm-and-dmg-tests-0"),
+            bounds(cx, "row-id-flaky-hook-confirm-and-dmg-tests-1"),
+        );
+        assert!(second.top() > first.bottom(), "the id whole, on two lines at the least width");
+    }
+
+    #[gpui::test]
+    fn with_ids_off_a_card_is_its_title_and_its_tip_says_its_id(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        cx.update(|cx| {
+            let off = oyez_core::settings::Boards { show_ids: false, ..Default::default() };
+            crate::prefs::know(off, None, cx)
+        });
+        let (view, cx) = keyed(cx, &vault);
+        assert!(cx.debug_bounds("row-id-drag-cards-0").is_none(), "off: no id under its title");
+        let height = bounds(cx, "row-drag-cards").size.height;
+        assert_eq!(height, px(2. * layout::ROW_PAD + 18. + layout::HAIRLINE), "its title alone");
+        cx.simulate_keystrokes("down");
+        drawn(cx);
+        let selected = selected(&view, cx).unwrap();
+        let tip: &'static str = Box::leak(format!("row-tip-id-{selected}").into_boxed_str());
+        assert!(cx.debug_bounds(tip).is_some(), "selected: its tip says its id");
+        // Turned on in Settings: every card says it, laid out again at once.
+        cx.update(|_, cx| crate::prefs::set_boards(Default::default(), cx));
+        drawn(cx);
+        assert!(cx.debug_bounds("row-id-drag-cards-0").is_some());
+        assert_eq!(bounds(cx, "row-drag-cards").size.height, height + px(layout::ROW_GAP + 18.), "measured again");
     }
 
     fn ids(view: &Entity<BoardView>, cx: &mut VisualTestContext, column: usize) -> Vec<String> {
@@ -2172,10 +2849,10 @@ mod tests {
             }
         });
         drawn(cx);
-        let height = bounds(cx, "row-t0").size.height;
-        for n in 1..=6 {
+        let height = bounds(cx, "row-t1").size.height;
+        for n in 2..=6 {
             let row: &'static str = Box::leak(format!("row-t{n}").into_boxed_str());
-            assert_eq!(bounds(cx, row).size.height, height, "{n} agents: as tall as a card with none");
+            assert_eq!(bounds(cx, row).size.height, height, "{n} agents: as tall as a card with one");
         }
         let dot = |cx: &mut VisualTestContext, name: String| cx.debug_bounds(Box::leak(name.into_boxed_str()));
         assert!(dot(cx, "row-dots-t1-0-waiting".into()).is_none(), "one agent: its one dot");
@@ -2255,15 +2932,28 @@ mod tests {
     }
 
     #[test]
-    fn a_card_s_meta_line_holds_as_many_characters_as_its_width_less_the_dot() {
-        // The drawing's cards (`oyez-task-states`): 28 characters at the least width, 39 at 300 px.
-        assert_eq!(meta_chars(px(layout::COLUMN_MIN_WIDTH)), 28);
-        assert_eq!(meta_chars(px(300.)), 39);
-        assert_eq!(meta_chars(px(0.)), 0);
+    fn a_title_is_bright_while_something_is_on_it_grey_at_rest_and_regular_in_the_last_column() {
+        for lit in [RowState::Working, RowState::Waiting, RowState::Automating, RowState::Failed] {
+            assert_eq!(title_face(lit, false), (colour::TEXT, text::SEMIBOLD), "{lit:?}");
+        }
+        assert_eq!(title_face(RowState::Idle, false), (colour::TEXT_SECONDARY, text::SEMIBOLD), "at rest");
+        assert_eq!(title_face(RowState::Failed, true), (colour::TEXT_SECONDARY, text::REGULAR), "the last column");
+        assert_eq!(title_face(RowState::Done, true), (colour::TEXT_SECONDARY, text::REGULAR));
+    }
+
+    #[test]
+    fn a_card_s_lines_hold_as_many_characters_as_its_width_less_the_dot_its_title_less_its_avatar() {
+        // The drawing's cards (`oyez-card`): 28 characters at the least width, 39 at 300 px.
+        assert_eq!(line_chars(px(layout::COLUMN_MIN_WIDTH)), 28);
+        assert_eq!(line_chars(px(300.)), 39);
+        assert_eq!(line_chars(px(0.)), 0);
+        assert_eq!(title_chars(px(layout::COLUMN_MIN_WIDTH), true), 24);
+        assert_eq!(title_chars(px(300.), true), 35);
+        assert_eq!(title_chars(px(300.), false), 39);
     }
 
     #[gpui::test]
-    fn a_failed_hook_fits_a_card_at_its_narrowest_and_says_the_rest_under_the_pointer(cx: &mut TestAppContext) {
+    fn a_failed_hook_fits_a_card_at_its_narrowest_and_its_tip_says_the_rest(cx: &mut TestAppContext) {
         use oyez_core::checks::{Checks, State};
         // The screenshot (29 December 2026): `· running 42s · × bring mai`, cut at the card's edge.
         let task = "the-app-follows-its-repo-to-oyez-sh";
@@ -2292,18 +2982,31 @@ mod tests {
             "at its narrowest: {row:?}"
         );
         assert!(failed.right() <= row.right(), "whole, inside its card: {failed:?} in {row:?}");
-        assert_eq!(bounds(cx, leak("row-meta")).size.height, px(18.), "one line");
+        assert_eq!(bounds(cx, leak("row-line")).size.height, px(18.), "one line");
         assert!(cx.debug_bounds(Box::leak(format!("row-dot-{task}-working").into_boxed_str())).is_some(), "lime");
-        // Under the pointer: which hook, and when.
-        assert!(cx.debug_bounds(leak("row-failed-tip")).is_none());
-        cx.simulate_mouse_move(failed.center(), None, gpui::Modifiers::default());
-        cx.executor().advance_clock(std::time::Duration::from_secs(1));
+        // The pointer resting on it: its tip, which hook, where and when.
+        assert!(cx.debug_bounds(leak("row-tip")).is_none());
+        cx.simulate_mouse_move(row.center(), None, gpui::Modifiers::default());
         drawn(cx);
-        assert!(cx.debug_bounds(leak("row-failed-tip")).is_some(), "bring main in failed · now");
+        assert!(cx.debug_bounds(leak("row-tip")).is_none(), "a pass shows nothing");
+        cx.executor().advance_clock(crate::hints::DELAY);
+        drawn(cx);
+        assert!(cx.debug_bounds(leak("row-tip-failed")).is_some(), "bring main in failed · now");
+        let tip = bounds(cx, leak("row-tip"));
+        let foot = row.bottom() - px(layout::CARD_TIP_RISE + layout::HAIRLINE);
+        assert!(tip.top() >= foot, "under its card, over its foot: {tip:?} {row:?}");
+        // A scroll hides it, and a card sliding under the still pointer waits for its own rest.
+        cx.simulate_event(gpui::ScrollEvent {
+            position: row.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-4.))),
+            ..Default::default()
+        });
+        drawn(cx);
+        assert!(cx.debug_bounds(leak("row-tip")).is_none(), "a scroll: gone");
     }
 
     #[gpui::test]
-    fn a_card_s_tags_end_its_meta_line_at_its_right_edge_the_failure_whole(cx: &mut TestAppContext) {
+    fn a_card_s_tags_are_every_one_whole_beside_its_line_or_under_it(cx: &mut TestAppContext) {
         use oyez_core::checks::{Checks, State};
         let mut files = FILES.to_vec();
         files.push((
@@ -2311,22 +3014,59 @@ mod tests {
             "---\nstatus: review\ntags: [app, phase-5, auth]\n---\n# Sign in with GitHub\n",
         ));
         let vault = TempDir::vault(&files);
+        let failing = |view: &Entity<BoardView>, cx: &mut VisualTestContext| {
+            let model = view.read_with(cx, |view, _| view.model.clone());
+            let mut checks = Checks::started("review", SystemTime::now(), &["bring main in".into()]);
+            checks.checks[0].state = State::Failed;
+            model.update(cx, |model, cx| model.set_checks(&TaskId::parse("sign-in").unwrap(), checks, cx));
+            drawn(cx);
+        };
         let (view, cx) = board(cx, &vault, 4. * layout::COLUMN_MIN_WIDTH + 3. * layout::COLUMN_GAP);
-        let model = view.read_with(cx, |view, _| view.model.clone());
-        let id = TaskId::parse("sign-in").unwrap();
-        let mut checks = Checks::started("review", SystemTime::now(), &["bring main in".into()]);
-        checks.checks[0].state = State::Failed;
-        model.update(cx, |model, cx| model.set_checks(&id, checks, cx));
+        failing(&view, cx);
+        let (row, line) = (bounds(cx, "row-sign-in"), bounds(cx, "row-line-sign-in"));
+        let tags = bounds(cx, "row-tags-sign-in-0");
+        for tag in ["row-tag-sign-in-0", "row-tag-sign-in-1", "row-tag-sign-in-2"] {
+            assert!(bounds(cx, tag).right() <= row.right(), "{tag}: every one, whole, in its card");
+        }
+        assert!(cx.debug_bounds("row-tags-more-sign-in").is_none(), "no `+2`");
+        assert!(tags.top() > line.bottom(), "at the least width, on a line of their own: {tags:?} {line:?}");
+        assert!(cx.debug_bounds("row-tags-beside-sign-in").is_none());
+        cx.simulate_resize(size(gpui::px(1400.), gpui::px(700.)));
         drawn(cx);
-        let (row, meta) = (bounds(cx, "row-sign-in"), bounds(cx, "row-meta-sign-in"));
-        let (failed, tags) = (bounds(cx, "row-failed-sign-in"), bounds(cx, "row-tags-sign-in"));
-        assert!(cx.debug_bounds("row-tag-sign-in-0").is_some(), "#app");
-        assert!(cx.debug_bounds("row-tag-sign-in-1").is_none(), "at the least width, the first and how many more");
-        assert!(cx.debug_bounds("row-tags-more-sign-in").is_some(), "+2");
-        assert!(failed.right() <= tags.left(), "the failure whole, before them: {failed:?} {tags:?}");
-        assert_eq!(tags.right(), meta.right(), "at the line's right edge");
-        assert!(meta.right() <= row.right(), "inside its card");
-        assert_eq!(meta.size.height, px(18.), "one line");
+        let (line, beside) = (bounds(cx, "row-line-sign-in"), bounds(cx, "row-tags-beside-sign-in"));
+        assert_eq!(beside.top(), line.top(), "wider: beside the line's words");
+    }
+
+    #[gpui::test]
+    fn what_an_agent_needs_is_blue_and_a_click_on_it_goes_to_the_pane_that_waits(cx: &mut TestAppContext) {
+        use oyez_core::agents::{Detail, Report};
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = keyed(cx, &vault);
+        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (opened, waited) = (heard.clone(), heard.clone());
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, open: &OpenTask, _| opened.borrow_mut().push(format!("open {}", open.0)))
+                .detach();
+            cx.subscribe(&view, move |_, open: &OpenWaiting, _| {
+                waited.borrow_mut().push(format!("waiting {}", open.0))
+            })
+            .detach();
+        });
+        let model = view.read_with(cx, |view, _| view.model.clone());
+        let agents = cx.update(|_, cx| model.read(cx).agents().clone());
+        let task = TaskId::parse("drag-cards").unwrap();
+        agents.update(cx, |agents, cx| {
+            agents.opened(&task, oyez_core::space::PaneId(0));
+            let asks = Detail { message: Some("Claude needs your permission to use Bash".into()), ..Detail::default() };
+            agents
+                .report_with(&task, oyez_core::space::PaneId(0), Report::NeedsYou, asks, SystemTime::now(), cx)
+                .unwrap();
+        });
+        drawn(cx);
+        click(cx, "row-need-drag-cards");
+        assert_eq!(*heard.borrow(), ["waiting drag-cards"], "to its pane, not only its space");
+        click(cx, "row-title-drag-cards");
+        assert_eq!(*heard.borrow(), ["waiting drag-cards", "open drag-cards"], "anywhere else: its space");
     }
 
     #[gpui::test]
@@ -2438,7 +3178,7 @@ mod tests {
         let all = view.read_with(cx, |view, _| view.task_count());
         click(cx, "row-tag-pricing-0");
         assert!(opened.borrow().is_empty(), "the tag's click, not the card's");
-        assert_eq!(view.read_with(cx, |view, _| view.tag().map(String::from)), Some("web".into()));
+        assert_eq!(view.read_with(cx, |view, _| view.filter().text()), "#web");
         assert_eq!(view.read_with(cx, |view, _| (view.task_count(), view.all_tasks())), (2, all));
         assert_eq!(ids(&view, cx, 0), ["pricing"]);
         assert_eq!(ids(&view, cx, 3), ["site"], "in any case, every column in its place");
@@ -2446,7 +3186,163 @@ mod tests {
         assert!(cx.debug_bounds("row-tag-pricing-1").is_none(), "#web unsaid");
         cx.simulate_keystrokes("escape");
         drawn(cx);
-        assert_eq!(view.read_with(cx, |view, _| (view.tag().is_none(), view.task_count())), (true, all));
+        assert_eq!(view.read_with(cx, |view, _| (view.filter().is_empty(), view.task_count())), (true, all));
+    }
+
+    #[test]
+    fn every_view_in_the_menu_says_its_key_the_one_shown_ticked_before_it() {
+        assert_eq!(keyed_right(false, "\u{2303}2"), "\u{2303}2");
+        assert_eq!(keyed_right(true, "\u{2303}1"), "\u{2713}  \u{2303}1", "its key kept");
+        assert_eq!(keyed_right(true, ""), "\u{2713}", "a tenth view, with no key");
+    }
+
+    const VIEWS: &str = "views:\n  - name: davids\n    show: \"@david\"\n  - name: web\n    show: \"#web\"\n    boards: [b]\n  - name: elsewhere\n    boards: [other]\n";
+
+    /// A board whose vault has views, read.
+    fn with_views<'a>(cx: &'a mut TestAppContext, vault: &TempDir) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+        let (view, cx) = keyed(cx, vault);
+        assert!(settled(cx, |cx| view.read_with(cx, |view, cx| view.views_here(cx).len() == 2)), "read");
+        (view, cx)
+    }
+
+    fn filter_text(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> (Option<String>, String) {
+        view.read_with(cx, |view, _| (view.view().map(String::from), view.filter().text()))
+    }
+
+    #[gpui::test]
+    fn control_and_a_digit_shows_the_board_s_view_in_views_yml_s_order_and_zero_all_its_tasks(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/pricing.md", "---\nstatus: todo\ntags: [web]\n---\n# Pricing\n"));
+        files.push(("views.yml", VIEWS));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = with_views(cx, &vault);
+        let all = view.read_with(cx, |view, _| view.task_count());
+        cx.simulate_keystrokes("ctrl-1");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx), (Some("davids".into()), "@david".into()));
+        assert_eq!(ids(&view, cx, 0), ["export-md"]);
+        assert_eq!(ids(&view, cx, 1), ["drag-cards"]);
+        let avatar = view.read_with(cx, |view, _| view.columns[0].rows[0].assignee.clone());
+        assert_eq!(avatar, None, "every card is david's: none says it");
+        cx.simulate_keystrokes("escape");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx).0.as_deref(), Some("davids"), "a view is chosen, and stays");
+        cx.simulate_keystrokes("ctrl-2");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx), (Some("web".into()), "#web".into()));
+        assert_eq!(view.read_with(cx, |view, _| (view.task_count(), view.all_tasks())), (1, all));
+        cx.simulate_keystrokes("ctrl-3");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx).0.as_deref(), Some("web"), "no third here: nothing changes");
+        let kept = view.read_with(cx, |view, cx| view.model.read(cx).chosen_view("b").map(String::from));
+        assert_eq!(kept.as_deref(), Some("web"), "kept as the board's");
+        cx.simulate_keystrokes("ctrl-0");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx), (None, String::new()));
+        assert_eq!(view.read_with(cx, |view, _| view.task_count()), all);
+    }
+
+    #[gpui::test]
+    fn a_view_follows_views_yml_and_one_gone_shows_all_tasks(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("views.yml", VIEWS));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = with_views(cx, &vault);
+        view.update(cx, |view, cx| view.choose_view(Some("davids".into()), cx));
+        vault.write("views.yml", &VIEWS.replace("show: \"@david\"", "show: \"@david #x\""));
+        view.update(cx, |view, cx| view.model.update(cx, |model, cx| model.read_views(cx)));
+        assert!(settled(cx, |cx| filter_text(&view, cx).1 == "#x @david"), "{:?}", filter_text(&view, cx));
+        vault.write("views.yml", "views:\n");
+        view.update(cx, |view, cx| view.model.update(cx, |model, cx| model.read_views(cx)));
+        assert!(settled(cx, |cx| filter_text(&view, cx) == (None, String::new())), "{:?}", filter_text(&view, cx));
+    }
+
+    #[gpui::test]
+    fn filter_in_a_task_s_menu_ticks_a_person_and_stays_open_for_the_next(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/pricing.md", "---\nstatus: todo\ntags: [web]\n---\n# Pricing\n"));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = keyed(cx, &vault);
+        let row = bounds(cx, "row-shortcuts").center();
+        right_click(cx, row);
+        let filter = bounds(cx, "task-menu-Filter").center();
+        cx.simulate_mouse_move(filter, None, gpui::Modifiers::default());
+        drawn(cx);
+        assert!(cx.debug_bounds("task-menu-filter-me").is_some(), "you first");
+        assert!(cx.debug_bounds("task-menu-filter-no one").is_some());
+        click(cx, "task-menu-filter-david");
+        assert_eq!(filter_text(&view, cx), (None, "@david".into()));
+        assert!(cx.debug_bounds("task-menu-filter-#web").is_some(), "still open, for the next");
+        click(cx, "task-menu-filter-#web");
+        assert_eq!(filter_text(&view, cx), (None, "#web @david".into()));
+        assert!(ids(&view, cx, 0).is_empty(), "every tag, and any person");
+    }
+
+    #[gpui::test]
+    fn a_right_click_on_the_board_s_ground_opens_filter_there(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = keyed(cx, &vault);
+        let ground = bounds(cx, "board").bottom_right() - gpui::point(px(40.), px(40.));
+        right_click(cx, ground);
+        assert!(cx.debug_bounds("board-filter").is_some());
+        click(cx, "board-filter-no one");
+        assert_eq!(filter_text(&view, cx), (None, "@none".into()));
+        assert_eq!(ids(&view, cx, 0), ["shortcuts"]);
+        cx.simulate_keystrokes("escape escape");
+        drawn(cx);
+        assert!(cx.debug_bounds("board-filter").is_none());
+        assert_eq!(filter_text(&view, cx), (None, String::new()), "a filter not saved goes with Escape");
+    }
+
+    /// `save as view…`, `name` typed, and Return: the field is the title bar's, not drawn here.
+    fn name_and_save(view: &Entity<BoardView>, cx: &mut VisualTestContext, name: &str) {
+        view.update_in(cx, |view, window, cx| {
+            if view.saving.is_none() {
+                view.start_saving(window, cx);
+            }
+            let field = view.saving.as_ref().unwrap().field.clone();
+            field.update(cx, |field, cx| field.set_value(name.to_string(), window, cx));
+            view.save_view(window, cx);
+        });
+    }
+
+    #[gpui::test]
+    fn a_filter_saved_as_a_view_is_written_for_its_board_and_shown_as_it(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/pricing.md", "---\nstatus: todo\ntags: [web]\n---\n# Pricing\n"));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = keyed(cx, &vault);
+        view.update(cx, |view, cx| view.show_tag(Some("web".into()), cx));
+        name_and_save(&view, cx, "my web");
+        assert!(
+            settled(cx, |cx| filter_text(&view, cx) == (Some("my web".into()), "#web".into())),
+            "{:?}",
+            filter_text(&view, cx)
+        );
+        let raw = std::fs::read_to_string(vault.0.join("views.yml")).unwrap();
+        assert_eq!(raw, "views:\n  - name: my web\n    show: \"#web\"\n    boards: [b]\n");
+        assert!(view.read_with(cx, |view, _| view.saving().is_none()));
+    }
+
+    #[gpui::test]
+    fn a_filter_saved_for_every_board_names_none_and_escape_saves_nothing(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = keyed(cx, &vault);
+        view.update(cx, |view, cx| view.tick(&Offered::Person(Person::NoOne), cx));
+        view.update_in(cx, |view, window, cx| {
+            view.start_saving(window, cx);
+            window.focus(&view.focus, cx);
+        });
+        cx.simulate_keystrokes("escape");
+        drawn(cx);
+        assert!(view.read_with(cx, |view, _| view.saving().is_none()), "left");
+        assert_eq!(filter_text(&view, cx), (None, "@none".into()), "the filter kept");
+        view.update_in(cx, |view, window, cx| view.start_saving(window, cx));
+        view.update(cx, |view, cx| view.toggle_every_board(cx));
+        name_and_save(&view, cx, "up for grabs");
+        assert!(settled(cx, |cx| filter_text(&view, cx).0.as_deref() == Some("up for grabs")));
+        let raw = std::fs::read_to_string(vault.0.join("views.yml")).unwrap();
+        assert_eq!(raw, "views:\n  - name: up for grabs\n    show: \"@none\"\n");
     }
 
     #[gpui::test]
@@ -2631,10 +3527,12 @@ mod tests {
         assert!(off <= px(1.), "{:?} for a click at {at:?}", menu.origin);
         assert_eq!(menu.size.width, px(layout::TASK_MENU_WIDTH));
         assert!(cx.debug_bounds("task-menu-move").is_none(), "Move to opens when the pointer is on it");
+        assert!(cx.debug_bounds("row-tip-export-md").is_none(), "its menu over it: no tip under it");
         cx.simulate_keystrokes("escape");
         drawn(cx);
         assert!(cx.debug_bounds("task-menu").is_none(), "escape closes it");
         assert_eq!(selected(&view, cx).as_deref(), Some("export-md"), "and keeps the selection");
+        assert!(cx.debug_bounds("row-tip-export-md").is_some(), "selected, menu closed: its tip");
         cx.simulate_keystrokes("escape");
         assert_eq!(selected(&view, cx), None, "the next one lets go of it");
         // A click elsewhere closes it too.

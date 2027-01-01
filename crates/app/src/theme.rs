@@ -284,11 +284,14 @@ pub mod layout {
     pub const FIND_FIELD_WIDTH: f32 = 150.0;
     pub const FIND_ICON: f32 = 12.0;
     pub const COLUMN_MENU_TOP: f32 = 30.0;
-    /// A task row: padding above and below, between its title and meta lines, and between the dot,
-    /// the title and the avatar (10 px in the mockup, off the 4 · 8 scale, kept for the grid).
+    /// A task row: padding above and below, between its title and each line under it, and between
+    /// the dot, the title and the avatar (10 px in the mockup, off the 4 · 8 scale, kept for the
+    /// grid).
     pub const ROW_PAD: f32 = 12.0;
     pub const ROW_GAP: f32 = S4;
     pub const ROW_COLUMN_GAP: f32 = 10.0;
+    /// How far a card's dot sits below its top: in the middle of its title's first line.
+    pub const ROW_DOT_TOP: f32 = (18.0 - DOT) / 2.0;
     /// Space above a column's first row, under its header's hairline, so a selected first row's
     /// ring does not sit on that hairline. A feel dial (the mockups have none).
     pub const COLUMN_LIST_PAD_TOP: f32 = S4;
@@ -297,8 +300,10 @@ pub mod layout {
     /// How far its ring reaches past its column: the grey and the hairline around it. What clips
     /// the columns (the board's sideways scroll, a column's list) reaches this far past them.
     pub const ROW_RING_REACH: f32 = ROW_SELECTED_OUTSET + HAIRLINE;
-    /// A tooltip (a card's failed hook, `oyez-task-states`): its padding (vertical, horizontal).
+    /// A tooltip (a card's tip, `oyez-card`): its padding (vertical, horizontal).
     pub const TOOLTIP_PAD: (f32, f32) = (S4, S8);
+    /// How far a card's tip rises over the card's foot (`oyez-card`).
+    pub const CARD_TIP_RISE: f32 = S4;
     // The diff pane (`oyez-review`, `oyez-review-comment`).
     /// A file's header: its padding (vertical, horizontal) and the gap between its parts.
     pub const DIFF_FILE_PAD: (f32, f32) = (10.0, S16);
@@ -531,6 +536,18 @@ pub mod layout {
     pub const TASK_MENU_WIDTH: f32 = 230.0;
     pub const TASK_SUBMENU_WIDTH: f32 = 200.0;
     pub const SUBMENU_GAP: f32 = S4;
+    /// The title's views menu (`oyez-board-views-menu`) and Filter ▸ beside it or a task menu
+    /// (`oyez-board-filter-menu`).
+    pub const VIEWS_MENU_WIDTH: f32 = 300.0;
+    pub const FILTER_MENU_WIDTH: f32 = 200.0;
+    /// A section's label in a menu (`assignee`, `tags`): its padding, top, sides and bottom.
+    pub const MENU_LABEL_PAD: (f32, f32, f32) = (6.0, 10.0, 2.0);
+    /// The name a filter is saved as (`oyez-new-view`): its field in the title bar.
+    pub const VIEW_NAME_WIDTH: f32 = 200.0;
+    pub const VIEW_NAME_HEIGHT: f32 = 26.0;
+    pub const VIEW_NAME_PAD_X: f32 = S8;
+    /// A view's name and its `▾` in the title (`oyez-board-view`).
+    pub const VIEW_CHEVRON_GAP: f32 = 6.0;
     /// The tags a field offers under it, as a menu (`oyez-new-task`); the task menu's Tags…, its
     /// field where the menu was, a hint under it (`oyez-task-menu`).
     pub const TAGS_OFFER_WIDTH: f32 = 230.0;
