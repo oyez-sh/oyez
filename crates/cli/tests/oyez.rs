@@ -1043,6 +1043,12 @@ fn check_fails_while_a_file_is_wrong_and_says_where_in_its_json_too() {
     assert!(json.starts_with(r#"[{"file":"repos.yml","problem":"line 1: "#), "{json}");
     fs::write(vault.0.join("repos.yml"), "github.com/acme/api:\n  setup:\n    - npm ci\n").unwrap();
     assert_eq!(vault.ok(&["check"]), "every file reads as written\n");
+    fs::write(vault.0.join("views.yml"), "views:\n  - name: web\n    boards: [gone]\n").unwrap();
+    let (code, out, _) = vault.oyez(&["check"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (1, "views.yml: line 2: the view `web` names `gone`, which is not a board here\n")
+    );
 }
 
 #[test]

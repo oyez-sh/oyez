@@ -44,9 +44,20 @@ type Column<'a> = (&'a str, Vec<&'a TaskSummary>);
 
 /// The tasks of every board, or of one, that `query` lists (`tags::Listing`), each with its tags;
 /// with a query, only the boards and columns that have some. `None` if that board does not exist.
-pub fn tasks(vault: &Vault, board: Option<&str>, status: Option<&str>, query: &str, json: bool) -> Option<String> {
+/// `me` is who `@me` is, asked only when the query names it.
+pub fn tasks(
+    vault: &Vault,
+    board: Option<&str>,
+    status: Option<&str>,
+    query: &str,
+    me: &dyn Fn() -> Option<String>,
+    json: bool,
+) -> Option<String> {
     let asked = crate::tags::Listing::new(query);
-    let listed = |task: &TaskSummary| asked.lists(task.title.as_deref(), task.id.as_str(), &task.tags);
+    let me = asked.asks_for_you().then(me).flatten();
+    let listed = |task: &TaskSummary| {
+        asked.lists(task.title.as_deref(), task.id.as_str(), &task.tags, task.assignee.as_deref(), me.as_deref())
+    };
     let boards: Vec<&Board> = match board {
         Some(name) => vec![vault.board(name)?],
         None => vault.boards().collect(),
@@ -367,30 +378,47 @@ mod tests {
     #[test]
     fn tasks_grouped_by_board_and_column() {
         assert_eq!(
-            tasks(&vault(), None, None, "", false).unwrap(),
+            tasks(&vault(), None, None, "", &nobody, false).unwrap(),
             "native-app\n  todo 1\n    undo-task-moves  Undo for task moves  david\n  in-progress 1\n    drag             Drag cards  #ui\n  done 0\nweb\n  no status 1\n    landing          (no title)\n  todo 0\n  ongoing 0\n  review 0\n  done 0\n"
         );
-        assert_eq!(tasks(&vault(), Some("web"), Some("done"), "", false).unwrap(), "web\n  done 0\n");
-        assert_eq!(tasks(&vault(), Some("nope"), None, "", false), None);
+        assert_eq!(tasks(&vault(), Some("web"), Some("done"), "", &nobody, false).unwrap(), "web\n  done 0\n");
+        assert_eq!(tasks(&vault(), Some("nope"), None, "", &nobody, false), None);
     }
 
     #[test]
     fn a_query_lists_only_its_tasks_and_the_boards_that_have_them() {
         assert_eq!(
-            tasks(&vault(), None, None, "#ui cards", false).unwrap(),
+            tasks(&vault(), None, None, "#ui cards", &nobody, false).unwrap(),
             "native-app\n  in-progress 1\n    drag  Drag cards  #ui\n",
             "only where it found some"
         );
-        assert_eq!(tasks(&vault(), None, None, "undo MOVES", true).unwrap().matches("\"id\"").count(), 1);
-        assert_eq!(tasks(&vault(), None, None, "#nothing", false).unwrap(), "no task matches #nothing\n");
-        assert_eq!(tasks(&vault(), None, None, "#nothing", true).unwrap(), "[]\n");
-        assert_eq!(tasks(&vault(), Some("web"), None, "#ui", false).unwrap(), "no task matches #ui\n");
+        assert_eq!(tasks(&vault(), None, None, "undo MOVES", &nobody, true).unwrap().matches("\"id\"").count(), 1);
+        assert_eq!(tasks(&vault(), None, None, "#nothing", &nobody, false).unwrap(), "no task matches #nothing\n");
+        assert_eq!(tasks(&vault(), None, None, "#nothing", &nobody, true).unwrap(), "[]\n");
+        assert_eq!(tasks(&vault(), Some("web"), None, "#ui", &nobody, false).unwrap(), "no task matches #ui\n");
+    }
+
+    #[test]
+    fn a_query_lists_people_and_asks_who_you_are_only_for_me() {
+        let me = || Some("DAVID".to_string());
+        assert_eq!(
+            tasks(&vault(), None, None, "@me", &me, false).unwrap(),
+            tasks(&vault(), None, None, "@david", &nobody, false).unwrap()
+        );
+        assert!(tasks(&vault(), None, None, "@me", &me, false).unwrap().contains("undo-task-moves"));
+        assert_eq!(tasks(&vault(), None, None, "@me", &nobody, false).unwrap(), "no task matches @me\n", "you unknown");
+        let asked = || panic!("asked who you are");
+        assert!(tasks(&vault(), None, None, "#ui @none", &asked, false).unwrap().contains("drag"));
+    }
+
+    fn nobody() -> Option<String> {
+        None
     }
 
     #[test]
     fn tasks_as_json_are_flat_records() {
         assert_eq!(
-            tasks(&vault(), Some("native-app"), Some("in-progress"), "", true).unwrap(),
+            tasks(&vault(), Some("native-app"), Some("in-progress"), "", &nobody, true).unwrap(),
             "[{\"id\":\"drag\",\"board\":\"native-app\",\"column\":\"in-progress\",\"status\":\"in-progress\",\"title\":\"Drag cards\",\"assignee\":null,\"tags\":[\"ui\"]}]\n"
         );
     }

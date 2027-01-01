@@ -688,7 +688,10 @@ impl BoardView {
         }
         self.all = columns.iter().map(|column| column.rows.len()).sum();
         let columns = match &self.tag {
-            Some(tag) => board_view::tagged(columns, tag),
+            Some(tag) => {
+                let filter = oyez_core::tags::Filter { tags: vec![tag.clone()], people: Vec::new() };
+                board_view::filtered(columns, &filter, None)
+            }
             None => columns,
         };
         // A hook running says how long it has run (`push 3s`): one tick a second while one does.
