@@ -66,6 +66,7 @@ pub mod output;
 pub mod pane_handles;
 pub mod pasted;
 pub mod paths;
+pub mod ports;
 pub mod process;
 pub mod protocol;
 pub mod quote;

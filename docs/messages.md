@@ -98,6 +98,27 @@ would not go (tried again the next day).
   `oyez setup`, in the task's first pane.
   > acme/api is not on this Mac, so it has no copy to set up: link or clone it in the task's space.
 
+### A task's ports
+
+Every task holds ten ports of its own on this Mac, from `$OYEZ_PORT` (decisions.md §5). Given,
+they are kept: something else on one is said, never moved around.
+
+- `{port} is in use by {}, outside this task`
+  status bar, grey, once, as you come to a task's space: a program whose folder is not in the
+  task's listens on one of its ports (it took it meanwhile); named as the system names it.
+  > 41231 is in use by postgres, outside this task
+- `{port} is in use by a program outside this task`
+  as above, when the system does not say what holds it.
+  > 41230 is in use by a program outside this task
+- `This task has no ports of its own: all from {FIRST} to {LAST} are other tasks' or in use.`
+  notice, in the task's space, with `try again`: every block is held, and its panes have no
+  `OYEZ_PORT`. Finished tasks give theirs back each day.
+  > This task has no ports of its own: all from 41000 to 48999 are other tasks' or in use.
+- `This task has no ports of its own, as oyez's ports.json could not be read: {e}.`
+  as above, when this Mac's list of ports cannot be read (a newer oyez wrote it, the disk said
+  no); also first, in coral, in `oyez setup`.
+  > This task has no ports of its own, as oyez's ports.json could not be read: a newer oyez wrote it: update this one.
+
 ### When a task or a board moves
 
 A task's folder follows it to another board, and a board's tasks' folders follow its new name.
@@ -977,6 +998,7 @@ After `it is garbled (...)`, rarely seen: a file of oyez's own garbled is starte
 - `a lone surrogate`
 - `not a task's checks: {why}`
 - `not a task's marks: no schema version`
+- `not this Mac's ports: no schema version`
 - `not a list of windows: no schema version`
 - `not an order of boards: no schema version`
 - `not the boards' views: no schema version`
