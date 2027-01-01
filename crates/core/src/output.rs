@@ -42,10 +42,11 @@ pub fn boards(vault: &Vault, json: bool) -> String {
 /// A column's name and the tasks shown in it.
 type Column<'a> = (&'a str, Vec<&'a TaskSummary>);
 
-/// The tasks of every board, or of one, that `query` lists (`tags::lists`), each with its tags;
+/// The tasks of every board, or of one, that `query` lists (`tags::Listing`), each with its tags;
 /// with a query, only the boards and columns that have some. `None` if that board does not exist.
 pub fn tasks(vault: &Vault, board: Option<&str>, status: Option<&str>, query: &str, json: bool) -> Option<String> {
-    let listed = |task: &TaskSummary| crate::tags::lists(query, task.title.as_deref(), task.id.as_str(), &task.tags);
+    let asked = crate::tags::Listing::new(query);
+    let listed = |task: &TaskSummary| asked.lists(task.title.as_deref(), task.id.as_str(), &task.tags);
     let boards: Vec<&Board> = match board {
         Some(name) => vec![vault.board(name)?],
         None => vault.boards().collect(),
@@ -64,7 +65,7 @@ pub fn tasks(vault: &Vault, board: Option<&str>, status: Option<&str>, query: &s
         })
         .collect();
     // With a query, only where it found some: its boards, and their columns.
-    let queried = !query.trim().is_empty();
+    let queried = !asked.is_empty();
     let listing: Vec<(&Board, Vec<Column>)> = match queried {
         true => listing
             .into_iter()

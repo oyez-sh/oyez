@@ -22,7 +22,7 @@ pub enum Action {
     TaskList {
         board: Option<String>,
         status: Option<String>,
-        /// What it lists, as go to reads it (`tags::lists`): `#web annual plan`.
+        /// What it lists (`tags::Listing`): `#web annual plan`.
         query: Option<String>,
     },
     TaskNew {

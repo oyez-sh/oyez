@@ -41,19 +41,42 @@ pub fn typed(query: &str) -> Typed<'_> {
     Typed { tags, rest: rest.join(" ") }
 }
 
-/// Whether a task is one `query` lists (`oyez task list`, `list_tasks`), as an agent would mean it
-/// (David, 1 January 2027: not strict): its `#tags` are its (`has`); every other word is in its
-/// title or id, or starts one of its tags, in any case and any order. Nothing typed lists all.
-pub fn lists(query: &str, title: Option<&str>, id: &str, tags: &[impl AsRef<str>]) -> bool {
-    let typed = typed(query);
-    if !has(tags, &typed.tags) {
-        return false;
+/// What a task list is asked for (`oyez task list`, `list_tasks`), read once to check every task
+/// against, as an agent would mean it (David, 1 January 2027: not strict): its `#tags` a task has
+/// (`has`), and every other word in its title or id, in any case and any order. Nothing typed
+/// lists all.
+pub struct Listing<'a> {
+    tags: Vec<&'a str>,
+    /// Its other words, in lower case.
+    words: Vec<String>,
+}
+
+impl<'a> Listing<'a> {
+    pub fn new(query: &'a str) -> Listing<'a> {
+        let typed = typed(query);
+        let words = typed.rest.split_whitespace().map(str::to_lowercase).collect();
+        Listing { tags: typed.tags, words }
     }
-    let holds = |text: &str, word: &str| text.to_lowercase().contains(&word.to_lowercase());
-    typed
-        .rest
-        .split_whitespace()
-        .all(|word| title.is_some_and(|title| holds(title, word)) || holds(id, word) || has(tags, &[word]))
+
+    pub fn is_empty(&self) -> bool {
+        self.tags.is_empty() && self.words.is_empty()
+    }
+
+    /// Whether it lists a task titled `title`, with `id` and `tags`: each lowered once, for all its
+    /// words.
+    pub fn lists(&self, title: Option<&str>, id: &str, tags: &[impl AsRef<str>]) -> bool {
+        if !has(tags, &self.tags) {
+            return false;
+        }
+        if self.words.is_empty() {
+            return true;
+        }
+        let (title, id) = (title.map(str::to_lowercase), id.to_lowercase());
+        let holds = |word: &String| {
+            title.as_deref().is_some_and(|title| title.contains(word.as_str())) || id.contains(word.as_str())
+        };
+        self.words.iter().all(holds)
+    }
 }
 
 /// Whether a task tagged `tags` is one `wanted` asks for: each of them starts one of its tags, in
@@ -166,20 +189,21 @@ mod tests {
     }
 
     #[test]
-    fn a_task_is_listed_when_each_word_is_in_its_title_id_or_tags_in_any_order() {
+    fn a_task_is_listed_by_its_hash_tags_and_each_other_word_in_its_title_or_id_in_any_order() {
         let (title, id, tags) = (Some("Pricing page for the annual Plan"), "pricing-annual", ["web", "copy"]);
-        let lists = |query| lists(query, title, id, &tags);
+        let lists = |query| Listing::new(query).lists(title, id, &tags);
         assert!(lists(""), "nothing typed: all");
         assert!(lists("#web"));
         assert!(lists("#web #copy plan annual"), "any order, any case");
-        assert!(lists("web pricing"), "a word with no # may be a tag");
+        assert!(!lists("web pricing"), "a word with no # is in its title or id, never its tags");
         assert!(lists("pricing-ann"), "or in its id");
         assert!(!lists("#pricing"), "with a #, only a tag");
         assert!(!lists("#web monthly"), "every word");
         assert!(!lists("#app"));
         assert!(lists("  #WEB   PLAN  "));
         assert!(!lists("anything"));
-        assert!(super::lists("plan", None, "plan-x", &[] as &[&str]), "no title: its id");
+        assert!(Listing::new("plan").lists(None, "plan-x", &[] as &[&str]), "no title: its id");
+        assert!(Listing::new("  ").is_empty() && !Listing::new("#a").is_empty());
     }
 
     #[test]

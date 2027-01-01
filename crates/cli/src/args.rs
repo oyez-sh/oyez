@@ -17,8 +17,8 @@ usage: oyez [--vault <path>] [--json] <command>
                                       (board.yml, repos.yml), each with its file and line;
                                       fails while there is any
   task list [<query>] [--board <b>] [--status <s>]
-                                      what <query> finds: each word in a task's title, id or
-                                      tags, any order; #web a tag only, e.g.
+                                      what <query> finds: its #tags, and each other word in
+                                      a task's title or id, any order, e.g.
                                       oyez task list '#web pricing' (quoted: # starts a comment)
   task new <title> --board <b> [--status <s>] [--id <id>] [--spec <text>] [--repo <address>]...
            [--tag <tag>]...           in a task's pane, its repos unless --repo names some
