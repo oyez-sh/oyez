@@ -3235,6 +3235,18 @@ mod tests {
         redraw(cx);
         assert!(cx.update(|_, cx| crate::prefs::boards(cx)).fold_tests, "undone");
         assert!(bounds(cx, "setting-set").is_none(), "and no longer said");
+        // Undo when what it had is another's since: said, and nothing changes.
+        let split = Request::Set { key: "keys.SplitRight".into(), value: "cmd-shift-s".into() };
+        assert!(matches!(ask(cx, split), Ok(Reply::Said { .. })));
+        cx.update(|_, cx| crate::agent_settings::apply("keys.SplitDown", "cmd-d", cx)).unwrap();
+        let undo = bounds(cx, "setting-set-undo").unwrap().center();
+        cx.simulate_click(undo, Modifiers::default());
+        redraw(cx);
+        let Some(Note::Done { said, failed: Some(why) }) = said(cx) else { panic!("said why: {:?}", said(cx)) };
+        assert_eq!(said, "keys.SplitRight not set back");
+        assert!(why.contains("Split down"), "{why}");
+        assert!(crate::keymap::chosen().contains(&(crate::keymap::Command::SplitRight, "cmd-shift-s".into())));
+        crate::keymap::choose(Vec::new());
         drop(pass);
     }
 

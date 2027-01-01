@@ -60,18 +60,16 @@ pub fn set_shortcut(
     };
     let value = value.trim();
     let default = default_of(command);
-    let keys = if value.eq_ignore_ascii_case("default") {
-        default.to_string()
-    } else {
-        // GPUI reads `cmd-` as ⌘ and no key: no shortcut.
-        let parsed = gpui::Keystroke::parse_with_os(value, gpui::OperatingSystem::Mac).ok();
-        let Some(keystroke) = parsed.filter(|keystroke| !keystroke.key.is_empty()) else {
-            return Some(Err(oyez_core::say!("`{value}` is not keys oyez reads: {}", takes(default))));
-        };
-        match keymap::take(table, command, &keystroke) {
-            Ok(keys) => keys,
-            Err(why) => return Some(Err(crate::settings_view::refused_words(why, &keystroke))),
-        }
+    // Its default too is taken as keys pressed: another may have it since.
+    let asked = if value.eq_ignore_ascii_case("default") { default } else { value };
+    // GPUI reads `cmd-` as ⌘ and no key: no shortcut.
+    let parsed = gpui::Keystroke::parse_with_os(asked, gpui::OperatingSystem::Mac).ok();
+    let Some(keystroke) = parsed.filter(|keystroke| !keystroke.key.is_empty()) else {
+        return Some(Err(oyez_core::say!("`{value}` is not keys oyez reads: {}", takes(default))));
+    };
+    let keys = match keymap::take(table, command, &keystroke) {
+        Ok(keys) => keys,
+        Err(why) => return Some(Err(crate::settings_view::refused_words(why, &keystroke))),
     };
     let was = keys_of(table, command);
     if keymap::same_keys(&was, &keys) {
@@ -115,7 +113,12 @@ pub fn set(
     cx: &mut App,
 ) -> Result<String, String> {
     let Some((said, was)) = apply(key, value, cx)? else {
-        return Ok(oyez_core::say!("{key} is {} already: nothing changed", value.trim()));
+        // As it is written, whatever words it was asked in (`true` for on).
+        let now = listed(cx)
+            .into_iter()
+            .find(|entry| entry.key == key)
+            .map_or_else(|| value.trim().into(), |entry| entry.value);
+        return Ok(oyez_core::say!("{key} is {now} already: nothing changed"));
     };
     if let Some(workspace) = workspace {
         let shown = who.map_or_else(|| said.clone(), |who| format!("{who} {said}"));
@@ -201,6 +204,10 @@ mod tests {
         let changed = set_shortcut(&chosen, &table, "keys.ClearPane", "default").unwrap().unwrap().unwrap();
         assert_eq!((changed.to, changed.was.as_str()), (Vec::new(), "cmd-shift-l"));
         assert_eq!(changed.said, "set Clear the pane to \u{2318}K");
+        let taken = vec![(Command::SplitRight, "cmd-shift-s".to_string()), (Command::SplitDown, "cmd-d".to_string())];
+        let table = keymap::effective(DEFAULTS, &taken);
+        let refused = set_shortcut(&taken, &table, "keys.SplitRight", "default").unwrap().unwrap_err();
+        assert!(refused.contains("Split down"), "its default another's since: {refused}");
     }
 
     #[gpui::test]
@@ -221,7 +228,7 @@ mod tests {
         let kept = oyez_core::settings::load(&file).unwrap();
         assert!(!kept.boards.fold_tests, "written");
         assert_eq!(kept.keys, [("SplitRight".to_string(), "cmd-shift-s".to_string())]);
-        let again = cx.update(|cx| set("boards.fold_tests", "off", None, None, cx)).unwrap();
+        let again = cx.update(|cx| set("boards.fold_tests", "no", None, None, cx)).unwrap();
         assert_eq!(again, "boards.fold_tests is off already: nothing changed");
         let refused = cx.update(|cx| set("agents.open_panes", "off", None, None, cx)).unwrap_err();
         assert!(refused.contains("Settings \u{203a} Agents"), "{refused}");

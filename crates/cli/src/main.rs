@@ -594,9 +594,10 @@ fn send(text: &str, json: bool) -> Result<ExitCode, String> {
 /// as Settings does. Its answer a line each, or `--json`; a setting set, what was done.
 fn settings_command(asked: &args::Settings, json: bool) -> Result<ExitCode, String> {
     use oyez_core::settable;
+    let unknown = || say!("oyez answered in a way this oyez does not know: update oyez");
     let listed = || match ask_app(Request::Settings)? {
         Reply::Said { text } => settable::from_json(&text),
-        _ => Err(say!("oyez answered in a way this oyez does not know: update oyez")),
+        _ => Err(unknown()),
     };
     let out = match asked {
         args::Settings::List(page) => {
@@ -612,7 +613,7 @@ fn settings_command(asked: &args::Settings, json: bool) -> Result<ExitCode, Stri
                 format!("{}\n", Json::object([("key", Json::str(key)), ("said", Json::str(text))]))
             }
             Reply::Said { text } => format!("{text}\n"),
-            _ => return Err(say!("oyez answered in a way this oyez does not know: update oyez")),
+            _ => return Err(unknown()),
         },
     };
     print!("{out}");

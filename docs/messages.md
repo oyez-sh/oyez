@@ -658,7 +658,7 @@ This Mac's settings, read and changed from outside Settings: by `oyez settings`,
   status bar, a notice: undo, when the value it had can no longer be (its keys another's since),
   then why.
   > keys.ClearPane not set back: ⌘K is Split right’s already.
-- `{key} is {} already: nothing changed`
+- `{key} is {now} already: nothing changed`
   agent, `oyez`: a setting set to what it is, said nowhere else.
   > boards.fold_tests is off already: nothing changed
 - `{title} is yours to change, in Settings › {page}: {why}`
