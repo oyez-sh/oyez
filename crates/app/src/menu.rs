@@ -49,7 +49,18 @@ pub fn item(
     enabled: bool,
     lit: bool,
 ) -> Stateful<Div> {
-    entry(selector, title.into(), right.into(), enabled, lit, false)
+    entry(selector, title.into(), None, right.into(), enabled, lit, false)
+}
+
+/// An item with a quiet note after its title (a view's query: `mine  @me`), else as `item`.
+pub fn noted(
+    selector: String,
+    title: impl Into<SharedString>,
+    note: impl Into<SharedString>,
+    right: impl Into<SharedString>,
+    lit: bool,
+) -> Stateful<Div> {
+    entry(selector, title.into(), Some(note.into()), right.into(), true, lit, false)
 }
 
 /// An item that removes or deletes something: as `item`, its title coral under the pointer.
@@ -59,13 +70,14 @@ pub fn destructive(
     right: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
-    entry(selector, title.into(), right.into(), enabled, false, true)
+    entry(selector, title.into(), None, right.into(), enabled, false, true)
 }
 
 /// An item, its hover set once: GPUI allows one.
 fn entry(
     selector: String,
     title: SharedString,
+    note: Option<SharedString>,
     right: SharedString,
     enabled: bool,
     lit: bool,
@@ -83,6 +95,7 @@ fn entry(
         .when(enabled, |item| item.cursor_pointer().hover(move |style| hovered(style, destructive)))
         .when(lit, |item| item.bg(colour::HOVER))
         .child(title)
+        .children(note.map(|note| div().text_size(px(text::META)).text_color(colour::TEXT_SECONDARY).child(note)))
         .child(div().ml_auto().text_size(px(text::META)).text_color(colour::TEXT_SECONDARY).child(right))
 }
 
@@ -91,6 +104,18 @@ fn entry(
 fn hovered(style: StyleRefinement, destructive: bool) -> StyleRefinement {
     let style = style.bg(colour::HOVER);
     if destructive { style.text_color(colour::FAILED) } else { style }
+}
+
+/// A section's label over its items (`assignee`, `tags`): quiet, at the meta size.
+pub fn label(title: &'static str) -> impl IntoElement {
+    let (top, side, bottom) = layout::MENU_LABEL_PAD;
+    div()
+        .pt(px(top))
+        .px(px(side))
+        .pb(px(bottom))
+        .text_size(px(text::META))
+        .text_color(colour::TEXT_SECONDARY)
+        .child(title)
 }
 
 /// A hairline between groups of items.

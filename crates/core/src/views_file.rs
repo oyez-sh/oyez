@@ -99,6 +99,16 @@ impl Views {
             .collect()
     }
 
+    /// What it gets wrong, each with its line, boards `known` does not have among them, as
+    /// `oyez check` and the status bar say it; none when nothing.
+    pub fn mistakes(&self, known: impl Fn(&str) -> bool) -> Option<String> {
+        let mut bad = self.bad.clone();
+        bad.extend(self.unknown_boards(known));
+        bad.sort_by_key(|(line, _)| *line);
+        let said: Vec<String> = bad.iter().map(|(line, why)| say!("line {line}: {why}")).collect();
+        (!said.is_empty()).then(|| said.join("; "))
+    }
+
     /// The views shown on `board`, in the file's order.
     pub fn on<'a>(&'a self, board: &'a str) -> impl Iterator<Item = &'a View> + 'a {
         self.views.iter().filter(move |view| view.on(board))
@@ -210,15 +220,7 @@ const HOW: &str = "# The views of this vault's boards, the same for everyone who
 pub fn problem(root: &Path, known: impl Fn(&str) -> bool) -> Option<crate::vault::Problem> {
     let path = PathBuf::from(FILE);
     let message = match load(root) {
-        Ok(views) => {
-            let mut bad = views.bad.clone();
-            bad.extend(views.unknown_boards(known));
-            if bad.is_empty() {
-                return None;
-            }
-            bad.sort_by_key(|(line, _)| *line);
-            bad.iter().map(|(line, why)| say!("line {line}: {why}")).collect::<Vec<_>>().join("; ")
-        }
+        Ok(views) => views.mistakes(known)?,
         Err(why) => why,
     };
     Some(crate::vault::Problem { path, message })

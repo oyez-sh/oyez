@@ -531,6 +531,18 @@ pub mod layout {
     pub const TASK_MENU_WIDTH: f32 = 230.0;
     pub const TASK_SUBMENU_WIDTH: f32 = 200.0;
     pub const SUBMENU_GAP: f32 = S4;
+    /// The title's views menu (`oyez-board-views-menu`) and Filter ▸ beside it or a task menu
+    /// (`oyez-board-filter-menu`).
+    pub const VIEWS_MENU_WIDTH: f32 = 300.0;
+    pub const FILTER_MENU_WIDTH: f32 = 200.0;
+    /// A section's label in a menu (`assignee`, `tags`): its padding, top, sides and bottom.
+    pub const MENU_LABEL_PAD: (f32, f32, f32) = (6.0, 10.0, 2.0);
+    /// The name a filter is saved as (`oyez-new-view`): its field in the title bar.
+    pub const VIEW_NAME_WIDTH: f32 = 200.0;
+    pub const VIEW_NAME_HEIGHT: f32 = 26.0;
+    pub const VIEW_NAME_PAD_X: f32 = S8;
+    /// A view's name and its `▾` in the title (`oyez-board-view`).
+    pub const VIEW_CHEVRON_GAP: f32 = 6.0;
     /// The tags a field offers under it, as a menu (`oyez-new-task`); the task menu's Tags…, its
     /// field where the menu was, a hint under it (`oyez-task-menu`).
     pub const TAGS_OFFER_WIDTH: f32 = 230.0;
