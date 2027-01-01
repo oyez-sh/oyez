@@ -502,12 +502,7 @@ impl BoardView {
                 }
             }))
             .child(tagging.field.clone())
-            .child(
-                div()
-                    .text_size(px(text::META))
-                    .text_color(colour::TEXT_SECONDARY)
-                    .child("by spaces or commas \u{b7} \u{21b5} keeps"),
-            );
+            .child(div().text_size(px(text::META)).text_color(colour::TEXT_SECONDARY).child(TAGS_EDIT_HINT));
         let corner = gpui::anchored()
             .position_mode(gpui::AnchoredPositionMode::Window)
             .position(tagging.at)
@@ -1393,7 +1388,7 @@ impl Render for BoardView {
         // Each column's place, recorded as it is painted: a dragged row's copy keeps its width.
         self.placed.borrow_mut().resize(self.columns.len(), Bounds::default());
         let (selected, hovered) = (self.selected.clone(), self.hovered.clone());
-        // A card's tip: the one the pointer rested on; the selected one, unless a menu is over it.
+        // A card's tip: the one the pointer rested on, unless a menu is over it; never for being selected.
         let menus = self.menu.is_some() || self.tagging.is_some() || self.dragging.is_some();
         let tipped = self.tips.showing().map(String::from);
         let (tipped, ids) = (Rc::new((tipped, menus)), self.ids);
@@ -1455,7 +1450,7 @@ impl Render for BoardView {
                         let is_selected = selected.as_ref() == Some(&row_view.id);
                         let hovered = hovered.as_ref() == Some(&row_view.id);
                         let (rested, menus) = &*tipped;
-                        let tip = !menus && (is_selected || rested.as_deref() == Some(row_view.id.as_str()));
+                        let tip = !menus && rested.as_deref() == Some(row_view.id.as_str());
                         let shown = Shown { veiled, selected: is_selected, hovered, quiet, width, ids, tip };
                         let avatar = crate::avatars::avatar(row_view.assignee.as_deref(), cx);
                         row(row_view, index, shown, avatar, heights.clone(), this.clone(), cx.reduce_motion())
@@ -1885,6 +1880,9 @@ enum Submenu {
     Filter,
 }
 
+/// What the tags field under the task menu says under it.
+const TAGS_EDIT_HINT: &str = "by spaces or commas";
+
 /// What a views menu item says at its right: its key, always, so they read ⌃1, ⌃2 … ⌃0 as the
 /// keyboard does (David, 1 January 2027); the one shown ticked before it.
 fn keyed_right(here: bool, key: &str) -> String {
@@ -2155,7 +2153,7 @@ fn title_face(state: RowState, quiet: bool) -> (Rgba, gpui::FontWeight) {
 
 /// What a card shows (`oyez-card` C + id): its dot, its title whole and its assignee; its id on a
 /// line of its own; one line for what is happening on it, or at rest its work; its tags; and
-/// under the pointer or selected, its tip. Laid out by `card::lay_out`, so nothing is cut.
+/// once the pointer has rested on it, its tip. Laid out by `card::lay_out`, so nothing is cut.
 /// `board`: the board a click on a tag or a need goes to; none for a dragged card's copy.
 fn row_body(
     row: &RowView,
@@ -2791,11 +2789,22 @@ mod tests {
         assert!(cx.debug_bounds("row-id-drag-cards-0").is_none(), "off: no id under its title");
         let height = bounds(cx, "row-drag-cards").size.height;
         assert_eq!(height, px(2. * layout::ROW_PAD + 18. + layout::HAIRLINE), "its title alone");
+        // Selected with the arrows, the pointer elsewhere: the ring alone, no tip, even after a rest.
         cx.simulate_keystrokes("down");
         drawn(cx);
         let selected = selected(&view, cx).unwrap();
         let tip: &'static str = Box::leak(format!("row-tip-id-{selected}").into_boxed_str());
-        assert!(cx.debug_bounds(tip).is_some(), "selected: its tip says its id");
+        cx.executor().advance_clock(crate::hints::DELAY);
+        drawn(cx);
+        assert!(cx.debug_bounds(tip).is_none(), "selected: no tip");
+        // The pointer resting on it: its tip says its id.
+        let card: &'static str = Box::leak(format!("row-{selected}").into_boxed_str());
+        let on = bounds(cx, card).center();
+        cx.simulate_mouse_move(on, None, gpui::Modifiers::default());
+        drawn(cx);
+        cx.executor().advance_clock(crate::hints::DELAY);
+        drawn(cx);
+        assert!(cx.debug_bounds(tip).is_some(), "under the pointer: its tip says its id");
         // Turned on in Settings: every card says it, laid out again at once.
         cx.update(|_, cx| crate::prefs::set_boards(Default::default(), cx));
         drawn(cx);
@@ -3313,6 +3322,12 @@ mod tests {
     }
 
     #[test]
+    fn the_tags_field_says_what_it_reads_never_that_return_keeps() {
+        // No hint says what every Mac app does (David, 1 January 2027).
+        assert_eq!(TAGS_EDIT_HINT, "by spaces or commas");
+    }
+
+    #[test]
     fn every_view_in_the_menu_says_its_key_the_one_shown_ticked_before_it() {
         assert_eq!(keyed_right(false, "\u{2303}2"), "\u{2303}2");
         assert_eq!(keyed_right(true, "\u{2303}1"), "\u{2713}  \u{2303}1", "its key kept");
@@ -3678,7 +3693,9 @@ mod tests {
         drawn(cx);
         assert!(cx.debug_bounds("task-menu").is_none(), "escape closes it");
         assert_eq!(selected(&view, cx).as_deref(), Some("export-md"), "and keeps the selection");
-        assert!(cx.debug_bounds("row-tip-export-md").is_some(), "selected, menu closed: its tip");
+        cx.executor().advance_clock(crate::hints::DELAY);
+        drawn(cx);
+        assert!(cx.debug_bounds("row-tip-export-md").is_none(), "selected, menu closed: still no tip");
         cx.simulate_keystrokes("escape");
         assert_eq!(selected(&view, cx), None, "the next one lets go of it");
         // A click elsewhere closes it too.

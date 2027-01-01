@@ -216,14 +216,17 @@ How you work lives beside the tasks, in four more files, each opened from ⇧⌘
 Every hook and setup command asks before it first runs, until you trust it; one that changes, or
 arrives with a pull, asks again (§9, §5). The loop is oyez's; the rest is your hooks (§11).
 
-**Change oyez by asking your agent** (David, 1 January 2027). As the page and the docs say it:
+**Change oyez by asking your agent** (David, 1 January 2027). As the page and the docs say it (its
+third ask "show me only my tasks" since 2 January 2027, David: "link my `.env` in every new copy"
+is a pain clear for worktrees, hard to get on the landing; the docs keep it where `repos.yml` is
+explained):
 
 > Your boards, their columns, the hooks that run your tests or open a pull request when a task
 > moves on, how each task's copy of the code gets ready: it's all a few plain files in your vault.
 >
 > You never have to open them. Tell your agent what you want, from any task: "add a column for
-> blocked tasks", "run the tests when a task reaches review", "link my `.env` in every new copy".
-> It edits the files, and oyez changes on the spot.
+> blocked tasks", "run the tests when a task reaches review", "show me only my tasks". It edits
+> the files, and oyez changes on the spot.
 >
 > That's how you get started: on day one, an agent sets oyez up for you. It's also how oyez keeps
 > up with you after that. The way you work changes; oyez changes with it. No settings screen to
