@@ -15,8 +15,9 @@ Where a message shows:
 
 - **notice**: what needs you, at the window's bottom right over what is there
   (`oyez-notice`): a coral mark, its words in the text's tone, what you can do in blue
-  under them (`Try again`, `Copy output`), `×` to close it. It goes once fixed, or closed; closed,
-  it stays closed while it says the same. At most three; older ones fold into `2 more`.
+  under them (`Try again`, `Copy output`), `×` to close it. A click on it opens the task it is
+  about. It goes once fixed, or closed; closed, it stays closed while it says the same. At most
+  three; older ones fold into `2 more`.
 - **status bar**: the window's last line, in grey: the agents, what runs, what was just done. One
   line.
 - **sheet**: the footer of a sheet or a dialog (new task, add vault, first run, Settings).

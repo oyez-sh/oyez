@@ -103,6 +103,7 @@ pub fn words(trouble: &Trouble, selector: &str, view: EntityId, window: &Window,
                 })
                 .on_click(vec![range], move |_, window, cx| {
                     if window.modifiers().platform {
+                        cx.stop_propagation();
                         cx.open_with_system(&folder);
                     }
                 });
@@ -135,7 +136,11 @@ pub fn link(action: Action, selector: &str) -> AnyElement {
         .gap(px(layout::STATUS_LINK_GAP))
         .text_color(if done { colour::TEXT_SECONDARY } else { colour::YOU })
         .when(!done, |link| link.cursor_pointer().hover(|link| link.text_color(colour::YOU_HOVER)))
-        .on_click(move |_, window, cx| act(window, cx))
+        // Its own, never also the notice's under it (which opens its task).
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            act(window, cx)
+        })
         .child(action.label)
         .children(action.key.map(crate::chrome::key_hint))
         .into_any_element()

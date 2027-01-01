@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::agents::Harness;
-use crate::board::{BoardConfig, Hook};
+use crate::board::{BoardConfig, ColumnState, Hook};
+use crate::board_views::{self, Chosen};
 use crate::checks::{self, Check, Checks, State};
 use crate::connect::{self, Hooked, Profile};
 use crate::hook_trust::{self, Trust, Trusted};
@@ -25,6 +26,7 @@ use crate::task::{Task, TaskId, Value};
 use crate::task_folder::{self, Clones};
 use crate::updates::Version;
 use crate::vault::Vault;
+use crate::views_file::{self, View};
 use crate::windows::{self, Location};
 use crate::{goto, state, you};
 
@@ -43,6 +45,10 @@ pub struct Samples {
     pub checks: Checks,
     pub board: BoardConfig,
     pub repos: Repos,
+    /// `views.yml`'s views, in its order.
+    pub views: Vec<View>,
+    /// The view each board was last shown in.
+    pub chosen: Chosen,
     pub task: Seen,
     /// Each agent's config, by its harness's name, and whether today's oyez takes it for its own.
     pub agents: Vec<(String, Hooked)>,
@@ -69,8 +75,8 @@ const HOST: &str = "git@github.com";
 
 /// `board.yml` as a person writes it, every part this version reads.
 const BOARD_YML: &str = "\
-# The board's columns, its hooks and its layouts.
-columns: [todo, ongoing, review, done]
+# The board's columns, its hooks, its layouts and its states.
+columns: [todo, ongoing, review, done, parked]
 hooks:
   on_status:
     review:
@@ -85,6 +91,8 @@ hooks:
 layouts:
   review: review
   ongoing: agent-task
+states:
+  parked: canceled
 ";
 
 /// `repos.yml` as a person writes it.
@@ -173,12 +181,13 @@ pub fn expected() -> Samples {
             back_in: Some("review".into()),
         },
         board: BoardConfig {
-            columns: ["todo", "ongoing", "review", "done"].map(String::from).to_vec(),
+            columns: ["todo", "ongoing", "review", "done", "parked"].map(String::from).to_vec(),
             on_status: vec![
                 ("review".into(), vec![hook(Some("quality check"), "oyez send \"Run the quality check.\"")]),
                 ("done".into(), vec![hook(None, "cargo test"), hook(Some("push"), "git push\necho pushed\n")]),
             ],
             layouts: Some(vec![("review".into(), Some(Preset::Review)), ("ongoing".into(), Some(Preset::AgentTask))]),
+            states: vec![("parked".into(), Some(ColumnState::Canceled))],
             ..BoardConfig::default()
         },
         repos: Repos {
@@ -188,6 +197,11 @@ pub fn expected() -> Samples {
             )],
             bad: Vec::new(),
         },
+        views: vec![
+            View { name: "mine".into(), show: "@me".into(), boards: None },
+            View { name: "web".into(), show: "#web @none".into(), boards: Some(vec![BOARD.into()]) },
+        ],
+        chosen: chosen(),
         task: Seen {
             title: Some("Drag cards between columns".into()),
             status: Some("review".into()),
@@ -220,7 +234,22 @@ pub fn expected_from(version: &str) -> Samples {
             }
         }
     }
+    // A column's state (column-states) and the boards' views (saved-board-views), after 0.6.0:
+    // no canceled column, no `states:`, no views.
+    if before("0.7.0") {
+        samples.board.columns.retain(|column| column != "parked");
+        samples.board.states.clear();
+        samples.views.clear();
+        samples.chosen = Chosen::default();
+    }
     samples
+}
+
+/// The sample board shown in its view `web`.
+fn chosen() -> Chosen {
+    let mut chosen = Chosen::default();
+    chosen.set(BOARD, Some("web"));
+    chosen
 }
 
 /// The space of the sample task: an agent that can be resumed, the task file beside it, laid
@@ -250,6 +279,12 @@ pub fn write(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&board).map_err(said("boards"))?;
     std::fs::write(board.join("board.yml"), BOARD_YML).map_err(said("board.yml"))?;
     std::fs::write(vault.join(repos_file::FILE), REPOS_YML).map_err(said("repos.yml"))?;
+    // `views.yml` as Edit views.yml… makes it, then each view as `save as view…` saves it.
+    views_file::file_to_edit(&vault)?;
+    for view in &samples.views {
+        let board = view.boards.as_ref().and_then(|boards| boards.first());
+        views_file::add_view(&vault, &view.name, &view.show, board.map(String::as_str))?;
+    }
     let loaded = Vault::load(&vault).map_err(said("the vault"))?;
     let seen = &samples.task;
     let new = NewTask {
@@ -282,6 +317,7 @@ pub fn write(dir: &Path) -> Result<(), String> {
         looked::set(&vault, &task(), shown, Some(mark.clone())).map_err(said("looked"))?;
     }
     checks::save(&vault, &task(), &samples.checks).map_err(said("checks"))?;
+    board_views::save(&vault, &samples.chosen).map_err(said("board-views.json"))?;
     // In a vault it keeps `.oyez/` out of git; here it would keep the samples out of the commit.
     let ignore = vault.join(state::STATE_DIR).join(".gitignore");
     std::fs::remove_file(&ignore).map_err(said(".oyez/.gitignore"))?;
@@ -333,6 +369,8 @@ pub fn read(dir: &Path) -> Result<Samples, String> {
         checks,
         board: BoardConfig::from_raw(&text(&board.join("board.yml"))?).map_err(said("board.yml"))?,
         repos: Repos::from_raw(&text(&vault.join(repos_file::FILE))?).map_err(said("repos.yml"))?,
+        views: views_file::load(&vault)?.views,
+        chosen: board_views::load(&vault).map_err(said("board-views.json"))?,
         task: seen(&task_file),
         agents,
     })

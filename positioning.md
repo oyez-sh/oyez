@@ -194,19 +194,45 @@ A board is a folder; a task is a `.md` file with a few lines of frontmatter (§3
 changes a status by rewriting one line. It commits and syncs on its own, and says nothing while
 all is well (§12).
 
-How you work lives beside the tasks, in three more files, each opened from ⇧⌘P:
+- **Its tags are plain words** (`web`, `auth`; David, 31 December 2026, §3): on its card, quiet,
+  never a colour; a click on one shows only its tasks, and `#web` finds them in go to and search
+  (§6).
+- **Each column has a state** (David, 1 January 2027, §4): not started, started, done or
+  canceled, a small pie before its name saying which. Done and canceled are both finished and
+  quiet; only done counts as shipped.
+
+How you work lives beside the tasks, in four more files, each opened from ⇧⌘P:
 
 - `board.yml`: what runs when a task lands in a column, one line of YAML each (tests, push,
   `gh pr create`, a deploy, a message to your chat), and how its space is laid out (§9, §11).
 - `template.md`: what a new task looks like, and what it asks of its agent (§3).
 - `repos.yml`: how a task's fresh worktree gets ready before your shell starts (§5).
+- `views.yml`: how a board is seen, by tag and by person (`mine`, `#web`), the same for everyone
+  who opens the vault; `@me` is whoever looks, so a team's board seen as "mine" is each person's
+  own (David, 1 January 2027, §6 Views). ⌃1 to ⌃9 switch.
 
 Every hook and setup command asks before it first runs, until you trust it; one that changes, or
 arrives with a pull, asks again (§9, §5). The loop is oyez's; the rest is your hooks (§11).
 
-You need not write them yourself: a new vault's first task can be setting oyez up. Your agent reads
-its brief, asks how you work, writes the files and tries each setup command; you read what it
-wrote and move it on, as with any task (§6 First run).
+**Change oyez by asking your agent** (David, 1 January 2027). As the page and the docs say it:
+
+> Your boards, their columns, the hooks that run your tests or open a pull request when a task
+> moves on, how each task's copy of the code gets ready: it's all a few plain files in your vault.
+>
+> You never have to open them. Tell your agent what you want, from any task: "add a column for
+> blocked tasks", "run the tests when a task reaches review", "link my `.env` in every new copy".
+> It edits the files, and oyez changes on the spot.
+>
+> That's how you get started: on day one, an agent sets oyez up for you. It's also how oyez keeps
+> up with you after that. The way you work changes; oyez changes with it. No settings screen to
+> hunt through.
+
+How, underneath: a new vault's first task is setting oyez up. Your agent reads its brief, asks how
+you work, writes the files and tries each setup command; you read what it wrote and move it on, as
+with any task (§6 First run). Other tools hand an agent a prompt to configure one piece (cmux's
+Dock, Conductor's repo scripts); the whole way you work, the board included, is oyez's to say.
+This Mac's settings are not the agent's yet (`oyez-app/agent-settings`); until they are, the copy
+never says it can change them.
 
 **Worth:** no lock-in, no account, no database. Read it on GitHub, edit it in vim, grep it, diff
 it. If oyez disappeared tomorrow you would still have every task. And oyez bends to the way
@@ -333,8 +359,8 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
   `finished` (a card's agent whose turn is over, not yet seen), `quiet 1m`, `testing 16s`. A fact, then its action, after a middle dot:
   `no agents connected · connect`.
 - **Silence when all is well.** "The sync you don't see is the good sync": the status bar says
-  the agents and what runs; what needs you comes up as a notice at the window's bottom right, and
-  goes once fixed; a run of hooks shows in its task's pane, and nowhere else.
+  the agents and what runs; what needs you comes up as a notice at the window's bottom right, a
+  click on it opening the task it is about, and goes once fixed; a run of hooks shows in its task's pane, and nowhere else.
 - **A failure says what, then why**, never only in a log, in a notice with a coral mark, its words
   in the text's tone and what to do in blue: `Not moved to done: cargo test failed`,
   `back in review · nothing else ran`, `Try again ⌘↵`.
@@ -360,6 +386,8 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
   mantra. Drawn before it and dropped: "Your agents work in parallel. Your terminal can't."
 - **Agents got fast. Your attention didn't.** The insight: the juggling's sharpest symptom.
 - `2 agents working · 1 waiting on you`. The product in one line.
+- **Change oyez by asking your agent.** The way you work, board included, is what the agent in any
+  task rewrites when you ask (Foundation A; David, 1 January 2027).
 - **Terminals have no idea what they are for.**
 - **If oyez disappeared tomorrow, you would still have every task.**
 - **Your agents work. You decide.** The banner's and the About window's second line, under the
@@ -534,9 +562,9 @@ feelings, and anything that belongs to none is cut. Each act has its title (Davi
 3. **Confidence: "Push without the flinch."** You are sure of the work before anyone else sees
    it: no half-second of doubt as the PR goes out. (Pillar 3, the foundations.)
 4. **Pride: "Look at what you shipped."** A week of finished work, laid out by day: the done
-   timeline (§6). Said plainly, the work showing it, no punchline (David, 28 December 2026: "pride
-   is not cringe"; "Not a report for anyone else. Yours." is retired). On the page, just before
-   the mantra.
+   timeline (§6), its board's done columns (canceled is finished, never shipped, §4). Said
+   plainly, the work showing it, no punchline (David, 28 December 2026: "pride is not cringe";
+   "Not a report for anyone else. Yours." is retired). On the page, just before the mantra.
 
 Then the close, the release: **"Never leave an agent waiting."**, the mantra (David, 28 December
 2026; it was "Your agents work. You decide.", §7 here).

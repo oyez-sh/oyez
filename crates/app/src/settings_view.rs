@@ -614,7 +614,7 @@ const BOARDS: [(&str, &[Switch]); 3] = [
         &[Switch {
             id: "show-ids",
             title: "Show task ids on cards",
-            note: Some("Under each title, in grey. Off: under the pointer and on the selected card."),
+            note: Some("Under each title, in grey. Off: in its tip, under the pointer."),
             on: |boards| boards.show_ids,
             flip: |boards| boards.show_ids = !boards.show_ids,
         }],
