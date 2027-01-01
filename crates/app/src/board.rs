@@ -502,12 +502,7 @@ impl BoardView {
                 }
             }))
             .child(tagging.field.clone())
-            .child(
-                div()
-                    .text_size(px(text::META))
-                    .text_color(colour::TEXT_SECONDARY)
-                    .child("by spaces or commas \u{b7} \u{21b5} keeps"),
-            );
+            .child(div().text_size(px(text::META)).text_color(colour::TEXT_SECONDARY).child(TAGS_EDIT_HINT));
         let corner = gpui::anchored()
             .position_mode(gpui::AnchoredPositionMode::Window)
             .position(tagging.at)
@@ -1884,6 +1879,9 @@ enum Submenu {
     Move,
     Filter,
 }
+
+/// What the tags field under the task menu says under it.
+const TAGS_EDIT_HINT: &str = "by spaces or commas";
 
 /// What a views menu item says at its right: its key, always, so they read ⌃1, ⌃2 … ⌃0 as the
 /// keyboard does (David, 1 January 2027); the one shown ticked before it.
@@ -3310,6 +3308,12 @@ mod tests {
         cx.simulate_keystrokes("escape");
         drawn(cx);
         assert_eq!(view.read_with(cx, |view, _| (view.filter().is_empty(), view.task_count())), (true, all));
+    }
+
+    #[test]
+    fn the_tags_field_says_what_it_reads_never_that_return_keeps() {
+        // No hint says what every Mac app does (David, 1 January 2027).
+        assert_eq!(TAGS_EDIT_HINT, "by spaces or commas");
     }
 
     #[test]
