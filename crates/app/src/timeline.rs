@@ -1,5 +1,5 @@
 //! The done timeline (`mockups/oyez-done-timeline.html`, `oyez-done-range`): a board's tasks
-//! in its last column, a day at a time, newest first, within a range; ↑ and ↓ go through them, ↵
+//! in its done columns, a day at a time, newest first, within a range; ↑ and ↓ go through them, ↵
 //! opens one (`core::timeline`). When each got there is read from the vault's history off the UI
 //! thread, again only when the tasks there or the range change.
 
@@ -125,10 +125,10 @@ impl TimelineView {
         }
     }
 
-    /// Its last column's name, as the breadcrumb says it.
+    /// Its done columns' names, as the breadcrumb says them: `done`, `done, released`.
     pub fn column(&self, cx: &App) -> String {
         let vault = self.model.read(cx).vault();
-        vault.board(&self.board).and_then(|board| board.config().done().map(String::from)).unwrap_or_default()
+        vault.board(&self.board).map(|board| board.config().done_columns().join(", ")).unwrap_or_default()
     }
 
     pub fn range(&self) -> Range {
@@ -192,8 +192,9 @@ impl TimelineView {
             (self.lines, self.tasks) = (std::rc::Rc::default(), Vec::new());
             return;
         };
-        let column = board.config().done().map(String::from).unwrap_or_default();
-        let there: Vec<_> = board.tasks().filter(|task| board.column_of(task) == column).collect();
+        // What shipped: its done columns, never a canceled one.
+        let columns: Vec<String> = board.config().done_columns().into_iter().map(String::from).collect();
+        let there: Vec<_> = board.tasks().filter(|task| columns.iter().any(|c| c == board.column_of(task))).collect();
         // When each got there: the history's, else its file's time.
         let done: Vec<(TaskId, i64)> = there
             .iter()
@@ -225,8 +226,9 @@ impl TimelineView {
         let root = model.root().to_path_buf();
         if self.read_for.as_ref() != Some(&read_for) {
             let (board, since) = (self.board.clone(), self.range.bounds(now, offset).0);
-            let reading =
-                cx.background_executor().spawn(async move { timeline::read_done_times(&root, &board, &column, since) });
+            let reading = cx
+                .background_executor()
+                .spawn(async move { timeline::read_done_times(&root, &board, &columns, since) });
             self._reading = Some(cx.spawn(async move |view, cx| {
                 let times = reading.await;
                 let _ = view.update(cx, |view, cx| {

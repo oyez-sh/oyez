@@ -35,8 +35,9 @@ users' oyez      `oyez 0.2 is out · update` (the signed feed), then the headlin
   Minor when a `feat` commit landed since the last tag, else patch; the word overrules it. Its
   spec lists what it holds and what its agent does.
 - **What a release holds is git's answer:** the tasks whose branch is in `main` and was not in
-  the last tag (`git branch --list 'task/*' --merged main --no-merged v0.1.0`), done on their
-  board (a task just started has a branch that is only main as it was). The card's `## Spec`
+  the last tag (`git branch --list 'task/*' --merged main --no-merged v0.1.0`), in a done column
+  of their board, wherever it sits, and never a canceled one (decisions.md §4, column states; a
+  task just started has a branch that is only main as it was). The card's `## Spec`
   lists them, so the vault keeps the record. Which release shipped a task:
   `git tag --contains task/<id>`.
 - **Its change is the version, its notes and its samples:** `version` in `Cargo.toml` (and

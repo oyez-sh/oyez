@@ -121,9 +121,9 @@ fn move_task_changes_one_line_to_a_column_of_its_board() {
     let path = dir.0.join("boards/core/undo-task-moves.md");
     let before = fs::read_to_string(&path).unwrap();
 
-    ops::move_task(&dir.0, &vault, "undo-task-moves", "doing", &you(&dir, "xd4v")).unwrap();
+    ops::move_task(&dir.0, &vault, "undo-task-moves", "done", &you(&dir, "xd4v")).unwrap();
     let after = fs::read_to_string(&path).unwrap();
-    assert_eq!(after, before.replace("status: todo", "status: doing"));
+    assert_eq!(after, before.replace("status: todo", "status: done"));
 
     assert!(
         invalid(ops::move_task(&dir.0, &vault, "undo-task-moves", "blocked", &you(&dir, "xd4v")))
@@ -505,6 +505,18 @@ fn a_column_s_layout_is_written_in_its_board_s_file() {
 }
 
 #[test]
+fn a_column_s_state_is_written_in_its_board_s_file() {
+    use oyez_core::board::ColumnState;
+    let dir = vault_with_a_task();
+    let vault = Vault::load(&dir.0).unwrap();
+    ops::set_state(&dir.0, vault.board("core").unwrap(), "done", ColumnState::Canceled).unwrap();
+    let vault = Vault::load(&dir.0).unwrap();
+    assert_eq!(vault.board("core").unwrap().config().state_of("done"), ColumnState::Canceled);
+    let refused = invalid(ops::set_state(&dir.0, vault.board("core").unwrap(), "nowhere", ColumnState::Done));
+    assert!(refused.contains("nowhere"), "{refused}");
+}
+
+#[test]
 fn a_board_is_renamed_with_its_tasks_and_said_as_the_vault_takes_it() {
     use oyez_core::vault::Change;
     let dir = vault_with_a_task();
@@ -732,7 +744,7 @@ fn a_task_is_never_moved_over_another_or_to_no_board() {
 #[test]
 fn a_task_started_by_its_move_to_another_board_is_yours_as_any_start() {
     let dir = vault_with_a_task();
-    let columns = ["todo".into(), "ongoing".into()];
+    let columns = ["todo".into(), "ongoing".into(), "done".into()];
     ops::create_board(&dir.0, &Vault::load(&dir.0).unwrap(), "live", Some(&columns)).unwrap();
     let (vault, work) = (Vault::load(&dir.0).unwrap(), dir.0.join("work"));
     let moved =

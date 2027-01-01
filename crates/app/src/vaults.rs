@@ -150,14 +150,14 @@ fn opened(root: PathBuf, loaded: std::io::Result<Vault>, cx: &mut App) -> usize 
     vaults.open.len() - 1
 }
 
-/// Each board's tasks in its last column, with their board and repos: what they brought is looked
+/// Each board's tasks in its done columns, with their board and repos: what they brought is looked
 /// for in git when nothing of it is kept (`core::kept::backfill`).
 fn done_tasks(vault: &Vault) -> Vec<(String, oyez_core::task::TaskId, Vec<String>)> {
     vault
         .boards()
         .flat_map(|board| {
-            let done = board.config().done().unwrap_or_default();
-            let there = board.tasks().filter(move |task| board.column_of(task) == done);
+            let done = board.config().done_columns();
+            let there = board.tasks().filter(move |task| done.contains(&board.column_of(task)));
             there.map(|task| (board.name().to_string(), task.id.clone(), task.repos.clone()))
         })
         .collect()

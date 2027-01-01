@@ -198,6 +198,12 @@ pub mod layout {
     pub const DIVIDER_GRAB: f32 = 7.0;
     pub const RADIUS: f32 = S4;
     pub const DOT: f32 = 6.0;
+    /// A column's pie before its name (`oyez-board`, David, 1 January 2027): the header text's
+    /// x-height, as the done dot is nearly, so the header explains every grey dot below it.
+    pub const PIE: f32 = 7.0;
+    /// How far under the name's line centre the pie's centre sits: on the x-height's middle, its
+    /// bottom on the baseline (JetBrains Mono at 12 px on its 18 px line).
+    pub const PIE_DROP: f32 = 1.0;
 
     // The board (`oyez-board`).
     /// A sidebar entry's padding: vertical, horizontal.
@@ -377,7 +383,7 @@ pub mod layout {
     /// 11 px; it is the meta size here, §16 having two.
     pub const KEY_HINT_HEIGHT: f32 = 18.0;
     pub const KEY_HINT_PAD_X: f32 = 5.0;
-    /// The last column's cards shown before `27 more` (`oyez-board-calm`): it is quiet.
+    /// A finished column's cards shown before `27 more` (`oyez-board-calm`): it is quiet.
     pub const QUIET_COLUMN_SHOWN: usize = 8;
     /// Rows a list lays out beyond the visible ones, so a fast scroll never shows a gap.
     pub const LIST_OVERDRAW: f32 = 400.0;
@@ -1158,6 +1164,7 @@ mod tests {
                 ("--s48", px(space::S48)),
                 ("--radius", px(layout::RADIUS)),
                 ("--dot", px(layout::DOT)),
+                ("--pie", px(layout::PIE)),
                 ("--breath", format!("{}s", motion::BREATH.as_secs_f32())),
                 ("--breath-floor", motion::BREATH_FLOOR.to_string()),
             ]

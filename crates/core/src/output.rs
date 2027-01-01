@@ -11,9 +11,11 @@ use crate::vault::{Board, Problem, TaskSummary, Vault};
 pub fn boards(vault: &Vault, json: bool) -> String {
     if json {
         let boards = vault.boards().map(|board| {
-            let columns = column_counts(board)
-                .into_iter()
-                .map(|(name, count)| Json::object([("name", Json::str(name)), ("tasks", Json::Int(count as i64))]));
+            // Each column's state too, so an agent knows where done is on a board it has never seen.
+            let state = |name: &str| Json::str(board.config().state_of(name).name());
+            let columns = column_counts(board).into_iter().map(|(name, count)| {
+                Json::object([("name", Json::str(name)), ("state", state(name)), ("tasks", Json::Int(count as i64))])
+            });
             Json::object([
                 ("name", Json::str(board.name())),
                 ("tasks", Json::Int(board.tasks().count() as i64)),
@@ -371,7 +373,10 @@ mod tests {
     #[test]
     fn boards_as_json() {
         let json = boards(&vault(), true);
-        assert!(json.starts_with(r#"[{"name":"native-app","tasks":2,"columns":[{"name":"todo","tasks":1},"#), "{json}");
+        let todo = r#"{"name":"todo","state":"not-started","tasks":1}"#;
+        assert!(json.starts_with(&format!(r#"[{{"name":"native-app","tasks":2,"columns":[{todo},"#)), "{json}");
+        assert!(json.contains(r#"{"name":"in-progress","state":"started","tasks":1}"#), "{json}");
+        assert!(json.contains(r#"{"name":"done","state":"done","tasks":0}"#), "an agent knows where done is: {json}");
         assert!(json.ends_with("]\n"));
     }
 

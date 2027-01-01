@@ -9,6 +9,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use common::TempDir;
+use oyez_core::board::BoardConfig;
 use oyez_core::machine::Machine;
 use oyez_core::task::{Task, TaskId};
 use oyez_core::you::{self, Assigned, Finder};
@@ -170,9 +171,11 @@ fn a_write_that_starts_a_task_assigns_it_byte_for_byte_and_asks_who_you_are_only
         asked.set(asked.get() + 1);
         Some("xd4v".to_string())
     };
-    let (_, assigned) = you::edit_file(&path, |task| task.set_status("review"), &you).unwrap();
+    let board = BoardConfig::default();
+    let (_, assigned) = you::edit_file(&board, &path, |task| task.set_status("done"), &you).unwrap();
     assert_eq!((assigned, asked.get()), (Assigned::Kept, 0));
-    let (task, assigned) = you::edit_file(&path, |task| task.set_status("ongoing"), &you).unwrap();
+    std::fs::write(&path, raw).unwrap();
+    let (task, assigned) = you::edit_file(&board, &path, |task| task.set_status("ongoing"), &you).unwrap();
     assert_eq!(assigned, Assigned::You("xd4v".into()));
     let written = std::fs::read_to_string(&path).unwrap();
     assert_eq!(written, "---\nstatus: ongoing\ntags: [a]   # kept\nassignee: xd4v\n---\n\n# Fix auth\n\nBody.\n");
@@ -180,7 +183,7 @@ fn a_write_that_starts_a_task_assigns_it_byte_for_byte_and_asks_who_you_are_only
     assert_eq!(asked.get(), 1);
     let nobody = |_: &Task| None;
     std::fs::write(&path, raw).unwrap();
-    let (_, assigned) = you::edit_file(&path, |task| task.set_status("in-progress"), &nobody).unwrap();
+    let (_, assigned) = you::edit_file(&board, &path, |task| task.set_status("review"), &nobody).unwrap();
     assert_eq!(assigned, Assigned::Unknown);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), raw.replace("todo", "in-progress"), "moved all the same");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), raw.replace("todo", "review"), "moved all the same");
 }

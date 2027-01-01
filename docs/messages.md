@@ -687,6 +687,7 @@ for a column) is kept quietly or not at all.
 - `line {line}: {why}`
   after `board.yml` or `repos.yml`, above, and in `oyez check`.
 - `` a layout for `{column}` is never used: `{column}` is not a column of this board ``
+- `` a state for `{column}` is never used: `{column}` is not a column of this board ``
 - `` hooks for `{status}` never run: `{status}` is not a column of this board ``
 - `` line {line}: `{key}` is not a hook oyez runs (it knows `on_status`) ``
 - `{e}; the board uses the default columns`
@@ -740,6 +741,9 @@ elsewhere.
 - `{name} stays`
 - `{column}'s layout kept`
 - `tasks landing in {column}: {words}`
+- `{column} is {words} now`
+  > parked is canceled now
+- `{column}'s state kept`
 - `board.yml not opened`
 - `repos.yml not opened`
 - `views.yml not opened`
@@ -904,6 +908,9 @@ After `line N:` in a notice and `oyez check`.
 - `` a column's layout is one name, like `review` ``
 - `` `layouts` maps a column to its layout ``
 - `` `{name}` is no layout: review, agent-task or none ``
+- `` a column's state is one word, like `done` ``
+- `` `states` maps a column to its state ``
+- `` `{name}` is no state: not-started, started, done or canceled ``
 - `` `{}` is not part of a hook (it has `name` and `cmd`) ``
 - `a hook`
 - `` a hook named `{name}` ``

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::time::SystemTime;
 
 use crate::agents::{Agents, Lit};
+use crate::board::{ColumnState, Pie};
 use crate::card::Part;
 use crate::checks::Card;
 use crate::date;
@@ -16,12 +17,17 @@ use crate::vault::{Board, NO_STATUS};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColumnView {
     pub name: String,
+    /// Done or canceled (`BoardConfig::is_finished`): its cards quiet.
+    pub finished: bool,
+    /// Its state drawn (`BoardConfig::pies`): before its name, and the dot of a card in it with no
+    /// agent live.
+    pub pie: Pie,
     pub rows: Vec<RowView>,
 }
 
 /// How a task's dot reads (`oyez-task-states`): its agents' state while any shows (working,
 /// waiting on you), else its column's hooks running (violet), else a check that failed (coral),
-/// else quiet: idle, or done in the last column. One rule for every column.
+/// else quiet: idle, or done in a finished column. One rule for every column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowState {
     Idle,
@@ -29,7 +35,7 @@ pub enum RowState {
     Working,
     /// An agent waits on you.
     Waiting,
-    /// In the last column: done, it goes quiet.
+    /// In a finished column (done or canceled), it goes quiet.
     Done,
     /// A check failed in its column (coral).
     Failed,
@@ -43,6 +49,9 @@ pub struct RowView {
     /// The `# heading`, or the id when there is none.
     pub title: String,
     pub state: RowState,
+    /// Its column's pie: its dot while no agent is live in it and nothing runs or failed there
+    /// (`Idle`, `Done`), as its column's header draws it.
+    pub pie: Pie,
     /// Its agents' dots when it has several, stacked where its one dot sits (`TaskAgents::dots`);
     /// empty with one agent or none, its dot `state`.
     pub agents: Vec<Lit>,
@@ -87,9 +96,23 @@ pub fn columns(
     let mut tasks: Vec<_> = board.tasks().collect();
     // Newest change first; a tie, or no time at all, by id.
     tasks.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.id.cmp(&b.id)));
-    let mut columns: Vec<ColumnView> =
-        names.iter().map(|name| ColumnView { name: name.to_string(), rows: Vec::new() }).collect();
-    let last = names.len() - 1;
+    let config = board.config();
+    let (all_states, all_pies) = (config.states(), config.pies());
+    // `no status` is none of the board's columns: not started, an empty ring.
+    let at = |name: &str| config.columns.iter().position(|column| column == name);
+    let states: Vec<_> =
+        names.iter().map(|name| at(name).map_or(ColumnState::NotStarted, |at| all_states[at])).collect();
+    let pies: Vec<_> = names.iter().map(|name| at(name).map_or(Pie::Empty, |at| all_pies[at])).collect();
+    let mut columns: Vec<ColumnView> = names
+        .iter()
+        .zip(states.iter().zip(&pies))
+        .map(|(name, (state, pie))| ColumnView {
+            name: name.to_string(),
+            finished: state.is_finished(),
+            pie: *pie,
+            rows: Vec::new(),
+        })
+        .collect();
     for task in tasks {
         let column = board.column_of(task);
         let index = names.iter().position(|name| *name == column).unwrap_or(0);
@@ -100,7 +123,7 @@ pub fn columns(
         // Its checks in the column it is in: passing ones are its work, a failure what is
         // happening, a hook running what it is doing.
         let card = checks(&task.id, column);
-        let state = state(working.lit(), card.as_ref(), index == last);
+        let state = state(working.lit(), card.as_ref(), states[index].is_finished());
         // What is happening on it, the most important first (`oyez-card`): a failure, what its
         // agents need from you, its column's hook running, a command running, a bell.
         let mut happening = Vec::new();
@@ -144,7 +167,8 @@ pub fn columns(
             happening.push(Part::Bell);
         }
         // What only its tip says: how many agents (its dots show them), how long one has thought;
-        // with no agent and no failure saying when, its age (`done 2d ago` in the last column).
+        // with no agent and no failure saying when, its age (`done 2d ago`, `canceled 2d ago` in a
+        // finished column).
         let mut aside = Vec::new();
         let count = working.working + working.needs_you + working.done;
         if let Some(several) = working.words() {
@@ -155,13 +179,14 @@ pub fn columns(
         if count == 0 && failed.is_none() {
             aside.extend(task.modified.map(|since| {
                 let ago = ago(since);
-                if index == last { format!("done {ago}") } else { ago }
+                if states[index].is_finished() { format!("{} {ago}", states[index].name()) } else { ago }
             }));
         }
         columns[index].rows.push(RowView {
             id: task.id.clone(),
             title: task.title.clone().unwrap_or_else(|| task.id.to_string()),
             state,
+            pie: pies[index],
             agents: working.dots(),
             assignee: task.assignee.clone(),
             tags: task.tags.clone(),
@@ -325,15 +350,15 @@ pub fn empty(board: &crate::vault::Board, vault: &crate::vault::Vault) -> Option
 
 /// A task's dot, wherever it shows (its row, go to, search): its agents' while any shows; else
 /// violet while its column's hooks run; else coral while a check failed in its column; else quiet,
-/// done in the last column.
-pub fn state(lit: Option<Lit>, checks: Option<&Card>, in_last_column: bool) -> RowState {
+/// done in a finished column.
+pub fn state(lit: Option<Lit>, checks: Option<&Card>, finished: bool) -> RowState {
     match lit {
         Some(Lit::Working) => RowState::Working,
         Some(Lit::Waiting) => RowState::Waiting,
         None => match checks {
             Some(Card::Running { .. }) => RowState::Automating,
             Some(Card::Failed { .. }) => RowState::Failed,
-            _ if in_last_column => RowState::Done,
+            _ if finished => RowState::Done,
             _ => RowState::Idle,
         },
     }
@@ -526,8 +551,33 @@ mod tests {
         assert_eq!(untitled.title, "untitled", "no heading: the id");
         assert_eq!(untitled.state, RowState::Idle, "in review, its dot is its agents', as any task's");
         assert_eq!(untitled.aside, ["2d ago"]);
-        assert_eq!(row(3).state, RowState::Done, "the last column");
+        assert_eq!(row(3).state, RowState::Done, "a done column");
         assert_eq!(row(3).aside, ["done 3d ago"], "done, and when, in its tip");
+    }
+
+    #[test]
+    fn done_and_canceled_columns_are_both_quiet_wherever_they_sit() {
+        let (vault, now) = board(&[
+            ("boards/b/board.yml", "columns: [todo, ongoing, done, canceled]\n", 0),
+            ("boards/b/shipped.md", "---\nstatus: done\n---\n# Shipped\n", 60),
+            ("boards/b/dropped.md", "---\nstatus: canceled\n---\n# Dropped\n", 2 * 60),
+            ("boards/b/going.md", "---\nstatus: ongoing\n---\n# Going\n", 5),
+        ]);
+        let columns =
+            columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &|_, _| None);
+        let finished: Vec<_> = columns.iter().map(|column| column.finished).collect();
+        assert_eq!(finished, [false, false, true, true]);
+        use crate::board::Pie;
+        let pies: Vec<_> = columns.iter().map(|column| column.pie).collect();
+        assert_eq!(
+            pies,
+            [Pie::Empty, Pie::Share { filled: 1, of: 2 }, Pie::Full, Pie::Struck],
+            "its header's, and its cards'"
+        );
+        let (going, shipped, dropped) = (&columns[1].rows[0], &columns[2].rows[0], &columns[3].rows[0]);
+        assert_eq!((going.state, shipped.state, dropped.state), (RowState::Idle, RowState::Done, RowState::Done));
+        assert_eq!(dropped.aside, ["canceled 2h ago"], "finished, and when, in its tip");
+        assert_eq!((going.pie, dropped.pie), (Pie::Share { filled: 1, of: 2 }, Pie::Struck), "a card has its column's");
     }
 
     #[test]

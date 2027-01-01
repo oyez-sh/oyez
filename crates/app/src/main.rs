@@ -38,6 +38,7 @@ mod own_thread;
 mod palette;
 mod pane;
 mod paste;
+mod pie;
 mod pointed;
 mod prefs;
 mod preview;

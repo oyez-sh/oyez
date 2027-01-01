@@ -21,7 +21,7 @@ pub enum DotState {
     Thinking,
     /// Stuck on you, or its turn over and not seen yet: your move, blue.
     Waiting,
-    /// Done: in the last column, it goes quiet: solid dark grey.
+    /// Done: in a finished column (done or canceled), it goes quiet: solid dark grey.
     Done,
     /// A check failed: solid coral (`oyez-task-states`, revamp items 6 and 8).
     Failed,

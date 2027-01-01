@@ -761,7 +761,8 @@ impl Vault {
         };
         for board in self.boards.values() {
             let columns = &board.config.columns;
-            for (line, why) in board.config.bad_hooks.iter().chain(&board.config.bad_layouts) {
+            let bad = board.config.bad_hooks.iter().chain(&board.config.bad_layouts).chain(&board.config.bad_states);
+            for (line, why) in bad {
                 add(config_path(&board.name), say!("line {line}: {why}"));
             }
             let laid = board.config.layouts.iter().flatten().map(|(column, _)| column);
@@ -769,6 +770,13 @@ impl Vault {
                 add(
                     config_path(&board.name),
                     say!("a layout for `{column}` is never used: `{column}` is not a column of this board"),
+                );
+            }
+            let stated = board.config.states.iter().map(|(column, _)| column);
+            for column in stated.filter(|column| !columns.contains(column)) {
+                add(
+                    config_path(&board.name),
+                    say!("a state for `{column}` is never used: `{column}` is not a column of this board"),
                 );
             }
             for (key, line) in &board.config.unknown_hooks {
@@ -1304,6 +1312,14 @@ mod tests {
             ["line 3: `big` is no layout: review, agent-task or none; a layout for `qa` is never used: `qa` is not a \
               column of this board"],
             "a file's problems, said together"
+        );
+        let stated = "columns: [todo, done]\nstates:\n  done: finished\n  qa: started\n";
+        let vault = Vault::from_raw([("boards/b/board.yml", stated)]);
+        let said: Vec<String> = vault.problems().into_iter().map(|problem| problem.message).collect();
+        assert_eq!(
+            said,
+            ["line 3: `finished` is no state: not-started, started, done or canceled; a state for `qa` is never \
+              used: `qa` is not a column of this board"]
         );
     }
 

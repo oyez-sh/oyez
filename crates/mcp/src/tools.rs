@@ -44,7 +44,11 @@ pub(crate) const CREATE_TASK: &[(&str, &str, &str, bool)] = &[
 const TAGS: &str = "Its tags, words (`app`, `auth`): shown on its card, found by `#app` in go to and search.";
 
 const TOOLS: [Tool; 6] = [
-    Tool { name: "list_boards", description: "The boards, their columns and how many tasks each holds.", takes: &[] },
+    Tool {
+        name: "list_boards",
+        description: "The boards, their columns in order, each with its state (not-started, started, done or canceled: done and canceled are finished, only done is shipped) and how many tasks it holds.",
+        takes: &[],
+    },
     Tool {
         name: "create_board",
         description: "Creates a board.",

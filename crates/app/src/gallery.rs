@@ -141,5 +141,5 @@ fn task_states(reduce_motion: bool) -> impl IntoElement {
         .child(state(DotState::Waiting, "waiting on you", "Done or stuck. Your move."))
         .child(state(DotState::Automating, "automating", "Its column\u{2019}s hooks are running. Breathes, slowly."))
         .child(state(DotState::Failed, "check failed", "A hook failed in its column. It stays there."))
-        .child(state(DotState::Done, "done", "In the last column. It goes quiet."))
+        .child(state(DotState::Done, "done", "In a done or canceled column. It goes quiet."))
 }

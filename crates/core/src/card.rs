@@ -216,6 +216,7 @@ mod tests {
             id: TaskId::parse(id).unwrap(),
             title: id.to_string(),
             state: RowState::Idle,
+            pie: crate::board::Pie::Empty,
             agents: Vec::new(),
             assignee: None,
             tags: Vec::new(),

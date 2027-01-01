@@ -194,12 +194,22 @@ A board is a folder; a task is a `.md` file with a few lines of frontmatter (§3
 changes a status by rewriting one line. It commits and syncs on its own, and says nothing while
 all is well (§12).
 
-How you work lives beside the tasks, in three more files, each opened from ⇧⌘P:
+- **Its tags are plain words** (`web`, `auth`; David, 31 December 2026, §3): on its card, quiet,
+  never a colour; a click on one shows only its tasks, and `#web` finds them in go to and search
+  (§6).
+- **Each column has a state** (David, 1 January 2027, §4): not started, started, done or
+  canceled, a small pie before its name saying which. Done and canceled are both finished and
+  quiet; only done counts as shipped.
+
+How you work lives beside the tasks, in four more files, each opened from ⇧⌘P:
 
 - `board.yml`: what runs when a task lands in a column, one line of YAML each (tests, push,
   `gh pr create`, a deploy, a message to your chat), and how its space is laid out (§9, §11).
 - `template.md`: what a new task looks like, and what it asks of its agent (§3).
 - `repos.yml`: how a task's fresh worktree gets ready before your shell starts (§5).
+- `views.yml`: how a board is seen, by tag and by person (`mine`, `#web`), the same for everyone
+  who opens the vault; `@me` is whoever looks, so a team's board seen as "mine" is each person's
+  own (David, 1 January 2027, §6 Views). ⌃1 to ⌃9 switch.
 
 Every hook and setup command asks before it first runs, until you trust it; one that changes, or
 arrives with a pull, asks again (§9, §5). The loop is oyez's; the rest is your hooks (§11).
@@ -534,9 +544,9 @@ feelings, and anything that belongs to none is cut. Each act has its title (Davi
 3. **Confidence: "Push without the flinch."** You are sure of the work before anyone else sees
    it: no half-second of doubt as the PR goes out. (Pillar 3, the foundations.)
 4. **Pride: "Look at what you shipped."** A week of finished work, laid out by day: the done
-   timeline (§6). Said plainly, the work showing it, no punchline (David, 28 December 2026: "pride
-   is not cringe"; "Not a report for anyone else. Yours." is retired). On the page, just before
-   the mantra.
+   timeline (§6), its board's done columns (canceled is finished, never shipped, §4). Said
+   plainly, the work showing it, no punchline (David, 28 December 2026: "pride is not cringe";
+   "Not a report for anyone else. Yours." is retired). On the page, just before the mantra.
 
 Then the close, the release: **"Never leave an agent waiting."**, the mantra (David, 28 December
 2026; it was "Your agents work. You decide.", §7 here).

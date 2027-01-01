@@ -271,25 +271,23 @@ pub fn lighten_task(work: &Path, board: &str, task: &TaskId) -> Vec<Result<Outco
     crate::task_folder::copies(&folder).iter().map(|copy| lighten(copy, &task.branch())).collect()
 }
 
-/// The tasks whose copies a pass looks at, by board: those in their board's last column, but for
+/// The tasks whose copies a pass looks at, by board: those in a finished column, but for
 /// `busy`'s (a space open or starting, a move's hooks, a folder following its task).
 pub fn done_tasks(vault: &Vault, busy: impl Fn(&TaskId) -> bool) -> Vec<(String, TaskId)> {
     let mut done = Vec::new();
     for board in vault.boards() {
-        let tasks = board.tasks().filter(|task| in_last_column(board, task) && !busy(&task.id));
+        let finished = board.config().finished_columns();
+        let tasks = board.tasks().filter(|task| finished.contains(&board.column_of(task)) && !busy(&task.id));
         done.extend(tasks.map(|task| (board.name().to_string(), task.id.clone())));
     }
     done
 }
 
-/// Whether `task` is still in `board`'s last column, as a pass comes to it: one moved back since
-/// the pass began is left.
+/// Whether `task` is still in a finished column of `board` (done or canceled), as a pass comes to
+/// it: one moved back since the pass began is left.
 pub fn is_done(vault: &Vault, board: &str, task: &TaskId) -> bool {
-    vault.board(board).is_some_and(|board| board.task(task).is_some_and(|task| in_last_column(board, task)))
-}
-
-fn in_last_column(board: &Board, task: &TaskSummary) -> bool {
-    board.config().done().is_some_and(|last| task.status.as_deref() == Some(last))
+    let finished = |board: &Board, task: &TaskSummary| board.config().is_finished(board.column_of(task));
+    vault.board(board).is_some_and(|board| board.task(task).is_some_and(|task| finished(board, task)))
 }
 
 #[cfg(test)]
@@ -304,12 +302,18 @@ mod tests {
             ("boards/core/open.md", "---\nstatus: shipped\n---\n"),
             ("boards/core/review.md", "---\nstatus: review\n---\n"),
             ("boards/core/odd.md", "---\nstatus: done\n---\n"),
-            ("boards/web/board.yml", "columns: [todo, done]\n"),
+            ("boards/web/board.yml", "columns: [todo, done, canceled]\n"),
             ("boards/web/page.md", "---\nstatus: done\n---\n"),
+            ("boards/web/dropped.md", "---\nstatus: canceled\n---\n"),
             ("boards/web/none.md", "---\ntitle: no status\n---\n"),
         ]);
         let done = done_tasks(&vault, |id| *id == task("open"));
-        assert_eq!(done, [("core".to_string(), task("landed")), ("web".to_string(), task("page"))]);
+        let web = |id: &str| ("web".to_string(), task(id));
+        assert_eq!(
+            done,
+            [("core".to_string(), task("landed")), web("dropped"), web("page")],
+            "canceled is finished too"
+        );
         assert!(is_done(&vault, "core", &task("open")), "busy, but done");
         assert!(!is_done(&vault, "core", &task("review")) && !is_done(&vault, "web", &task("landed")));
         assert!(!is_done(&vault, "gone", &task("page")), "no such board");

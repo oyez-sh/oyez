@@ -1,0 +1,16 @@
+# The views of this vault's boards, the same for everyone who opens it. A view shows the tasks
+# with every #tag it names, assigned to any @person it names (@me is whoever looks, @none no
+# one); with boards:, only on those boards.
+#
+# views:
+#   - name: mine
+#     show: "@me"
+#   - name: web
+#     show: "#web"
+#     boards: [oyez]
+views:
+  - name: mine
+    show: "@me"
+  - name: web
+    show: "#web @none"
+    boards: [oyez]

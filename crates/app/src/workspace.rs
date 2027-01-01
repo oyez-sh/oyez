@@ -253,6 +253,7 @@ impl Workspace {
             cx.subscribe(&board, |workspace, _, event: &RenameColumn, cx| workspace.rename_column(event, cx)),
             cx.subscribe(&board, |workspace, _, event: &DeleteColumn, cx| workspace.delete_column(&event.0, cx)),
             cx.subscribe(&board, |workspace, _, event: &crate::board::SetLayout, cx| workspace.set_layout(event, cx)),
+            cx.subscribe(&board, |workspace, _, event: &crate::board::SetState, cx| workspace.set_state(event, cx)),
             cx.subscribe_in(&board, window, |workspace, _, _: &EditBoardFile, window, cx| {
                 workspace.edit_board_file(window, cx)
             }),
@@ -2615,6 +2616,33 @@ impl Workspace {
                     },
                     cx,
                 );
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// A column's state chosen in its menu (State ▸): one line of its board's `board.yml`, or none
+    /// once its name and place say it, written off the UI thread and said in the status bar.
+    pub fn set_state(&mut self, event: &crate::board::SetState, cx: &mut Context<Self>) {
+        let Some(board) = self.board_shown(cx) else { return };
+        let root = self.model.read(cx).root().to_path_buf();
+        let (column, state) = (event.column.clone(), event.state);
+        let writing = cx.background_executor().spawn({
+            let column = column.clone();
+            async move { ops::set_state(&root, &board, &column, state) }
+        });
+        cx.spawn(async move |this, cx| {
+            let written = writing.await;
+            let _ = this.update(cx, |workspace, cx| {
+                let words = state.title();
+                let said = match written {
+                    Ok(()) => Note::Done { said: oyez_core::say!("{column} is {words} now"), failed: None },
+                    Err(why) => {
+                        Note::Done { said: oyez_core::say!("{column}'s state kept"), failed: Some(why.to_string()) }
+                    }
+                };
+                workspace.say(said, cx);
                 cx.notify();
             });
         })
@@ -6278,6 +6306,16 @@ mod tests {
             settle(cx);
             std::fs::read_to_string(vault.0.join("boards/b/board.yml"))
                 .is_ok_and(|raw| raw.contains("todo: agent-task"))
+        });
+        assert!(written, "{:?}", std::fs::read_to_string(vault.0.join("boards/b/board.yml")));
+        // A column chosen another state in its menu: one line of board.yml says it.
+        workspace.update(cx, |w, cx| {
+            let state = oyez_core::board::ColumnState::Canceled;
+            w.set_state(&crate::board::SetState { column: "done".into(), state }, cx)
+        });
+        let written = crate::test_support::until(|| {
+            settle(cx);
+            std::fs::read_to_string(vault.0.join("boards/b/board.yml")).is_ok_and(|raw| raw.contains("done: canceled"))
         });
         assert!(written, "{:?}", std::fs::read_to_string(vault.0.join("boards/b/board.yml")));
     }
