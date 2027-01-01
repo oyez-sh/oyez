@@ -28,6 +28,23 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary)}
 .vw{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--text)}.vw span{color:var(--text-secondary)}
 .mi .qq{margin-left:0;color:var(--text-secondary)}.mi .k{margin-left:auto}
 .sw{display:inline-block;position:relative;width:28px;height:16px;border-radius:8px;background:var(--border);cursor:pointer;flex:none}.sw i{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--text-secondary)}
+/* The card (oyez-card C + id, decisions.md §6 A card): drawn by the card page's own drawing. */
+.kc{position:relative;padding:12px 0;border-bottom:1px solid var(--hairline);display:grid;grid-template-columns:var(--dot) minmax(0,1fr) auto;column-gap:10px;row-gap:var(--s4);align-items:start;font-size:var(--meta);line-height:var(--line-height)}
+.kc.kc-quiet{padding:10px 0}
+.kc>.dot,.kc>.stack{grid-column:1;grid-row:1;margin-top:6px}
+.kc>.stack{height:var(--dot);display:flex;flex-direction:column;gap:var(--s4)}
+.kc .kc-t{grid-column:2;grid-row:1;font-weight:var(--semibold);color:var(--text);overflow-wrap:break-word}
+.kc .kc-t.kc-rest{color:var(--text-secondary)}
+.kc .kc-t.kc-done{color:var(--text-secondary);font-weight:var(--regular)}
+.kc .kc-av{grid-column:3;grid-row:1;width:18px;height:18px;border-radius:50%;background:var(--hairline);display:flex;align-items:center;justify-content:center;font-size:var(--meta);line-height:1;color:var(--text-secondary);object-fit:cover}
+.kc .kc-ln{grid-column:2 / 4;color:var(--text-secondary);white-space:pre}
+.kc .kc-ln.kc-id{color:var(--quiet)}
+.kc.kc-hov .kc-ln.kc-id,.kc.kc-sel .kc-ln.kc-id{color:var(--text-secondary)}
+.kc .kc-w{color:var(--text)}.kc .kc-f{color:var(--failed)}.kc .kc-b{color:var(--you);cursor:pointer}.kc .kc-tag{color:var(--quiet)}.kc .kc-q{color:var(--text-secondary)}
+.kc.kc-hov,.kc.kc-sel{margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:var(--radius);border-bottom-color:transparent}
+.kc.kc-hov{background:var(--selected)}
+.kc.kc-sel{background:var(--sheet);box-shadow:0 0 0 1px var(--border)}
+.kc .kc-tip{position:absolute;z-index:2;left:24px;top:calc(100% - 4px);white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4) var(--s8);font-size:var(--meta);color:var(--text)}
 </style>
 </head>
 <body>
@@ -56,48 +73,22 @@ input::placeholder,textarea::placeholder{color:var(--text-secondary)}
 
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">todo<span>2</span></h2><button type="button" class="ic" aria-label="todo options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in todo" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
-<article style="position: relative; padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot idle" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600">Merge the site’s board into oyez</span>
-<span class="cm"><span class="m">merge-boards · 2d ago</span><span class="t">#web</span></span>
-</article>
-<article style="position: relative; padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot idle" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600">Keys for the board’s views</span>
-<span class="cm"><span class="m">view-keys · 5h ago</span><span class="t">#app</span></span>
-</article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Merge the site’s board into oyez</span><span class="kc-ln kc-id">merge-boards</span><span class="kc-ln"><span class="kc-tag">#web</span></span></article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Keys for the board’s views</span><span class="kc-ln kc-id">view-keys</span><span class="kc-ln"><span class="kc-tag">#app</span></span></article>
 </section>
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">ongoing<span>2</span></h2><button type="button" class="ic" aria-label="ongoing options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in ongoing" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
-<article style="position: relative; padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot thinking" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600">Saved board views: tags and assignees</span>
-<span class="cm"><span class="m">saved-board-views · 4m</span><span class="t">#app</span></span>
-</article>
-<article style="position: relative; padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot thinking" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600">The site says what the app says</span>
-<span class="cm"><span class="m">site-fol… · <span class="w">testing</span> 16s</span><span class="t">#web</span></span>
-</article>
+<article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">Saved board views: tags and assignees</span><span class="kc-ln kc-id">saved-board-views</span><span class="kc-ln"><span class="kc-tag">#app</span></span></article>
+<article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">The site says what the app says</span><span class="kc-ln kc-id">site-follows-app</span><span class="kc-ln"><span class="kc-w">testing</span> 16s  <span class="kc-tag">#web</span></span></article>
 </section>
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">review<span>1</span></h2><button type="button" class="ic" aria-label="review options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in review" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
-<article style="position: relative; padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot waiting" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600">A card’s tags end its meta line</span>
-<span class="cm"><span class="m">task-tags · +412 −38 · 6m</span><span class="t">#app</span></span>
-</article>
+<article class="kc"><span class="dot waiting"></span><span class="kc-t" style="grid-column: 2 / 4">A card’s tags end its meta line</span><span class="kc-ln kc-id">task-tags</span><span class="kc-ln"><span class="kc-b">finished</span> 6m  <span class="kc-tag">#app</span></span></article>
 </section>
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">done<span>2</span></h2><button type="button" class="ic" aria-label="done options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in done" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
-<article style="position: relative; padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot done" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; color: var(--text-secondary); font-weight: 400">The site follows its repo to oyez-sh</span>
-</article>
-<article style="position: relative; padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot done" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; color: var(--text-secondary); font-weight: 400">A changelog page</span>
-</article>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done" style="grid-column: 2 / 4">The site follows its repo to oyez-sh</span><span class="kc-ln kc-id">site-follows-repo</span></article>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done" style="grid-column: 2 / 4">A changelog page</span><span class="kc-ln kc-id">changelog-page</span></article>
 </section>
 
 </div>

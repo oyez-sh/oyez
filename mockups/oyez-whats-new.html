@@ -53,6 +53,23 @@ button{font:inherit}
 .lg .t{color:var(--text)}
 h2.s{margin:56px 0 4px;font-size:14px;font-weight:var(--regular);color:var(--text)}
 @media (prefers-reduced-motion:reduce){.thinking{animation:none}}
+/* The card (oyez-card C + id, decisions.md §6 A card): drawn by the card page's own drawing. */
+.kc{position:relative;padding:12px 0;border-bottom:1px solid var(--hairline);display:grid;grid-template-columns:var(--dot) minmax(0,1fr) auto;column-gap:10px;row-gap:var(--s4);align-items:start;font-size:var(--meta);line-height:var(--line-height)}
+.kc.kc-quiet{padding:10px 0}
+.kc>.dot,.kc>.stack{grid-column:1;grid-row:1;margin-top:6px}
+.kc>.stack{height:var(--dot);display:flex;flex-direction:column;gap:var(--s4)}
+.kc .kc-t{grid-column:2;grid-row:1;font-weight:var(--semibold);color:var(--text);overflow-wrap:break-word}
+.kc .kc-t.kc-rest{color:var(--text-secondary)}
+.kc .kc-t.kc-done{color:var(--text-secondary);font-weight:var(--regular)}
+.kc .kc-av{grid-column:3;grid-row:1;width:18px;height:18px;border-radius:50%;background:var(--hairline);display:flex;align-items:center;justify-content:center;font-size:var(--meta);line-height:1;color:var(--text-secondary);object-fit:cover}
+.kc .kc-ln{grid-column:2 / 4;color:var(--text-secondary);white-space:pre}
+.kc .kc-ln.kc-id{color:var(--quiet)}
+.kc.kc-hov .kc-ln.kc-id,.kc.kc-sel .kc-ln.kc-id{color:var(--text-secondary)}
+.kc .kc-w{color:var(--text)}.kc .kc-f{color:var(--failed)}.kc .kc-b{color:var(--you);cursor:pointer}.kc .kc-tag{color:var(--quiet)}.kc .kc-q{color:var(--text-secondary)}
+.kc.kc-hov,.kc.kc-sel{margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:var(--radius);border-bottom-color:transparent}
+.kc.kc-hov{background:var(--selected)}
+.kc.kc-sel{background:var(--sheet);box-shadow:0 0 0 1px var(--border)}
+.kc .kc-tip{position:absolute;z-index:2;left:24px;top:calc(100% - 4px);white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4) var(--s8);font-size:var(--meta);color:var(--text)}
 </style>
 </head>
 <body>
@@ -80,24 +97,24 @@ h2.s{margin:56px 0 4px;font-size:14px;font-weight:var(--regular);color:var(--tex
 <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; align-items: start">
 <section>
 <div class="col"><h2>todo<span>3</span></h2></div>
-<article class="card"><span class="dot idle"></span><span class="ct">Persist pane layout per task across restarts</span><span class="cm">pane-layout · 2h ago</span></article>
-<article class="card"><span class="dot idle"></span><span class="ct">Keyboard reorder of columns</span><span class="cm">column-reorder · 1d ago</span></article>
-<article class="card"><span class="dot idle"></span><span class="ct">Empty state for a board with no columns</span><span class="cm">empty-columns · 2d ago</span></article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Persist pane layout per task across restarts</span><span class="kc-ln kc-id">pane-layout</span></article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Keyboard reorder of columns</span><span class="kc-ln kc-id">column-reorder</span></article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Empty state for a board with no columns</span><span class="kc-ln kc-id">empty-columns</span></article>
 </section>
 <section>
 <div class="col"><h2>ongoing<span>3</span></h2></div>
-<article class="card"><span class="dot thinking"></span><span class="ct">Drag tasks between columns</span><span class="cm">drag-cards · <span class="w">editing</span> 4s</span></article>
-<article class="card"><span class="dot thinking"></span><span class="ct">Scroll a wide board sideways</span><span class="cm">wide-board · <span class="w">testing</span> 16s</span></article>
-<article class="card"><span class="dot waiting"></span><span class="ct">Write tests for DragState</span><span class="cm">drag-tests · <span style="color: var(--you)">needs permission</span></span></article>
+<article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">Drag tasks between columns</span><span class="kc-ln kc-id">drag-cards</span><span class="kc-ln"><span class="kc-w">running</span> 4s</span></article>
+<article class="kc"><span class="dot thinking"></span><span class="kc-t" style="grid-column: 2 / 4">Scroll a wide board sideways</span><span class="kc-ln kc-id">wide-board</span><span class="kc-ln"><span class="kc-w">testing</span> 16s</span></article>
+<article class="kc"><span class="dot waiting"></span><span class="kc-t" style="grid-column: 2 / 4">Write tests for DragState</span><span class="kc-ln kc-id">drag-tests</span><span class="kc-ln"><span class="kc-b">needs permission</span> 1m</span></article>
 </section>
 <section>
 <div class="col"><h2>review<span>1</span></h2></div>
-<article class="card"><span class="dot idle"></span><span class="ct">Cut a long title before its column</span><span class="cm">title-cut · +46 −9 · 3h ago</span></article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Cut a long title before its column</span><span class="kc-ln kc-id">title-cut</span><span class="kc-ln">+46 −9</span></article>
 </section>
 <section>
 <div class="col"><h2>done<span>2</span></h2></div>
-<article class="card" style="padding: 10px 0"><span class="dot done"></span><span class="ct" style="color: var(--text-secondary); font-weight: 400">Reorder boards in the sidebar</span></article>
-<article class="card" style="padding: 10px 0"><span class="dot done"></span><span class="ct" style="color: var(--text-secondary); font-weight: 400">Tabs in panes</span></article>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done" style="grid-column: 2 / 4">Reorder boards in the sidebar</span><span class="kc-ln kc-id">sidebar-order</span></article>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done" style="grid-column: 2 / 4">Tabs in panes</span><span class="kc-ln kc-id">m1-8</span></article>
 </section>
 </div>
 </main>
