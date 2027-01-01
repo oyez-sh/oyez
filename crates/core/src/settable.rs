@@ -99,7 +99,7 @@ pub const SWITCHES: [Switch; 9] = [
         page: "Boards",
         section: "cards",
         title: "Show task ids on cards",
-        note: |_| Some("Under each title, in grey. Off: under the pointer and on the selected card."),
+        note: |_| Some("Under each title, in grey. Off: in its tip, under the pointer."),
         yours: None,
         on: |now| now.boards.show_ids,
         set: |now, on| now.boards.show_ids = on,
@@ -352,10 +352,7 @@ mod tests {
         assert_eq!((fold.value.as_str(), fold.choices.as_str(), fold.name.as_str()), ("off", ON_OFF, "Fold tests"));
         assert_eq!(fold.yours, None, "an agent may");
         let ids = entries.iter().find(|entry| entry.key == "boards.show_ids").unwrap();
-        assert_eq!(
-            ids.note.as_deref(),
-            Some("Under each title, in grey. Off: under the pointer and on the selected card.")
-        );
+        assert_eq!(ids.note.as_deref(), Some("Under each title, in grey. Off: in its tip, under the pointer."));
         let keys: Vec<&str> = entries.iter().map(|entry| entry.key.as_str()).collect();
         let mut unique = keys.clone();
         unique.dedup();

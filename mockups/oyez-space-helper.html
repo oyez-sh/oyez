@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oyez · a helper beside its agent</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+body{margin:0;background:var(--ground);font-family:var(--family),ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+a{color:var(--you);text-decoration:none}a:hover{color:var(--you-hover)}
+@keyframes breathe{0%,100%{opacity:var(--breath-floor)}50%{opacity:1}}
+@keyframes blink{50%{opacity:0}}
+.dot{width:var(--dot);height:var(--dot);border-radius:50%;flex:none;display:inline-block}
+.idle{box-shadow:inset 0 0 0 1px var(--idle-ring)}
+.thinking{background:var(--agent);animation:breathe var(--breath) ease-in-out infinite}
+.waiting{background:var(--you)}
+.stack{height:var(--dot);display:flex;flex-direction:column;gap:var(--s4)}
+.caret{display:inline-block;width:7px;height:14px;vertical-align:-2px;animation:blink 1.1s steps(1) infinite}
+.term{margin:0;padding:16px;font:inherit;font-size:var(--meta);line-height:1.7;color:var(--text);white-space:pre-wrap;overflow:hidden}
+.m{color:var(--text-secondary)}
+.tl{width:12px;height:12px;border-radius:50%;display:inline-block}
+.tabs{display:flex;align-items:stretch;height:34px;flex:none;background:var(--strip);border-bottom:1px solid var(--hairline);font-size:var(--meta);color:var(--text-secondary)}
+.tab{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;padding:0 14px;border-right:1px solid var(--hairline);position:relative;white-space:nowrap}
+.tab:hover{color:var(--text)}
+.tab[aria-selected=true]{color:var(--text);background:var(--ground)}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--ground)}
+.state{margin-left:auto;padding:0 16px;display:flex;align-items:center}
+.runs{color:var(--text-secondary)}
+.bar{display:flex;align-items:center;gap:4px 16px;padding:8px 16px;border-top:1px solid var(--hairline);font-size:var(--meta);white-space:nowrap;color:var(--text)}
+.bar .el{display:inline-flex;align-items:center;gap:8px}
+.goes{margin-left:auto;color:var(--text-secondary)}
+.window{display:flex;flex-direction:column;background:var(--ground);border:1px solid var(--hairline);color:var(--text);font-size:var(--body);line-height:var(--line-height)}
+.cap{margin:0 0 8px;color:var(--text-secondary)}
+.cap b{font-weight:var(--regular);color:var(--text)}
+.row{display:flex;gap:24px;margin-bottom:40px}
+.row>div{flex:1;min-width:0}
+
+/* the card, as oyez-card draws it */
+.card{position:relative;padding:12px 0;border-bottom:1px solid var(--hairline);display:grid;grid-template-columns:var(--dot) minmax(0,1fr) auto;column-gap:10px;row-gap:var(--s4);align-items:start;font-size:var(--meta);color:var(--text)}
+.card>.dot,.card>.stack{grid-column:1;grid-row:1;margin-top:6px}
+.card .ct{grid-column:2;grid-row:1;font-weight:var(--semibold);color:var(--text)}
+.card .av{grid-column:3;grid-row:1;width:18px;height:18px;border-radius:50%;object-fit:cover}
+.card .ln{grid-column:2 / 4;color:var(--text-secondary);white-space:pre}
+.card .ln.id{color:var(--quiet)}
+.card .b{color:var(--you)}
+.card.hov{margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:var(--radius);border-bottom-color:transparent;background:var(--selected)}
+.card.hov .ln.id{color:var(--text-secondary)}
+.tip{position:absolute;z-index:2;left:24px;top:calc(100% - 4px);white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4) var(--s8);font-size:var(--meta);color:var(--text)}
+.cell{width:300px}
+.cell:has(.tip) .card{margin-bottom:40px}
+@media (prefers-reduced-motion:reduce){.thinking,.caret{animation:none}}
+</style>
+</head>
+<body>
+<div style="width: 1440px; height: 900px; display: flex; flex-direction: column; background: var(--ground); color: var(--text); font-size: var(--body); line-height: var(--line-height)">
+<header style="height: 40px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--hairline); font-size: var(--meta)"><span aria-hidden="true" style="display: flex; gap: 8px"><span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span><span class="tl" style="background: #28c840"></span></span><span style="width: 4px"></span><span style="display: flex; gap: 12px; margin-left: 4px"><a href="oyez-board.html" style="color: var(--text-secondary)">web</a><span aria-hidden="true" style="color: var(--quiet)">/</span><span>Fix token refresh race</span></span></header>
+<div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--hairline); min-height: 0">
+
+<section style="display: flex; flex-direction: column; background: var(--ground); min-height: 0">
+<div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="true"><span class="dot thinking"></span>tamo<span class="runs">claude</span></button><button type="button" role="tab" class="tab" aria-selected="false">doka</button><span class="state">thinking</span></div>
+<pre class="term" style="flex: 1; min-height: 0"><span class="m">$</span> claude
+
+<span style="color: var(--text-secondary)">›</span> have codex review the fix while you write the race test
+
+<span class="draft" data-draft="start_agent: a connected agent beside the caller, told its prompt, asked each time"><span class="m">oyez</span> start_agent  codex · reviewer
+<span class="m">        started Codex in rizu, beside you: wait_for_agent rizu
+        waits for its turn to end</span></span>
+
+Codex reviews the diff in rizu. Meanwhile, the test that
+races two refreshes on one session.
+
+<span class="m">edit</span>   tests/refresh_race.rs  <span class="m">+61</span>
+<span class="m">oyez</span> run  cargo test auth::refresh
+<span class="m">        fabu, ok · 6.2s</span>
+
+<span class="draft" data-draft="wait_for_agent: 60 s at most, then still working with its command, so the caller gets on and asks again"><span class="m">oyez</span> wait_for_agent  rizu
+<span class="m">        rizu still working · 1m 00s · running git diff main</span></span>
+
+Still reviewing. The test passes on the fix and fails on
+main, as it should.
+
+<span style="color: var(--agent)">thinking</span> <span class="caret" style="background: var(--agent)"></span></pre>
+</section>
+
+<section style="display: flex; flex-direction: column; background: var(--ground); opacity: .65; min-height: 0">
+<div class="tabs" role="tablist"><button type="button" role="tab" class="tab" aria-selected="false">zivo</button><button type="button" role="tab" class="tab draft" data-draft="the helper: its handle, the name its caller gave it in grey, its own dot" aria-selected="true"><span class="dot thinking"></span>rizu<span class="runs">reviewer</span></button><span class="state">thinking</span></div>
+<pre class="term" style="flex: 1; min-height: 0"><span class="m">$</span> codex 'Review the fix on task/fix-auth against main: the
+  refresh race in src/auth/refresh.rs. Say what is wrong, most
+  serious first, with file and line. Change nothing.'
+
+<span class="m">&gt;_ OpenAI Codex · gpt-5.5 high · ~/oyez/work/web/fix-auth/web</span>
+
+<span class="m">•</span> Ran git diff main -- src/auth
+<span class="m">•</span> Explored src/auth/refresh.rs, src/auth/session.rs
+
+The lock now guards the refresh, but the expiry is read
+before it is taken: two callers can both see an expired
+token and both refresh. Checking whether session.rs
+reads it again under the lock.
+
+<span class="m">•</span> Running git diff main -- src/auth/session.rs
+
+<span style="color: var(--agent)">working</span> <span class="m">· 1m 04s</span></pre>
+</section>
+
+</div>
+<footer class="bar">
+<span class="el"><span class="dot thinking"></span>2 agents working</span>
+<span class="goes draft" data-draft="the note create_and_start_task already says, 5 s: who started which agent, where">Claude Code started Codex in rizu</span>
+</footer>
+</div>
+
+<div style="box-sizing: border-box; width: 1440px; padding: 64px 48px 80px; border-top: 1px solid var(--hairline); color: var(--text-secondary); font-size: var(--meta); line-height: 1.6">
+<p style="margin: 0 0 4px; font-size: var(--body); color: var(--text)">a helper beside its agent</p>
+<p style="margin: 0 0 32px; max-width: 760px">An agent you ask starts another beside it (a <b style="font-weight: var(--regular); color: var(--text)">helper</b>), hands it work and waits for its turn to end. The helper is a pane like any other: its handle, its dot, yours to type into or close. Its question or permission is yours, always. Its turn over is its caller's to read: quiet while the caller works, read once the wait hands it back, blue if the caller stops without reading it. Plan: <span style="color: var(--text)">docs/plans/agents-start-helpers.md</span>.</p>
+
+<p class="cap">the helper's tab through its life, in the pane next to its caller's</p>
+<div class="row">
+<div><div class="window"><div class="tabs" role="tablist" style="border-bottom: 0"><button type="button" role="tab" class="tab" aria-selected="true">rizu<span class="runs">reviewer</span></button></div></div><p class="cap" style="margin: 8px 0 0">started: its hooks not heard yet, no dot</p></div>
+<div><div class="window"><div class="tabs" role="tablist" style="border-bottom: 0"><button type="button" role="tab" class="tab" aria-selected="true"><span class="dot thinking"></span>rizu<span class="runs">reviewer</span></button><span class="state">thinking</span></div></div><p class="cap" style="margin: 8px 0 0">working</p></div>
+<div><div class="window"><div class="tabs" role="tablist" style="border-bottom: 0"><button type="button" role="tab" class="tab" aria-selected="true"><span class="dot waiting"></span>rizu<span class="runs">reviewer</span></button><span class="state">needs permission</span></div></div><p class="cap" style="margin: 8px 0 0">a permission: <b>yours</b>, blue, a banner</p></div>
+</div>
+<div class="row">
+<div><div class="window"><div class="tabs draft" data-draft="a helper's turn over while its caller works: quiet, its caller's to read" role="tablist" style="border-bottom: 0"><button type="button" role="tab" class="tab" aria-selected="true"><span class="dot idle"></span>rizu<span class="runs">reviewer</span></button><span class="state" style="color: var(--text-secondary)">done</span></div></div><p class="cap" style="margin: 8px 0 0">turn over, caller at work or read by its wait: quiet</p></div>
+<div><div class="window"><div class="tabs" role="tablist" style="border-bottom: 0"><button type="button" role="tab" class="tab" aria-selected="true" style="color: var(--text)"><span class="dot waiting"></span>rizu<span class="runs">reviewer</span></button><span class="state">done</span></div></div><p class="cap" style="margin: 8px 0 0">caller stopped without reading it: <b>yours</b>, as any turn over</p></div>
+<div><div class="window"><div class="tabs" role="tablist" style="border-bottom: 0"><button type="button" role="tab" class="tab" aria-selected="true">rizu</button></div></div><p class="cap" style="margin: 8px 0 0">its agent exited: a shell, the handle alone</p></div>
+</div>
+
+<p class="cap">what the caller hears from <b>wait_for_agent</b>, each in its own pane</p>
+<div class="window draft" data-draft="the wait's answers: turn over with its last message, waits on the person, still working, still starting" style="width: 1040px; margin-bottom: 40px"><pre class="term"><span class="m">oyez</span> wait_for_agent  rizu
+<span class="m">        rizu's turn is over · 3m 12s</span>
+<span class="m">        1. src/auth/refresh.rs:41  the expiry is read before the lock;
+           read it again once the lock is held.
+        2. tests/refresh_race.rs:18  sleeps 50 ms to force the race;
+           a barrier makes it certain.</span>
+
+<span class="m">oyez</span> wait_for_agent  rizu
+<span class="m">        rizu waits on the person: needs permission (Allow cargo test
+        auth::?). Tell them; it goes on once they answer, then wait again.</span>
+
+Codex in rizu is asking to run cargo test auth::. Answer it there
+and I will carry on.
+
+<span class="m">oyez</span> wait_for_agent  rizu
+<span class="m">        rizu still starting · 40s: it may be asking the person something
+        on screen; read_pane rizu shows it</span></pre></div>
+
+<p class="cap">and what it sends back, once the helper's turn is over</p>
+<div class="window draft" data-draft="send_to_agent: only to a helper it started, only once its turn is over" style="width: 1040px; margin-bottom: 40px"><pre class="term"><span class="m">oyez</span> send_to_agent  rizu  "Fixed both: the expiry is read again under ..."
+<span class="m">        sent to rizu: wait_for_agent rizu waits for its answer</span>
+
+<span class="m">oyez</span> send_to_agent  rizu  "..."
+<span class="m">        rizu is working: wait_for_agent rizu, then send</span></pre></div>
+
+<p class="cap">its refusals, each a way on</p>
+<div class="window draft" data-draft="the limits: one level, three a task, connected agents only" style="width: 1040px; margin-bottom: 40px"><pre class="term"><span class="m">oyez</span> start_agent  gemini
+<span class="m">        gemini is not connected in oyez; these are: claude, claude:personal, codex</span>
+
+<span class="m">oyez</span> start_agent  claude
+<span class="m">        fix-auth has 3 helpers already (rizu, doka, fabu): close one with
+        close_pane first</span>
+
+<span class="m">oyez</span> start_agent  codex <span class="m">(from rizu)</span>
+<span class="m">        rizu was started by another agent, so it starts none of its own</span></pre></div>
+
+<p class="cap">on the board: nothing new, the card stacks a dot for each agent, waiting on you first</p>
+<div class="row" style="width: 1040px">
+<div class="cell"><article class="card hov"><span class="stack"><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="ct">Fix token refresh race</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln id">fix-auth</span><span class="tip">2 agents</span></article><p class="cap" style="margin: 8px 0 0">both at work, under the pointer</p></div>
+<div class="cell"><article class="card"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span></span><span class="ct">Fix token refresh race</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln id">fix-auth</span><span class="ln"><span class="b">needs permission</span> 1m</span></article><p class="cap" style="margin: 8px 0 0">the helper asks you</p></div>
+<div class="cell"><article class="card"><span class="dot thinking"></span><span class="ct">Fix token refresh race</span><img class="av" src="avatars/david.jpg" alt="xd4v"><span class="ln id">fix-auth</span></article><p class="cap" style="margin: 8px 0 0">the helper done, its caller at work</p></div>
+</div>
+</div>
+</body>
+</html>

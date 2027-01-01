@@ -160,7 +160,7 @@ pub fn title_lines(title: &str, chars: usize) -> usize {
     lines
 }
 
-/// What a card's tip says, under the pointer and on the selected card: which hook failed, where
+/// What a card's tip says, under the pointer (never for being selected): which hook failed, where
 /// and when; its id, when the card does not show it; then what the card leaves out (what its line
 /// had no room for, how many agents, how long one has thought, its age).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
