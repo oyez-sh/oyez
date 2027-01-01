@@ -108,6 +108,19 @@ pub fn lock(path: &Path) -> io::Result<File> {
     }
 }
 
+/// Takes an exclusive lock beside `file` (`.<name>.lock`, made with its folder when missing),
+/// held until the returned `File` is dropped: for a file replaced whole on each write
+/// (`write_atomic`), whose own lock a rename would let go. oyez's writers of it take it around a
+/// read and its write, so two never both start from the same version.
+pub fn lock_beside(file: &Path) -> io::Result<File> {
+    let folder = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(folder)?;
+    let name = file.file_name().map_or_else(|| "file".into(), |name| name.to_string_lossy());
+    let lock = folder.join(format!(".{name}.lock"));
+    fs::OpenOptions::new().create(true).append(true).open(&lock)?;
+    self::lock(&lock)
+}
+
 #[cfg(unix)]
 fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;

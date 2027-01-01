@@ -269,12 +269,7 @@ pub fn remember(path: &Path, vault: &Path, name: Option<&str>) -> Result<(), Sta
 /// (`.settings.json.lock`) all the while: writers at once (a vault added as a switch flips) each
 /// start from what the last one wrote. A file that cannot be read is left alone.
 fn change(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<(), StateFileError> {
-    let folder = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder).map_err(StateFileError::Io)?;
-    let name = path.file_name().map_or_else(|| "settings".into(), |name| name.to_string_lossy());
-    let lock = folder.join(format!(".{name}.lock"));
-    std::fs::OpenOptions::new().create(true).append(true).open(&lock).map_err(StateFileError::Io)?;
-    let _held = crate::fs::lock(&lock).map_err(StateFileError::Io)?;
+    let _held = crate::fs::lock_beside(path).map_err(StateFileError::Io)?;
     let mut settings = load(path)?;
     change(&mut settings);
     save(path, &settings)
