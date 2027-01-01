@@ -617,6 +617,67 @@ fn status_reaches_the_app_that_owns_the_pane() {
     let _ = fs::remove_dir_all(dir);
 }
 
+#[test]
+fn settings_are_read_and_set_through_the_app() {
+    use oyez_core::protocol::{Refusal, Reply, Request};
+    use oyez_core::settable::{self, Switches};
+    use oyez_core::socket;
+
+    let dir = socket_dir("settings");
+    let path = dir.join("oyez.sock");
+    let env = [("OYEZ_SOCKET", path.to_str().unwrap())];
+    let settings = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_oyez"));
+        command.arg("settings").args(args);
+        for name in ["TASK_ID", "OYEZ_PANE", "OYEZ_SOCKET", "OYEZ_VAULT", "OYEZ_SECRET"] {
+            command.env_remove(name);
+        }
+        let out = command.envs(env.iter().copied()).output().unwrap();
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        (out.status.code().unwrap(), text(out.stdout), text(out.stderr))
+    };
+    let (code, _, err) = settings(&[]);
+    assert!(code == 1 && err.contains("oyez is not running"), "{err}");
+
+    let listed = settable::to_json(&settable::switches(&Switches::default())).to_string();
+    let listener = socket::listen(&path).unwrap();
+    let app = std::thread::spawn(move || {
+        let said = |text: &str| Ok(Reply::Said { text: text.into() });
+        let answers = [
+            said(&listed),
+            said(&listed),
+            said(&listed),
+            said(&listed),
+            said("turned off Fold tests"),
+            Err(Refusal::failed("Agents open panes is yours to change, in Settings \u{203a} Agents")),
+        ];
+        let mut heard = Vec::new();
+        for answer in answers {
+            let mut stream = listener.accept().unwrap();
+            heard.push(socket::read_request(&mut stream).unwrap().request);
+            socket::answer(&mut stream, &answer).unwrap();
+        }
+        heard
+    });
+    let (code, out, _) = settings(&[]);
+    assert_eq!(code, 0);
+    assert_eq!(out.lines().count(), settable::SWITCHES.len(), "{out}");
+    assert!(out.contains("boards.fold_tests") && out.contains("Fold tests"), "{out}");
+    let (code, out, _) = settings(&["list", "agents"]);
+    assert_eq!((code, out.lines().count()), (0, 2), "{out}");
+    let (code, out, _) = settings(&["get", "boards.show_ids"]);
+    assert_eq!((code, out.as_str()), (0, "on\n"), "its value alone");
+    let (code, _, err) = settings(&["get", "boards"]);
+    assert!(code == 1 && err.contains("`boards`"), "a page is no setting: {err}");
+    let (code, out, _) = settings(&["set", "boards.fold_tests", "off"]);
+    assert_eq!((code, out.as_str()), (0, "turned off Fold tests\n"));
+    let (code, _, err) = settings(&["set", "agents.open_panes", "off"]);
+    assert!(code == 1 && err.contains("Settings \u{203a} Agents"), "{err}");
+    let heard = app.join().unwrap();
+    assert_eq!(heard[4], Request::Set { key: "boards.fold_tests".into(), value: "off".into() });
+    let _ = fs::remove_dir_all(dir);
+}
+
 /// Runs `oyez send <args>` as a column's hook would, with only `env` of oyez's variables set:
 /// (exit code, stdout, stderr).
 fn send(env: &[(&str, &str)], args: &[&str]) -> (i32, String, String) {

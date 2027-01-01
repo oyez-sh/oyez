@@ -73,7 +73,7 @@ const NAME: (&str, &str, &str, bool) = (
     false,
 );
 
-pub(crate) const TOOLS: [Tool; 9] = [
+pub(crate) const TOOLS: [Tool; 11] = [
     Tool {
         name: "run",
         description: "Runs a shell command in a pane the person can see, next to yours: use it for anything \
@@ -160,6 +160,28 @@ pub(crate) const TOOLS: [Tool; 9] = [
                       person. Refused while the task's hooks run.",
         takes: &[TASK],
     },
+    Tool {
+        name: "get_settings",
+        description: "This Mac's oyez settings, the ones in its Settings window: each its key, value, what it \
+                      takes and what it does. A shortcut is keys.<command>, its keys in GPUI's notation \
+                      (cmd-shift-k). Those marked only_you are the person's to change, in Settings.",
+        takes: &[("key", "string", "Only this setting (`boards.fold_tests`), or a page's (`boards`, `keys`).", false)],
+    },
+    Tool {
+        name: "update_settings",
+        description: "Changes one of this Mac's oyez settings when the person asks, as its switch or shortcut \
+                      in Settings would, at once; the person sees it said, with undo. Never what limits agents: \
+                      those are refused, saying where the person changes them.",
+        takes: &[
+            ("key", "string", "The setting, as get_settings names it (`keys.ClearPane`).", true),
+            (
+                "value",
+                "string",
+                "Its new value: on or off for a switch; for a shortcut its keys (`cmd-k`), or default.",
+                true,
+            ),
+        ],
+    },
 ];
 
 /// Calls a live tool: what the app said, or why it could not be done.
@@ -171,6 +193,21 @@ pub(crate) fn call(name: &str, arguments: &Json, here: Option<&str>, app: Option
     let request = match name {
         "open_space" => Request::OpenSpace { task: task(arg(arguments, "task")?)? },
         "clear_checks" => Request::ClearChecks { task: task(arg(arguments, "task")?)? },
+        "get_settings" => {
+            let listed = ask(app, Request::Settings, name)?;
+            let picked =
+                oyez_core::settable::pick(oyez_core::settable::from_json(&listed)?, arg(arguments, "key")?.as_deref())?;
+            return Ok(oyez_core::settable::to_json(&picked).to_string());
+        }
+        "update_settings" => {
+            let key = arg(arguments, "key")?.ok_or_else(|| say!("`key` is required"))?;
+            // A switch given as true or false is on or off.
+            let value = match arguments.get("value") {
+                Some(Json::Bool(on)) => oyez_core::settable::on_off(*on).to_string(),
+                _ => arg(arguments, "value")?.ok_or_else(|| say!("`value` is required"))?,
+            };
+            Request::Set { key, value }
+        }
         _ => {
             let (task, caller) = from_pane(here, app)?;
             match name {

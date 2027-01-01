@@ -247,7 +247,7 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
             let name = repo.rsplit('/').next().unwrap_or(repo);
             div().text_color(colour::TEXT_SECONDARY).child(SharedString::from(format!("cloning {name}\u{2026}")))
         });
-        let noted = workspace.read(cx).note().cloned().and_then(note_element);
+        let noted = workspace.read(cx).note().cloned().and_then(|note| note_element(note, &workspace));
         let synced = committer.read(cx).said().and_then(|said| sync_element(said, &workspace));
         // In a space: its worktrees' branches, and how they stand (`task/x · 2 ahead · 1 behind main`).
         let here = workspace.read(cx).current().task().cloned();
@@ -455,9 +455,30 @@ fn stopped_notice(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Opt
 /// What was just done, at the status bar's right, in grey: done (`export-md deleted`), or
 /// copied (`copied`, then what, in the text's tone, `oyez-pane-names`). One with what did not
 /// happen is a notice (`note_notice`).
-fn note_element(note: Note) -> Option<gpui::AnyElement> {
+fn note_element(note: Note, workspace: &Entity<Workspace>) -> Option<gpui::AnyElement> {
     let right = div().ml_auto().flex().items_center().gap(px(layout::STATUS_NOTE_GAP));
     match note {
+        // A setting changed from outside Settings: what, in grey, then undo, in blue.
+        Note::Set { said, .. } => {
+            let workspace = workspace.clone();
+            let undo = div()
+                .id("setting-set-undo")
+                .debug_selector(|| "setting-set-undo".into())
+                .cursor_pointer()
+                .text_color(colour::YOU)
+                .hover(|link| link.text_color(colour::YOU_HOVER))
+                .on_click(move |_, _, cx| workspace.update(cx, |w, cx| w.undo_set(cx)))
+                .child("undo");
+            Some(
+                right
+                    .debug_selector(|| "setting-set".into())
+                    .gap(px(layout::STATUS_BAR_GAP))
+                    .child(div().text_color(colour::TEXT_SECONDARY).child(said))
+                    .child(div().text_color(colour::QUIET).child("\u{b7}"))
+                    .child(undo)
+                    .into_any_element(),
+            )
+        }
         Note::Done { said, failed: None } => Some(
             right
                 .debug_selector(|| "delete-done".into())
@@ -501,7 +522,7 @@ fn note_notice(note: Note, workspace: &Entity<Workspace>, cx: &App) -> Option<No
             let notice = Notice::new("delete-failed", Trouble::new(words)).action(Action::new("Try again", again));
             Some(about(notice, workspace, &task, |here| About::Task { here }, cx))
         }
-        Note::Done { failed: None, .. } | Note::Copied { .. } => None,
+        Note::Done { failed: None, .. } | Note::Copied { .. } | Note::Set { .. } => None,
     }
 }
 
@@ -3148,6 +3169,85 @@ mod tests {
         assert_eq!(counts(&here, cx), (0, 0), "not in the vault shown, its task of the same name");
         let said = cx.update(|_, cx| agents_said(&here, cx));
         assert_eq!(said, (None, None), "the status bar counts the vault shown");
+    }
+
+    #[gpui::test]
+    fn an_agent_s_change_to_a_setting_is_said_once_by_its_name_and_undone_from_the_status_bar(cx: &mut TestAppContext) {
+        use crate::workspace::Note;
+        use oyez_core::protocol::{Reply, Request, Sent};
+        use oyez_core::space::PaneId;
+        let vault = TempDir::vault(FILES);
+        let kept = TempDir::new();
+        let file = kept.0.join("settings.json");
+        cx.update(|cx| {
+            gpui_base::init(cx);
+            let bindings = crate::keymap::key_bindings(crate::command_action, cx);
+            cx.bind_keys(bindings);
+            crate::prefs::know(oyez_core::settings::Boards::default(), Some(file.clone()), cx);
+        });
+        let dir = crate::test_support::SocketDir::new();
+        let socket = crate::socket_server::AppSocket::start(&dir.socket()).unwrap();
+        cx.update(|cx| crate::agents_model::serve(&socket, cx));
+        let cx = open(cx, &vault);
+        // Claude Code, in pane 0 of `two`, with its pane's secret.
+        let two = TaskId::parse("two").unwrap();
+        let agents = vault_agents(cx);
+        agents.update(cx, |agents, cx| {
+            agents.opened(&two, PaneId(0));
+            let detail = oyez_core::agents::Detail { harness: Some("claude".into()), ..Default::default() };
+            let now = std::time::SystemTime::now();
+            agents.report_with(&two, PaneId(0), oyez_core::agents::Report::Working, detail, now, cx).unwrap();
+        });
+        let root = vault.0.canonicalize().unwrap();
+        let origin = oyez_core::callers::Origin { vault: Some(root), task: Some(two), pane: Some(PaneId(0)) };
+        let pass = socket.admit(origin);
+        let secret = oyez_core::callers::Secret::parse(&pass.env().1);
+        let path = dir.socket();
+        let ask = |cx: &mut VisualTestContext, request: Request| {
+            let (path, sent) = (path.clone(), Sent { vault: None, secret, request });
+            let call = std::thread::spawn(move || oyez_core::socket::call(&path, &sent, crate::test_support::HANG));
+            while !call.is_finished() {
+                cx.run_until_parked();
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            redraw(cx);
+            call.join().unwrap().unwrap()
+        };
+        let set = || Request::Set { key: "boards.fold_tests".into(), value: "off".into() };
+        assert_eq!(ask(cx, set()), Ok(Reply::Said { text: "turned off Fold tests".into() }), "the agent hears it");
+        let Ok(Reply::Said { text: listed }) = ask(cx, Request::Settings) else { panic!("listed") };
+        let listed = oyez_core::settable::from_json(&listed).unwrap();
+        assert!(listed.iter().any(|entry| entry.key == "boards.fold_tests" && entry.value == "off"), "at once");
+        assert!(listed.iter().any(|entry| entry.key == "keys.ClearPane"), "the shortcuts too");
+        let said = |cx: &mut VisualTestContext| shown_workspace(cx).read_with(cx, |w, _| w.note().cloned());
+        let note = Note::Set {
+            said: "Claude Code turned off Fold tests".into(),
+            key: "boards.fold_tests".into(),
+            was: "on".into(),
+        };
+        assert_eq!(said(cx), Some(note.clone()), "by its name");
+        assert!(bounds(cx, "setting-set").is_some() && bounds(cx, "setting-set-undo").is_some(), "in the status bar");
+        let again = ask(cx, set());
+        assert_eq!(again, Ok(Reply::Said { text: "boards.fold_tests is off already: nothing changed".into() }));
+        assert_eq!(said(cx), Some(note), "said once");
+        let undo = bounds(cx, "setting-set-undo").unwrap().center();
+        cx.simulate_click(undo, Modifiers::default());
+        redraw(cx);
+        assert!(cx.update(|_, cx| crate::prefs::boards(cx)).fold_tests, "undone");
+        assert!(bounds(cx, "setting-set").is_none(), "and no longer said");
+        // Undo when what it had is another's since: said, and nothing changes.
+        let split = Request::Set { key: "keys.SplitRight".into(), value: "cmd-shift-s".into() };
+        assert!(matches!(ask(cx, split), Ok(Reply::Said { .. })));
+        cx.update(|_, cx| crate::agent_settings::apply("keys.SplitDown", "cmd-d", cx)).unwrap();
+        let undo = bounds(cx, "setting-set-undo").unwrap().center();
+        cx.simulate_click(undo, Modifiers::default());
+        redraw(cx);
+        let Some(Note::Done { said, failed: Some(why) }) = said(cx) else { panic!("said why: {:?}", said(cx)) };
+        assert_eq!(said, "keys.SplitRight not set back");
+        assert!(why.contains("Split down"), "{why}");
+        assert!(crate::keymap::chosen().contains(&(crate::keymap::Command::SplitRight, "cmd-shift-s".into())));
+        crate::keymap::choose(Vec::new());
+        drop(pass);
     }
 
     #[gpui::test]

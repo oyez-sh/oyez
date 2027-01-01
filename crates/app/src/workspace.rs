@@ -98,6 +98,13 @@ pub enum Note {
         file: String,
         why: String,
     },
+    /// A setting an agent or `oyez settings` changed (`Claude Code turned off Fold tests`), in
+    /// grey, with undo: `key` set back to what it `was`.
+    Set {
+        said: String,
+        key: String,
+        was: String,
+    },
 }
 
 pub struct Workspace {
@@ -1600,7 +1607,11 @@ impl Workspace {
             | Request::Start { task, .. }
             | Request::OpenSpace { task }
             | Request::ClearChecks { task } => task.clone(),
-            Request::Ping | Request::Status { .. } | Request::Wrote { .. } => {
+            Request::Ping
+            | Request::Status { .. }
+            | Request::Wrote { .. }
+            | Request::Settings
+            | Request::Set { .. } => {
                 return answer(Err(Refusal::new(Code::Unknown, oyez_core::say!("not a request of a task's space"))));
             }
         };
@@ -1692,7 +1703,9 @@ impl Workspace {
             | Request::ClearChecks { .. }
             | Request::Ping
             | Request::Status { .. }
-            | Request::Wrote { .. } => {
+            | Request::Wrote { .. }
+            | Request::Settings
+            | Request::Set { .. } => {
                 unreachable!("answered above")
             }
         });
@@ -1998,7 +2011,7 @@ impl Workspace {
     /// moment; one with what did not happen stays until you go elsewhere, and a delete that
     /// failed until its retry.
     fn say(&mut self, note: Note, cx: &mut Context<Self>) {
-        let tells = matches!(note, Note::Copied { .. } | Note::Done { failed: None, .. });
+        let tells = matches!(note, Note::Copied { .. } | Note::Done { failed: None, .. } | Note::Set { .. });
         self.note = Some(note);
         self.note_going = tells.then(|| {
             cx.spawn(async move |this, cx| {
@@ -2009,6 +2022,24 @@ impl Workspace {
                 });
             })
         });
+    }
+
+    /// Says a setting changed from outside Settings (`agent_settings::set`), with undo while it
+    /// shows.
+    pub fn said_set(&mut self, said: String, key: String, was: String, cx: &mut Context<Self>) {
+        self.say(Note::Set { said, key, was }, cx);
+        cx.notify();
+    }
+
+    /// Undo, on the setting the status bar says changed: set back as it was, and no longer said;
+    /// what cannot be (its keys taken meanwhile) said instead.
+    pub fn undo_set(&mut self, cx: &mut Context<Self>) {
+        let Some(Note::Set { key, was, .. }) = self.note.clone() else { return };
+        match crate::agent_settings::apply(&key, &was, cx) {
+            Ok(_) => (self.note, self.note_going) = (None, None),
+            Err(why) => self.say(Note::Done { said: oyez_core::say!("{key} not set back"), failed: Some(why) }, cx),
+        }
+        cx.notify();
     }
 
     /// A pass keeping task folders light (`docs/plans/light-task-folders.md`): each done task's

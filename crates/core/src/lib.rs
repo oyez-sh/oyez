@@ -77,6 +77,7 @@ pub mod runs;
 pub mod samples;
 pub mod search;
 pub mod selection;
+pub mod settable;
 pub mod settings;
 pub mod setup;
 pub mod shell;

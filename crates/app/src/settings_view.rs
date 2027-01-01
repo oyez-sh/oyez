@@ -1,7 +1,8 @@
 //! Settings (decisions.md §6 Settings, `mockups/oyez-settings-agents.html`,
 //! `oyez-settings-boards`), with the tabs that work: Agents and Boards. Each agent's profile
 //! connects with a click: its hooks merged into its own config, backed up first, taken out exactly
-//! on disconnect (`docs/plans/connecting-agents.md`). Boards' switches apply at once (`prefs`).
+//! on disconnect (`docs/plans/connecting-agents.md`). Switches apply at once (`prefs`), drawn from
+//! `settable::SWITCHES`, which an agent reads and sets too (`agent_settings`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use gpui::{
     WindowOptions, div, point, prelude::FluentBuilder, px, size,
 };
 use oyez_core::connect::{self, Found, Harness, Hooked, Profile, listing};
-use oyez_core::settings::Boards;
+use oyez_core::settable::SWITCHES;
 use oyez_core::words::Trouble;
 
 use crate::chrome::Chrome;
@@ -598,79 +599,6 @@ fn hook_lines(lines: Vec<(String, String)>) -> Div {
     div().flex().flex_col().gap(px(layout::HOOK_LINE_GAP)).text_size(px(text::META)).children(lines)
 }
 
-/// A switch of Settings › Boards: what it says, and the setting it shows and flips.
-struct Switch {
-    id: &'static str,
-    title: &'static str,
-    note: Option<&'static str>,
-    on: fn(&Boards) -> bool,
-    flip: fn(&mut Boards),
-}
-
-/// Settings › Boards, section by section (`oyez-settings-boards`).
-const BOARDS: [(&str, &[Switch]); 3] = [
-    (
-        "cards",
-        &[Switch {
-            id: "show-ids",
-            title: "Show task ids on cards",
-            note: Some("Under each title, in grey. Off: in its tip, under the pointer."),
-            on: |boards| boards.show_ids,
-            flip: |boards| boards.show_ids = !boards.show_ids,
-        }],
-    ),
-    (
-        "status changes",
-        &[
-            Switch {
-                id: "confirm-hooks",
-                title: "Confirm before hooks run",
-                note: Some(
-                    "Lists the hooks a move will run and asks first. Off: they just run. A failing hook still stops \
-                     the move.",
-                ),
-                on: |boards| boards.confirm_hooks,
-                flip: |boards| boards.confirm_hooks = !boards.confirm_hooks,
-            },
-            Switch {
-                id: "open-layout",
-                title: "Open the column\u{2019}s layout when a task arrives",
-                note: Some(
-                    "Review opens the task file and the diff side by side. Set per column from its \u{b7}\u{b7}\u{b7} menu.",
-                ),
-                on: |boards| boards.open_layout,
-                flip: |boards| boards.open_layout = !boards.open_layout,
-            },
-        ],
-    ),
-    (
-        "diff",
-        &[
-            Switch {
-                id: "since-you-looked",
-                title: "Open on what changed since you looked",
-                note: Some("Off: on the whole branch. The diff\u{2019}s header switches between them either way."),
-                on: |boards| boards.since_you_looked,
-                flip: |boards| boards.since_you_looked = !boards.since_you_looked,
-            },
-            Switch {
-                id: "fold-tests",
-                title: "Fold tests",
-                note: None,
-                on: |boards| boards.fold_tests,
-                flip: |boards| boards.fold_tests = !boards.fold_tests,
-            },
-            Switch {
-                id: "fold-generated",
-                title: "Fold generated files and lockfiles",
-                note: None,
-                on: |boards| boards.fold_generated,
-                flip: |boards| boards.fold_generated = !boards.fold_generated,
-            },
-        ],
-    ),
-];
-
 /// A section's heading, over a hairline.
 fn heading(words: &'static str) -> Div {
     div()
@@ -708,20 +636,6 @@ fn setting(id: &'static str, title: &'static str, note: Option<&'static str>, co
     setting_with(id, title, note.map(|note| note.into_any_element()), control)
 }
 
-/// The note under Check for updates automatically: on, what oyez sends; off, what you may miss.
-fn check_updates_note(on: bool) -> &'static str {
-    match on {
-        true => {
-            "oyez looks for a new version at launch, then every hour. Once a day it sends the version you run, \
-                 and nothing else."
-        }
-        false => {
-            "oyez does not look for new versions on its own, so you may miss a security fix. Check for \
-                  updates, in the oyez menu, still looks."
-        }
-    }
-}
-
 /// `setting`, its note any text: one with a command in it shows the command as one.
 fn setting_with(id: &'static str, title: &'static str, note: Option<gpui::AnyElement>, control: Div) -> Stateful<Div> {
     let line = div()
@@ -748,6 +662,20 @@ fn setting_with(id: &'static str, title: &'static str, note: Option<gpui::AnyEle
         .gap(px(layout::SETTING_NOTE_GAP))
         .child(line)
         .children(note)
+}
+
+/// A switch of Settings, by its key (`settable::SWITCHES`): its title, its note as it stands, and
+/// a click that flips it at once.
+fn switch_row<V: 'static>(key: &'static str, cx: &mut Context<V>) -> Stateful<Div> {
+    let Some(switch_) = oyez_core::settable::switch(key) else { unreachable!("{key} is a switch") };
+    let on = (switch_.on)(&crate::prefs::switches(cx));
+    let (get, set) = (switch_.on, switch_.set);
+    setting(switch_.id, switch_.title, (switch_.note)(on), switch(on)).on_click(cx.listener(move |_, _, _, cx| {
+        let mut switches = crate::prefs::switches(cx);
+        let on = get(&switches);
+        set(&mut switches, !on);
+        crate::prefs::set_switches(switches, cx);
+    }))
 }
 
 impl SettingsView {
@@ -927,7 +855,7 @@ impl SettingsView {
 }
 
 /// Why keys were not taken, as the page says it.
-fn refused_words(why: Refused, keystroke: &gpui::Keystroke) -> String {
+pub(crate) fn refused_words(why: Refused, keystroke: &gpui::Keystroke) -> String {
     match why {
         Refused::Bare => oyez_core::say!("A shortcut needs \u{2318}, \u{2303} or \u{2325}: that key would be typed."),
         Refused::Taken(other) => {
@@ -963,15 +891,7 @@ impl SettingsView {
     /// Settings › General (`oyez-settings-general`): whether a release checks for updates on its
     /// own, and the version, checked now with a click, with how this copy updates.
     fn general_page(&self, cx: &mut Context<Self>) -> Div {
-        let on = crate::prefs::general(cx).check_updates;
-        let note = check_updates_note(on);
-        let check = setting("check-updates", "Check for updates automatically", Some(note), switch(on)).on_click(
-            cx.listener(|_, _, _, cx| {
-                let mut general = crate::prefs::general(cx);
-                general.check_updates = !general.check_updates;
-                crate::prefs::set_general(general, cx);
-            }),
-        );
+        let check = switch_row("general.check_updates", cx);
         let version = div()
             .flex()
             .gap(px(space::S8))
@@ -989,24 +909,20 @@ impl SettingsView {
         div().flex().flex_col().child(heading("updates")).child(check).child(version)
     }
 
-    /// Settings › Boards: each switch changes its setting at once, for the next move or agent.
+    /// Settings › Boards: each switch changes its setting at once, for the next move or agent,
+    /// section by section as `settable::SWITCHES` has them.
     fn boards_page(&self, cx: &mut Context<Self>) -> Vec<Div> {
-        let boards = crate::prefs::boards(cx);
-        let mut sections: Vec<Div> = BOARDS
-            .iter()
-            .map(|(name, switches)| {
-                let switches = switches.iter().map(|switch_| {
-                    let flip = switch_.flip;
-                    setting(switch_.id, switch_.title, switch_.note, switch((switch_.on)(&boards))).on_click(
-                        cx.listener(move |_, _, _, cx| {
-                            let mut boards = crate::prefs::boards(cx);
-                            flip(&mut boards);
-                            crate::prefs::set_boards(boards, cx);
-                        }),
-                    )
-                });
-                div().flex().flex_col().child(heading(name)).children(switches)
-            })
+        let mut sections: Vec<(&str, Vec<Stateful<Div>>)> = Vec::new();
+        for switch in SWITCHES.iter().filter(|switch| switch.page == "Boards") {
+            let row = switch_row(switch.key, cx);
+            match sections.last_mut() {
+                Some((section, rows)) if *section == switch.section => rows.push(row),
+                _ => sections.push((switch.section, vec![row])),
+            }
+        }
+        let mut sections: Vec<Div> = sections
+            .into_iter()
+            .map(|(name, rows)| div().flex().flex_col().child(heading(name)).children(rows))
             .collect();
         if let Some(why) = crate::prefs::trouble(cx) {
             sections.push(meta(why, colour::FAILED));
@@ -1015,28 +931,10 @@ impl SettingsView {
     }
 
     /// Whether agents open panes here (David, 9 December 2026): at once in the app, and for each
-    /// agent's tools from its next session.
+    /// agent's tools from its next session; and whether they come back at launch.
     fn panes_section(&self, cx: &mut Context<Self>) -> Div {
-        let on = crate::prefs::agents(cx).open_panes;
-        let note = "Agents open a pane beside theirs to run a build, a server or a prompt you type into. Off: they \
-                    run commands in their own shell, from their next session.";
-        let row = setting("agents-open-panes", "Agents open panes", Some(note), switch(on)).on_click(cx.listener(
-            |_, _, _, cx| {
-                let mut agents = crate::prefs::agents(cx);
-                agents.open_panes = !agents.open_panes;
-                crate::prefs::set_agents(agents, cx);
-            },
-        ));
-        let back = crate::prefs::agents(cx).back_at_launch;
-        let note = "Each agent in a pane when oyez quit starts again in it, waiting on you. Off: each comes back when \
-                    you open its task.";
-        let back = setting("agents-back-at-launch", "Bring agents back at launch", Some(note), switch(back)).on_click(
-            cx.listener(|_, _, _, cx| {
-                let mut agents = crate::prefs::agents(cx);
-                agents.back_at_launch = !agents.back_at_launch;
-                crate::prefs::set_agents(agents, cx);
-            }),
-        );
+        let row = switch_row("agents.open_panes", cx);
+        let back = switch_row("agents.back_at_launch", cx);
         div().flex().flex_col().child(heading("panes")).child(row).child(back)
     }
 
@@ -1161,6 +1059,7 @@ mod tests {
     use super::*;
     use crate::test_support::TempDir;
     use gpui::{Entity, TestAppContext, VisualTestContext};
+    use oyez_core::settings::Boards;
 
     const YOURS: &str = "{\n  \"model\": \"opus\"\n}\n";
 
@@ -1249,7 +1148,8 @@ esac
 
     #[test]
     fn the_update_switchs_note_says_what_is_sent_and_off_what_you_may_miss() {
-        let (on, off) = (check_updates_note(true), check_updates_note(false));
+        let note = oyez_core::settable::switch("general.check_updates").unwrap().note;
+        let (on, off) = (note(true).unwrap(), note(false).unwrap());
         assert!(on.contains("every hour") && on.contains("nothing else"), "{on}");
         assert!(!on.contains("security") && !on.contains("Off"), "on, nothing of off: {on}");
         assert!(off.contains("security fix") && off.contains("Check for updates"), "{off}");

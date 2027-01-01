@@ -150,6 +150,13 @@ impl AgentsModel {
         }
     }
 
+    /// The name of the agent in `pane` of `task`, its harness's as everywhere (`Claude Code`):
+    /// none for a pane whose agent never said what it is.
+    pub fn name_of(&self, task: &TaskId, pane: PaneId) -> Option<String> {
+        let harness = self.agents.of_pane(task, pane)?.harness.clone()?;
+        Some(oyez_core::agents::Harness::parse(&harness).map_or(harness, |known| known.title().to_string()))
+    }
+
     /// Answers what the socket asked of the app's state.
     pub(crate) fn answer(&mut self, request: &Request, cx: &mut Context<Self>) -> Response {
         match request {
@@ -161,12 +168,8 @@ impl AgentsModel {
                 if !self.live.contains(&(task.clone(), *pane)) {
                     return Err(Refusal::failed(oyez_core::say!("no pane {} of {task} is open in this oyez", pane.0)));
                 }
-                // Its harness's name, as everywhere; an agent that never said what it is, `agent`.
-                let harness = self.agents.of_pane(task, *pane).and_then(|agent| agent.harness.clone());
-                let name = harness.map_or_else(
-                    || "agent".to_string(),
-                    |name| oyez_core::agents::Harness::parse(&name).map_or(name, |known| known.title().to_string()),
-                );
+                // An agent that never said what it is, `agent`.
+                let name = self.name_of(task, *pane).unwrap_or_else(|| "agent".to_string());
                 self.writes.insert(path.clone(), name);
                 Ok(Reply::Noted)
             }
@@ -186,6 +189,11 @@ pub fn serve(socket: &AppSocket, cx: &mut App) {
             for mut asked in inbox.take() {
                 // Its vault, as the open ones are named: their real folders.
                 let named = asked.vault().map(|vault| vault.canonicalize().unwrap_or_else(|_| vault.to_path_buf()));
+                // This Mac's, not a vault's: answered whichever vault it names.
+                if matches!(asked.request(), Request::Settings | Request::Set { .. }) {
+                    cx.update(|cx| crate::agent_settings::answer(asked, named.as_deref(), cx));
+                    continue;
+                }
                 let found = cx.update(|cx| {
                     let vaults = cx.try_global::<Vaults>()?;
                     let roots: Vec<_> = vaults.all().iter().map(|open| open.root.clone()).collect();

@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use gpui::App;
+use oyez_core::settable::Switches;
 use oyez_core::settings::{Agents, Boards, General};
 
 #[derive(Default)]
@@ -60,27 +61,29 @@ pub fn know_general(general: General, cx: &mut App) {
     cx.default_global::<Prefs>().general = general;
 }
 
-/// Sets Settings › General: here at once (the next daily check heeds it), then written.
-pub fn set_general(general: General, cx: &mut App) {
-    cx.default_global::<Prefs>().general = general;
-    write(cx);
-}
-
 /// What this Mac's settings say of agents, at launch.
 pub fn know_agents(agents: Agents, cx: &mut App) {
     cx.default_global::<Prefs>().agents = agents;
 }
 
-/// Sets Settings › Agents: here at once (the app refuses what is off), then written, for the next
-/// agent's `oyez mcp` to read.
-pub fn set_agents(agents: Agents, cx: &mut App) {
-    cx.default_global::<Prefs>().agents = agents;
+/// Sets Settings › Boards: here at once, then written off the UI thread (`write`).
+#[cfg(test)]
+pub fn set_boards(boards: Boards, cx: &mut App) {
+    cx.default_global::<Prefs>().boards = boards;
     write(cx);
 }
 
-/// Sets Settings › Boards: here at once, then written off the UI thread (`write`).
-pub fn set_boards(boards: Boards, cx: &mut App) {
-    cx.default_global::<Prefs>().boards = boards;
+/// Settings' switches as they stand, every page's (`settable::SWITCHES`).
+pub fn switches(cx: &App) -> Switches {
+    Switches { boards: boards(cx), agents: agents(cx), general: general(cx) }
+}
+
+/// Sets Settings' switches, every page's: here at once, as a click on each would (the app refuses
+/// what agents may not do, the next daily check heeds the updates'), then written off the UI
+/// thread, for the next agent's `oyez mcp` to read too.
+pub fn set_switches(switches: Switches, cx: &mut App) {
+    let prefs = cx.default_global::<Prefs>();
+    (prefs.boards, prefs.agents, prefs.general) = (switches.boards, switches.agents, switches.general);
     write(cx);
 }
 

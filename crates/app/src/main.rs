@@ -2,6 +2,7 @@
 
 mod about;
 mod add_vault;
+mod agent_settings;
 mod agents_model;
 mod assets;
 mod avatars;

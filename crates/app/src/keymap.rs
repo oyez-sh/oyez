@@ -594,14 +594,22 @@ pub fn take(table: &[Key], command: Command, keystroke: &Keystroke) -> Result<St
     }
     let pressed = keystroke.unparse(gpui::OperatingSystem::Mac);
     let same = |keys: &str| same_keys(keys, &pressed);
-    // Its own default shares keys only where the nearer scope wins by design (⌘↑ in text).
-    if DEFAULTS.iter().any(|binding| binding.command == command && same(binding.keys)) {
-        return Ok(pressed);
-    }
+    // Its own default shares keys only where the nearer scope wins by design (⌘↑ in text): with
+    // another's default, never with keys another was given since.
+    let own_default = DEFAULTS.iter().any(|binding| binding.command == command && same(binding.keys));
+    let by_design = |key: &Key| {
+        own_default
+            && DEFAULTS.iter().any(|binding| {
+                binding.command == key.command && binding.scope == key.scope && same_keys(binding.keys, &key.keys)
+            })
+    };
     let scopes: Vec<Scope> = table.iter().filter(|key| key.command == command).map(|key| key.scope).collect();
-    let other = table
-        .iter()
-        .find(|key| key.command != command && same(&key.keys) && scopes.iter().any(|scope| overlap(*scope, key.scope)));
+    let other = table.iter().find(|key| {
+        key.command != command
+            && same(&key.keys)
+            && scopes.iter().any(|scope| overlap(*scope, key.scope))
+            && !by_design(key)
+    });
     match other {
         Some(other) => Err(Refused::Taken(other.command)),
         None => Ok(pressed),
@@ -620,7 +628,7 @@ pub fn chose(chosen: &[(Command, String)], command: Command, keys: &str) -> Vec<
 }
 
 /// Whether two notations are the same keys, whatever order they write the modifiers in.
-fn same_keys(a: &str, b: &str) -> bool {
+pub(crate) fn same_keys(a: &str, b: &str) -> bool {
     let parse = |keys| Keystroke::parse_with_os(keys, gpui::OperatingSystem::Mac).ok();
     match (parse(a), parse(b)) {
         (Some(a), Some(b)) => a.modifiers == b.modifiers && a.key == b.key,
@@ -889,6 +897,13 @@ mod tests {
         assert_eq!(by_name(&odd), [(SplitRight, "cmd-shift-s".to_string())], "not on the page, or not keys: left");
         choose(Vec::new());
         assert_eq!(shown(SplitRight), "\u{2318}D");
+    }
+
+    #[test]
+    fn a_command_s_own_default_taken_by_another_since_is_refused() {
+        // Split down took ⌘D once Split right moved off it: Split right's default is now another's.
+        let table = effective(DEFAULTS, &[(SplitRight, "cmd-shift-s".into()), (SplitDown, "cmd-d".into())]);
+        assert_eq!(take(&table, SplitRight, &mac("cmd-d")), Err(Refused::Taken(SplitDown)));
     }
 
     #[test]
