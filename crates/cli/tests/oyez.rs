@@ -826,6 +826,11 @@ impl World {
 
     /// Runs `oyez` in the task's pane, in `dir`: (exit code, stdout, stderr).
     fn oyez(&self, dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
+        self.oyez_given(dir, args, &[])
+    }
+
+    /// As `oyez`, the pane given `env` too.
+    fn oyez_given(&self, dir: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, String) {
         let out = Command::new(env!("CARGO_BIN_EXE_oyez"))
             .args(args)
             .current_dir(dir)
@@ -834,6 +839,8 @@ impl World {
             .env("HOME", self.root.join("home"))
             .env("SHELL", "/bin/sh")
             .env_remove("OYEZ_WORK")
+            .env_remove("OYEZ_PORT")
+            .envs(env.iter().copied())
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
@@ -870,6 +877,23 @@ fn setup_runs_each_trusted_command_in_the_copy_and_says_what_it_lacks() {
         "the file to open: {out}"
     );
     assert!(!out.contains('\x1b'), "read by an agent, not a terminal: words only\n{out:?}");
+}
+
+#[test]
+fn setup_gives_each_command_the_task_s_ports_and_says_them_once() {
+    let world = World::new("github.com/org/api:\n  setup:\n    - echo $OYEZ_PORT > port\n");
+    world.trust("echo $OYEZ_PORT > port");
+    // A pane the app gave no ports (`oyez setup` in a copy, by its branch): those the task holds.
+    let (code, out, err) = world.oyez(&world.root, &["setup"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let port: u16 = fs::read_to_string(world.copy().join("port")).unwrap().trim().parse().unwrap();
+    assert!((oyez_core::ports::FIRST..=oyez_core::ports::LAST).contains(&port), "{port}");
+    assert!(out.contains(&format!("ports {port} to {} are this task's: $OYEZ_PORT\n", port + 9)), "{out}");
+    // Its pane's, as the app gave them.
+    let (code, out, err) = world.oyez_given(&world.root, &["setup"], &[("OYEZ_PORT", "41990")]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(fs::read_to_string(world.copy().join("port")).unwrap(), "41990\n");
+    assert!(out.contains("ports 41990 to 41999 are this task's"), "{out}");
 }
 
 #[test]
