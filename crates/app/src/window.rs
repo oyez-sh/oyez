@@ -15,7 +15,7 @@ use crate::board::DraggedTask;
 use crate::chrome::{Chrome, Slot};
 use crate::dot::{DotState, dot};
 use crate::first_run::{FirstRun, VaultReady};
-use crate::notices::Notice;
+use crate::notices::{About, Lands, Notice};
 use crate::theme::{colour, layout, text};
 use crate::trouble::{Act, Action};
 use crate::workspace::{Note, Workspace};
@@ -373,6 +373,7 @@ fn needs_you(
         Location::Space(task) => workspace.read(cx).space(task).cloned(),
         _ => None,
     };
+    // About the space shown, where you are: a click on them opens nothing (`notices::About`).
     notices.extend(
         space.and_then(|space| space.read(cx).trouble(cx)).map(|words| Notice::new("space-trouble", said(&words))),
     );
@@ -387,11 +388,35 @@ fn needs_you(
         notices.extend(missing_notices(workspace, &task, &folder));
     }
     notices.extend(vault.unassigned().map(|words| Notice::new("unassigned", said(&words))));
-    notices.extend(workspace.read(cx).note().cloned().and_then(|note| note_notice(note, workspace)));
+    notices.extend(workspace.read(cx).note().cloned().and_then(|note| note_notice(note, workspace, cx)));
     if let Location::Space(task) = &here {
         notices.extend(stopped_notice(workspace, task, cx));
     }
     notices
+}
+
+/// `notice`, about `task`, a click on it landing where `notices::lands` says, `about` saying what
+/// it is about from whether the task's space is the one shown.
+fn about(
+    notice: Notice,
+    workspace: &Entity<Workspace>,
+    task: &TaskId,
+    about: impl FnOnce(bool) -> About,
+    cx: &App,
+) -> Notice {
+    let here = workspace.read(cx).current() == &Location::Space(task.clone());
+    let Some(lands) = crate::notices::lands(about(here)) else { return notice };
+    let (workspace, task) = (workspace.clone(), task.clone());
+    notice.opens(Rc::new(move |window, cx| workspace.update(cx, |w, cx| land(w, &task, lands, window, cx))))
+}
+
+/// A click on a notice about `task`, in its vault's workspace: its space opened, on its failure's
+/// pane for a move a hook stopped.
+fn land(workspace: &mut Workspace, task: &TaskId, lands: Lands, window: &mut Window, cx: &mut Context<Workspace>) {
+    match lands {
+        Lands::Task => workspace.open_task(task, window, cx),
+        Lands::Failure => workspace.show_failure(task, window, cx),
+    }
 }
 
 /// A hook that failed after a move, as its notice says it (`oyez-check-failed`): `Not moved to
@@ -415,14 +440,16 @@ fn stopped_notice(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Opt
         }
         false => notice,
     };
-    Some(match workspace.read(cx).has_run(task) {
+    let run = workspace.read(cx).has_run(task);
+    let notice = match run {
         true => {
             let (shown, to_show) = (task.clone(), workspace.clone());
             let act: Act = Rc::new(move |window, cx| to_show.update(cx, |w, cx| w.show_failure(&shown, window, cx)));
             notice.action(Action::new("Show output", act))
         }
         false => notice,
-    })
+    };
+    Some(about(notice, workspace, task, |here| About::Failure { here, run }, cx))
 }
 
 /// What was just done, at the status bar's right, in grey: done (`export-md deleted`), or
@@ -461,17 +488,18 @@ fn note_element(note: Note) -> Option<gpui::AnyElement> {
 /// A note with what did not happen, as its notice: what was done, then why the rest was not
 /// (`board core not renamed: board web already exists`); a delete that failed, with Try again
 /// (`oyez-task-delete-failed`).
-fn note_notice(note: Note, workspace: &Entity<Workspace>) -> Option<Notice> {
+fn note_notice(note: Note, workspace: &Entity<Workspace>, cx: &App) -> Option<Notice> {
     use oyez_core::words::Trouble;
     match note {
         Note::Done { said, failed: Some(why) } => {
             Some(Notice::new("note-failed", Trouble::new(crate::notices::fact_then_why(&said, &why))))
         }
-        Note::DeleteFailed { file, why, .. } => {
-            let workspace = workspace.clone();
-            let again: Act = Rc::new(move |window, cx| workspace.update(cx, |w, cx| w.retry_delete(window, cx)));
+        Note::DeleteFailed { task, file, why } => {
+            let again_in = workspace.clone();
+            let again: Act = Rc::new(move |window, cx| again_in.update(cx, |w, cx| w.retry_delete(window, cx)));
             let words = format!("{}{why}", oyez_core::say!("couldn\u{2019}t move {file} to the Trash \u{b7} "));
-            Some(Notice::new("delete-failed", Trouble::new(words)).action(Action::new("Try again", again)))
+            let notice = Notice::new("delete-failed", Trouble::new(words)).action(Action::new("Try again", again));
+            Some(about(notice, workspace, &task, |here| About::Task { here }, cx))
         }
         Note::Done { failed: None, .. } | Note::Copied { .. } => None,
     }
@@ -612,11 +640,23 @@ fn crash_notice(cx: &App) -> Option<Notice> {
 /// Moves a hook stopped in the vaults not shown: each vault's name, the task, and what failed.
 #[cfg(test)]
 pub fn stopped_elsewhere_words(cx: &App) -> Vec<(String, oyez_core::task::TaskId, String)> {
-    stopped_elsewhere(cx).into_iter().map(|(name, _, task, failed)| (name, task, failed)).collect()
+    stopped_elsewhere(cx).into_iter().map(|elsewhere| (elsewhere.name, elsewhere.task, elsewhere.failed)).collect()
+}
+
+/// A move a hook stopped in a vault not shown.
+struct Elsewhere {
+    /// Its vault's name, and its folder, to go there.
+    name: String,
+    root: PathBuf,
+    task: TaskId,
+    /// What failed (`tests failed: exit 3`).
+    failed: String,
+    /// Whether its run's pane is kept, to show.
+    run: bool,
 }
 
 /// As `stopped_elsewhere_words`, with each vault's folder, to go there.
-fn stopped_elsewhere(cx: &App) -> Vec<(String, std::path::PathBuf, oyez_core::task::TaskId, String)> {
+fn stopped_elsewhere(cx: &App) -> Vec<Elsewhere> {
     let Some(vaults) = cx.try_global::<crate::vaults::Vaults>() else { return Vec::new() };
     let shown = vaults.shown().map(|open| open.root.clone());
     let mut said = Vec::new();
@@ -624,33 +664,41 @@ fn stopped_elsewhere(cx: &App) -> Vec<(String, std::path::PathBuf, oyez_core::ta
         let Some((_, workspace)) = &open.workspace else { continue };
         let name = crate::vaults::display_name(&open.root, cx);
         for (task, stopped) in workspace.read(cx).all_stopped() {
-            said.push((name.clone(), open.root.clone(), task.clone(), stopped.failed()));
+            let (root, run) = (open.root.clone(), workspace.read(cx).has_run(task));
+            said.push(Elsewhere { name: name.clone(), root, task: task.clone(), failed: stopped.failed(), run });
         }
     }
-    said.sort_by(|a, b| (&a.0, &a.2).cmp(&(&b.0, &b.2)));
+    said.sort_by(|a, b| (&a.name, &a.task).cmp(&(&b.name, &b.task)));
     said
 }
 
 /// In the vault shown, each move a hook stopped in another vault, as a notice: its vault and task,
 /// what failed; Open goes there, onto the failure's pane as Show output does (no failure is said
-/// only where you are not looking).
+/// only where you are not looking), and so does a click on it.
 fn stopped_elsewhere_notices(cx: &App) -> Vec<Notice> {
     stopped_elsewhere(cx)
         .into_iter()
-        .map(|(name, root, task, failed)| {
+        .map(|Elsewhere { name, root, task, failed, run }| {
             let words = oyez_core::words::Trouble::new(format!("{name} \u{b7} {task}: {failed}"));
             let selector = format!("stopped-elsewhere-{task}");
-            let open: Act = Rc::new(move |window, cx| {
-                crate::vaults::switch(&root, window, cx);
-                let open = cx.try_global::<crate::vaults::Vaults>().and_then(|vaults| {
-                    let at = vaults.find(&root)?;
-                    vaults.get(at)?.workspace.clone()
-                });
-                if let Some((_, workspace)) = open {
-                    workspace.update(cx, |workspace, cx| workspace.show_failure(&task, window, cx));
-                }
-            });
-            Notice::new(selector, words).action(Action::new("Open", open))
+            let go = |lands: Lands| -> Act {
+                let (root, task) = (root.clone(), task.clone());
+                Rc::new(move |window, cx| {
+                    crate::vaults::switch(&root, window, cx);
+                    let open = cx.try_global::<crate::vaults::Vaults>().and_then(|vaults| {
+                        let at = vaults.find(&root)?;
+                        vaults.get(at)?.workspace.clone()
+                    });
+                    if let Some((_, workspace)) = open {
+                        workspace.update(cx, |workspace, cx| land(workspace, &task, lands, window, cx));
+                    }
+                })
+            };
+            let notice = Notice::new(selector, words).action(Action::new("Open", go(Lands::Failure)));
+            match crate::notices::lands(About::Failure { here: false, run }) {
+                Some(lands) => notice.opens(go(lands)),
+                None => notice,
+            }
         })
         .collect()
 }
@@ -1204,6 +1252,32 @@ mod tests {
         assert_eq!(*sent.lock().unwrap(), [vault.0.join("boards/alpha/one.md")]);
     }
 
+    #[gpui::test]
+    fn a_click_on_a_delete_that_failed_opens_its_task_and_it_is_still_said(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let refused: crate::trash::Call =
+            std::sync::Arc::new(|_: &std::path::Path| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)));
+        cx.update(|cx| {
+            gpui_base::init(cx);
+            let bindings = crate::keymap::key_bindings(crate::command_action, cx);
+            cx.bind_keys(bindings);
+            cx.set_global(crate::trash::Trash(refused));
+        });
+        let cx = open(cx, &vault);
+        cx.simulate_keystrokes("down cmd-backspace");
+        let failed = crate::test_support::until(|| {
+            redraw(cx);
+            bounds(cx, "delete-failed").is_some()
+        });
+        assert!(failed, "on the board, a notice");
+        let words = bounds(cx, "delete-failed-words").unwrap().center();
+        cx.simulate_click(words, Modifiers::default());
+        redraw(cx);
+        let here = shown_workspace(cx).read_with(cx, |w, _| w.current().clone());
+        assert_eq!(here, Location::Space(TaskId::parse("one").unwrap()), "its task, opened");
+        assert!(bounds(cx, "delete-failed").is_some(), "still said, until its retry");
+    }
+
     fn git(dir: &std::path::Path, args: &[&str]) {
         let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).run();
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -1372,7 +1446,17 @@ mod tests {
         let hooks = |cx: &mut VisualTestContext| space.read_with(cx, |space, _| space.hooks().map(|(tab, _)| tab));
         let focused = |cx: &mut VisualTestContext| space.read_with(cx, |space, _| space.focused_tab());
         let tab = hooks(cx).expect("its run's pane");
-        assert_ne!(focused(cx), tab, "the keyboard left where it was");
+        let was = focused(cx);
+        assert_ne!(was, tab, "the keyboard left where it was");
+        // A click on the notice lands there too, as Show output does.
+        let words = bounds(cx, "move-stopped-words").unwrap().center();
+        cx.simulate_click(words, Modifiers::default());
+        redraw(cx);
+        assert_eq!(focused(cx), tab, "a click on it: the failure's pane, focused");
+        assert!(bounds(cx, "move-stopped").is_some(), "opening is not closing");
+        space.update_in(cx, |space, window, cx| space.focus_pane_at(was, window, cx));
+        redraw(cx);
+        assert_eq!(focused(cx), was);
         let show = bounds(cx, "move-stopped-show-output").expect("Show output").center();
         cx.simulate_click(show, Modifiers::default());
         redraw(cx);

@@ -333,8 +333,8 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
   `finished` (a card's agent whose turn is over, not yet seen), `quiet 1m`, `testing 16s`. A fact, then its action, after a middle dot:
   `no agents connected · connect`.
 - **Silence when all is well.** "The sync you don't see is the good sync": the status bar says
-  the agents and what runs; what needs you comes up as a notice at the window's bottom right, and
-  goes once fixed; a run of hooks shows in its task's pane, and nowhere else.
+  the agents and what runs; what needs you comes up as a notice at the window's bottom right, a
+  click on it opening the task it is about, and goes once fixed; a run of hooks shows in its task's pane, and nowhere else.
 - **A failure says what, then why**, never only in a log, in a notice with a coral mark, its words
   in the text's tone and what to do in blue: `Not moved to done: cargo test failed`,
   `back in review · nothing else ran`, `Try again ⌘↵`.

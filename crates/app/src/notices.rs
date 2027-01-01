@@ -42,6 +42,38 @@ pub fn shown(keys: &[String], kept: &mut Kept) -> (Vec<usize>, usize) {
     (open[more..].to_vec(), more)
 }
 
+/// The task a notice is about, for where a click on it lands (`lands`); `here` is whether its
+/// space is the one shown. A notice about no task (an update, a crash report, the vault's sync,
+/// `settings.json`) has none, and a click on it does nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum About {
+    /// A task: a delete that failed. One about the space shown (what it could not do, its folder,
+    /// a repo not on this Mac) shows only there, so opens nothing, and is not asked.
+    Task { here: bool },
+    /// A task's move a hook stopped, `run` whether its run's pane is kept (Show output).
+    Failure { here: bool, run: bool },
+}
+
+/// Where a click on a notice lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lands {
+    /// Its task's space, as opening the task does.
+    Task,
+    /// Its task's space, on its failure's pane, as Show output does (`Workspace::show_failure`).
+    Failure,
+}
+
+/// Where a click on a notice about `about` lands: its task, opened as its Open does, from the
+/// board, another space or another vault; nowhere when its space is already shown and there is no
+/// failure's pane to bring in front.
+pub fn lands(about: About) -> Option<Lands> {
+    match about {
+        About::Task { here: true } | About::Failure { here: true, run: false } => None,
+        About::Task { here: false } => Some(Lands::Task),
+        About::Failure { .. } => Some(Lands::Failure),
+    }
+}
+
 /// Something that needs you, for a notice: its words (the folder they name a link under ⌘, what
 /// a tool printed behind Copy output), what is only so under them in grey, what you can do.
 pub struct Notice {
@@ -52,11 +84,13 @@ pub struct Notice {
     pub actions: Vec<Action>,
     /// What × does as well as close it: a crash report marked as said.
     pub closing: Option<Act>,
+    /// What a click on it elsewhere than its links and × does: opens the task it is about.
+    pub opens: Option<Act>,
 }
 
 impl Notice {
     pub fn new(selector: impl Into<String>, trouble: Trouble) -> Notice {
-        Notice { selector: selector.into(), trouble, sub: None, actions: Vec::new(), closing: None }
+        Notice { selector: selector.into(), trouble, sub: None, actions: Vec::new(), closing: None, opens: None }
     }
 
     pub fn sub(self, sub: impl Into<String>) -> Notice {
@@ -70,6 +104,10 @@ impl Notice {
 
     pub fn closing(self, act: Act) -> Notice {
         Notice { closing: Some(act), ..self }
+    }
+
+    pub fn opens(self, act: Act) -> Notice {
+        Notice { opens: Some(act), ..self }
     }
 
     /// What it is, for closing it: where it comes from and what it says.
@@ -134,7 +172,7 @@ fn panel() -> gpui::Div {
 
 /// One notice: its mark, its words, its grey line and its actions, its ×.
 fn element(notice: Notice, key: String, window_id: WindowId, view: EntityId, window: &Window, cx: &App) -> AnyElement {
-    let Notice { selector, trouble, sub, actions, closing } = notice;
+    let Notice { selector, trouble, sub, actions, closing, opens } = notice;
     let copy = crate::trouble::copy(&trouble, &selector, ("Copy output", "Copied"), cx);
     let actions: Vec<AnyElement> =
         actions.into_iter().chain(copy).map(|action| crate::trouble::link(action, &selector)).collect();
@@ -152,6 +190,7 @@ fn element(notice: Notice, key: String, window_id: WindowId, view: EntityId, win
         .text_color(colour::TEXT_SECONDARY)
         .hover(|close| close.bg(colour::HOVER).text_color(colour::TEXT))
         .on_click(move |_, window, cx| {
+            cx.stop_propagation();
             if let Some(closing) = &closing {
                 closing(window, cx);
             }
@@ -190,6 +229,8 @@ fn element(notice: Notice, key: String, window_id: WindowId, view: EntityId, win
         .id(SharedString::from(format!("{selector}-notice")))
         .debug_selector(move || selector)
         .gap(px(layout::NOTICE_MARK_GAP))
+        // The hand only over a notice that opens something; it stays, as opening is not closing.
+        .when_some(opens, |panel, opens| panel.cursor_pointer().on_click(move |_, window, cx| opens(window, cx)))
         .child(mark)
         .child(body)
         .child(close)
@@ -301,6 +342,56 @@ mod tests {
         cx.simulate_click(more.center(), Modifiers::default());
         cx.run_until_parked();
         assert!(cx.debug_bounds("a").is_some() && cx.debug_bounds("notices-more").is_none(), "opened");
+    }
+
+    #[gpui::test]
+    fn a_click_on_a_notice_about_a_task_opens_it_and_not_on_its_links_or_its_close(cx: &mut TestAppContext) {
+        use std::{cell::Cell, rc::Rc};
+        struct Clicked(Rc<Cell<(u32, u32)>>);
+        impl gpui::Render for Clicked {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let (opened, acted) = (self.0.clone(), self.0.clone());
+                let opens: Act = Rc::new(move |_, _| opened.set((opened.get().0 + 1, opened.get().1)));
+                let act: Act = Rc::new(move |_, _| acted.set((acted.get().0, acted.get().1 + 1)));
+                let trouble = Trouble::new("Not moved to done: cargo test failed");
+                let notices = vec![
+                    Notice::new("stopped", trouble).action(Action::new("Try again", act)).opens(opens),
+                    Notice::new("update", Trouble::new("oyez could not update itself.")),
+                ];
+                div().size_full().children(stack(notices, cx.entity_id(), window, cx))
+            }
+        }
+        let clicks = Rc::new(Cell::new((0, 0)));
+        let (_, cx) = cx.add_window_view(|_, _| Clicked(clicks.clone()));
+        cx.run_until_parked();
+        let words = cx.debug_bounds("stopped-words").expect("its words");
+        cx.simulate_click(words.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(clicks.get(), (1, 0), "its task opened");
+        assert!(cx.debug_bounds("stopped").is_some(), "opening it is not closing it");
+        let again = cx.debug_bounds("stopped-try-again").unwrap();
+        cx.simulate_click(again.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(clicks.get(), (1, 1), "its action, and only it");
+        let close = cx.debug_bounds("stopped-close").unwrap();
+        cx.simulate_click(close.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(clicks.get(), (1, 1), "closed, not opened");
+        assert!(cx.debug_bounds("stopped").is_none());
+        let words = cx.debug_bounds("update-words").expect("one about no task");
+        cx.simulate_click(words.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("update").is_some() && clicks.get() == (1, 1), "nothing");
+    }
+
+    #[test]
+    fn a_click_on_a_notice_lands_on_its_task_unless_it_is_the_one_shown_then_on_its_failure_s_pane() {
+        assert_eq!(lands(About::Task { here: false }), Some(Lands::Task), "from the board, another space");
+        assert_eq!(lands(About::Task { here: true }), None, "its space already shown");
+        assert_eq!(lands(About::Failure { here: false, run: true }), Some(Lands::Failure), "another vault");
+        assert_eq!(lands(About::Failure { here: false, run: false }), Some(Lands::Failure), "its space, then");
+        assert_eq!(lands(About::Failure { here: true, run: true }), Some(Lands::Failure), "its run's pane");
+        assert_eq!(lands(About::Failure { here: true, run: false }), None, "its pane closed, its space shown");
     }
 
     fn keys(words: &[&str]) -> Vec<String> {
