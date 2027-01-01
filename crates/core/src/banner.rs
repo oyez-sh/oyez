@@ -567,7 +567,7 @@ mod tests {
 
     #[test]
     fn the_brand_s_text_masters_are_the_box_oyez_draws() {
-        // For the README and anywhere a cell's shape is unknown: quadrants, a cell twice as tall.
+        // For anywhere a cell's shape is unknown: quadrants, a cell twice as tall.
         let master = |text: &str| text.lines().map(String::from).collect::<Vec<_>>();
         assert_eq!(
             master(include_str!("../../../brand/oyez/assets/Terminal/banner-80.txt")),

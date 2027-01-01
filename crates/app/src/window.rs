@@ -395,8 +395,9 @@ fn needs_you(
 }
 
 /// A hook that failed after a move, as its notice says it (`oyez-check-failed`): `Not moved to
-/// done: cargo test failed`, then `back in review · nothing else ran` in grey; Try again ⌘↵, and
-/// for a task it took back, Move anyway.
+/// done: cargo test failed`, then `back in review · nothing else ran` in grey; Try again ⌘↵, for a
+/// task it took back Move anyway, and while its run's pane is kept Show output, which brings it to
+/// the front, focused, at its end.
 fn stopped_notice(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Option<Notice> {
     let stopped = workspace.read(cx).stopped(task)?;
     let words = format!("{} {}", stopped.heading(), stopped.failed());
@@ -406,11 +407,19 @@ fn stopped_notice(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Opt
     let notice = Notice::new("move-stopped", oyez_core::words::Trouble::new(words))
         .sub(stopped.left())
         .action(Action::new("Try again", again).key(key));
-    Some(match stopped.back.is_some() {
+    let notice = match stopped.back.is_some() {
         true => {
             let (anyway, to_move) = (task.clone(), workspace.clone());
             let act: Act = Rc::new(move |window, cx| to_move.update(cx, |w, cx| w.move_anyway(&anyway, window, cx)));
             notice.action(Action::new("Move anyway", act))
+        }
+        false => notice,
+    };
+    Some(match workspace.read(cx).has_run(task) {
+        true => {
+            let (shown, to_show) = (task.clone(), workspace.clone());
+            let act: Act = Rc::new(move |window, cx| to_show.update(cx, |w, cx| w.show_failure(&shown, window, cx)));
+            notice.action(Action::new("Show output", act))
         }
         false => notice,
     })
@@ -623,7 +632,8 @@ fn stopped_elsewhere(cx: &App) -> Vec<(String, std::path::PathBuf, oyez_core::ta
 }
 
 /// In the vault shown, each move a hook stopped in another vault, as a notice: its vault and task,
-/// what failed; Open goes there (no failure is said only where you are not looking).
+/// what failed; Open goes there, onto the failure's pane as Show output does (no failure is said
+/// only where you are not looking).
 fn stopped_elsewhere_notices(cx: &App) -> Vec<Notice> {
     stopped_elsewhere(cx)
         .into_iter()
@@ -637,7 +647,7 @@ fn stopped_elsewhere_notices(cx: &App) -> Vec<Notice> {
                     vaults.get(at)?.workspace.clone()
                 });
                 if let Some((_, workspace)) = open {
-                    workspace.update(cx, |workspace, cx| workspace.open_task(&task, window, cx));
+                    workspace.update(cx, |workspace, cx| workspace.show_failure(&task, window, cx));
                 }
             });
             Notice::new(selector, words).action(Action::new("Open", open))
@@ -1230,7 +1240,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_hook_that_failed_after_a_move_is_said_with_retry_and_move_anyway(cx: &mut TestAppContext) {
+    fn a_hook_that_failed_after_a_move_is_said_with_retry_move_anyway_and_show_output(cx: &mut TestAppContext) {
         let config = "columns: [doing, done]\nhooks:\n  on_status:\n    done: [\"exit 3\"]\n";
         let vault = TempDir::vault(&[
             ("boards/alpha/board.yml", config),
@@ -1259,6 +1269,22 @@ mod tests {
         assert!(in_a_notice(cx, "move-stopped"), "in a notice");
         let (again, anyway) = (bounds(cx, "move-stopped-try-again"), bounds(cx, "move-stopped-move-anyway"));
         assert!(again.is_some() && anyway.is_some(), "try again, move anyway");
+        // Show output: its run's pane, in front, the keyboard in it.
+        let space = workspace.read_with(cx, |w, _| w.space(&task).cloned().unwrap());
+        let hooks = |cx: &mut VisualTestContext| space.read_with(cx, |space, _| space.hooks().map(|(tab, _)| tab));
+        let focused = |cx: &mut VisualTestContext| space.read_with(cx, |space, _| space.focused_tab());
+        let tab = hooks(cx).expect("its run's pane");
+        assert_ne!(focused(cx), tab, "the keyboard left where it was");
+        let show = bounds(cx, "move-stopped-show-output").expect("Show output").center();
+        cx.simulate_click(show, Modifiers::default());
+        redraw(cx);
+        assert_eq!(focused(cx), tab, "the failure's pane, focused");
+        // Its pane closed: nothing to show, the rest still there.
+        let closed = space.update_in(cx, |space, window, cx| space.close_pane_for(None, tab, window, cx));
+        assert!(closed.is_ok(), "{closed:?}");
+        redraw(cx);
+        assert!(bounds(cx, "move-stopped-show-output").is_none(), "no Show output with nothing to show");
+        assert!(bounds(cx, "move-stopped-try-again").is_some());
     }
 
     #[gpui::test]
@@ -2511,6 +2537,17 @@ mod tests {
                 .is_some_and(|w| w.read_with(cx, |w, _| w.current() == &Location::Space(x.clone())))),
             "there: its vault, its task"
         );
+        let on_its_pane = |cx: &mut VisualTestContext| {
+            behind(cx).is_some_and(|w| {
+                w.read_with(cx, |w, cx| {
+                    w.space(&x).is_some_and(|space| {
+                        let space = space.read(cx);
+                        space.hooks().is_some_and(|(tab, _)| tab == space.focused_tab())
+                    })
+                })
+            })
+        };
+        assert!(until(cx, &on_its_pane), "on the failure's pane, focused, as Show output lands");
         assert!(bounds(cx, "stopped-elsewhere-x").is_none(), "said there as any stopped move is");
     }
 

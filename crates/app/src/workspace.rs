@@ -127,7 +127,8 @@ pub struct Workspace {
     /// Moves whose hook failed, until retried or moved on.
     stopped: HashMap<TaskId, Stopped>,
     /// Each task's last run of hooks, in a pane of its own (`hooks_pane`): shown in its space
-    /// while it is open, kept while it runs or failed, until its next move replaces it.
+    /// while it is open, kept until its next move replaces it, or until ⌘W closes it once ended
+    /// (`run_closed`), when a failure's Show output has nothing left to show.
     runs: HashMap<TaskId, (Entity<HooksPane>, Subscription)>,
     /// Tasks whose pane rang the bell while their space was out of view.
     rang: BTreeSet<TaskId>,
@@ -145,6 +146,9 @@ pub struct Workspace {
     focus_on_start: Option<(TaskId, PaneId)>,
     /// What search found in a pane of a space still starting: shown there, once it has.
     find_on_start: Option<(TaskId, PaneId, String, usize)>,
+    /// A task whose failure Show output asked for as its space started: its run in front, once it
+    /// has.
+    failure_on_start: Option<TaskId>,
     trouble: Option<Trouble>,
     /// What was just done, for the status bar (`say`).
     note: Option<Note>,
@@ -286,6 +290,7 @@ impl Workspace {
             sheet: None,
             board_sheet: None,
             focus_on_start: None,
+            failure_on_start: None,
             find_on_start: None,
             trouble: None,
             note: None,
@@ -804,9 +809,9 @@ impl Workspace {
     /// A task landed in a column, its file saying so: laid out as the column says, and its hooks
     /// run after it, whoever moved it (you, an agent, `oyez`, a pull, an editor).
     pub fn entered(&mut self, entered: &Entered, window: &mut Window, cx: &mut Context<Self>) {
-        // Told to its agents' next turns, once a move (seen again going where the move under way
-        // goes, it is the same one).
-        if !self.moves.get(&entered.task).is_some_and(|moving| moving.to == entered.status) {
+        // Told to its agents' next turns, once a move (seen again going where the last move goes,
+        // it is the same one).
+        if !self.latest_move(&entered.task).is_some_and(|moving| moving.to == entered.status) {
             let (from, by_person) = (Some(entered.from.as_str()), entered.here);
             self.tell_news(cx, |news| news.moved(&entered.task, from, &entered.status, by_person));
         }
@@ -1161,8 +1166,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Seen again going where the move under way goes: the same move, run once.
-        if self.moves.get(task).is_some_and(|current| current.to == to) {
+        // Seen again going where the last move goes: the same move, run once. One there before the
+        // move waiting its turn is a move again (to done, back to doing, on to done).
+        if self.latest_move(task).is_some_and(|latest| latest.to == to) {
             return;
         }
         let vault = self.model.read(cx).vault();
@@ -1244,6 +1250,11 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// A task's last move: the one waiting its turn, else the one under way.
+    fn latest_move(&self, task: &TaskId) -> Option<&Moving> {
+        self.moves_next.get(task).or_else(|| self.moves.get(task))
     }
 
     /// The next step of a task's move: its next hook run, asked about first unless trusted; with
@@ -1771,6 +1782,35 @@ impl Workspace {
         if self.runs.get(task).is_some_and(|(run, _)| run.read(cx).is_running()) {
             self.show_run(task, true, window, cx);
         }
+    }
+
+    /// Show output: a move's failure, its task's space opened (as opening the task does), its run's
+    /// pane in front of its strip, focused, at its end where it failed; now, or once the space has
+    /// started. That pane closed, the space alone: the notice already says what failed.
+    pub fn show_failure(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_task(task, window, cx);
+        // A sheet holding the window keeps it where it is.
+        if self.current() != &Location::Space(task.clone()) {
+            return;
+        }
+        match failure_lands(self.runs.contains_key(task), self.spaces.contains_key(task)) {
+            FailureLands::Pane => self.front_failure(task, window, cx),
+            FailureLands::PaneOnStart => self.failure_on_start = Some(task.clone()),
+            FailureLands::Space => {}
+        }
+    }
+
+    /// A task's run of hooks in front of its strip, focused, at its end.
+    fn front_failure(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_run(task, true, window, cx);
+        if let Some((run, _)) = self.runs.get(task) {
+            run.update(cx, |run, cx| run.show_end(cx));
+        }
+    }
+
+    /// Whether a task has a run of hooks to show: running, or ended and not closed since.
+    pub fn has_run(&self, task: &TaskId) -> bool {
+        self.runs.contains_key(task)
     }
 
     /// Opens the space of a task named in a pane or a file (⌘-click its id): found as the pointer
@@ -2853,9 +2893,15 @@ impl Workspace {
                 let shown = workspace.current() == &Location::Space(task.clone()) && !workspace.behind_another(cx);
                 space.update(cx, |space, _| space.set_shown(shown));
                 workspace.spaces.insert(task.clone(), space);
-                // Its run of hooks, in front while it runs: its task was opened to see where it is.
+                // Its run of hooks, in front while it runs: its task was opened to see where it is;
+                // in front at its end, its failure asked for, unless you went elsewhere meanwhile.
                 let running = workspace.runs.get(&task).is_some_and(|(run, _)| run.read(cx).is_running());
-                workspace.show_run(&task, running, window, cx);
+                let failure = workspace.failure_on_start.take_if(|waiting| *waiting == task).is_some();
+                if failure && workspace.current() == &Location::Space(task.clone()) {
+                    workspace.front_failure(&task, window, cx);
+                } else {
+                    workspace.show_run(&task, running, window, cx);
+                }
                 cx.notify();
             });
         })
@@ -3196,6 +3242,29 @@ impl Render for Workspace {
 fn board_beside(boards: &[&str], current: &str, down: bool) -> Option<usize> {
     let at = boards.iter().position(|board| *board == current)?;
     if down { (at + 1 < boards.len()).then_some(at + 1) } else { at.checked_sub(1) }
+}
+
+/// Where Show output on a move's failure lands, once its task's space is the one shown (from the
+/// board, another task's space, another vault: all go there first). Its tab, in front or behind,
+/// is brought to the front by focusing it (`Layout::focus`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FailureLands {
+    /// Its run's pane, in front of its strip, focused, at its end: its space is open.
+    Pane,
+    /// The same, once its space has started.
+    PaneOnStart,
+    /// Its pane closed (⌘W): the task's space alone.
+    Space,
+}
+
+/// Where Show output lands, from whether the task's run of hooks is still kept (`run`) and its
+/// space has started (`started`).
+fn failure_lands(run: bool, started: bool) -> FailureLands {
+    match (run, started) {
+        (false, _) => FailureLands::Space,
+        (true, true) => FailureLands::Pane,
+        (true, false) => FailureLands::PaneOnStart,
+    }
 }
 
 /// Said when an agent is asked for in a task whose space is open: its panes are yours.
@@ -3540,6 +3609,14 @@ mod tests {
         assert_eq!(board_beside(&boards, "gamma", true), None);
         assert_eq!(board_beside(&boards, "alpha", false), None);
         assert_eq!(board_beside(&boards, "gone", true), None, "not on a board in the list");
+    }
+
+    #[test]
+    fn show_output_lands_on_the_run_s_pane_now_or_once_its_space_starts_and_its_pane_closed_on_the_space() {
+        assert_eq!(failure_lands(true, true), FailureLands::Pane);
+        assert_eq!(failure_lands(true, false), FailureLands::PaneOnStart, "from the board, another vault");
+        assert_eq!(failure_lands(false, true), FailureLands::Space, "its pane closed");
+        assert_eq!(failure_lands(false, false), FailureLands::Space, "closed, its space not started");
     }
 
     #[gpui::test]
@@ -5281,6 +5358,34 @@ mod tests {
         assert_eq!(asked(&workspace, cx).as_deref(), Some("2 of 2 \u{b7} touch $OYEZ_VAULT/ran-push"));
     }
 
+    #[gpui::test]
+    fn moved_back_and_on_again_while_its_hooks_run_it_is_a_move_again_run_and_told(cx: &mut TestAppContext) {
+        // Runs until told to end, or its vault is gone: never past its test.
+        let hook =
+            "until test -f $OYEZ_VAULT/go || ! test -d $OYEZ_VAULT; do sleep 0.05; done; echo x >> $OYEZ_VAULT/ran";
+        let vault = TempDir::vault(&[
+            (
+                "boards/b/board.yml",
+                &*format!("columns: [todo, doing, done]\nhooks:\n  on_status:\n    done:\n      - {hook}\n"),
+            ),
+            ("boards/b/fix-auth.md", "---\nstatus: doing\n---\n# Fix auth\n"),
+        ]);
+        let trusted = oyez_core::hook_trust::Trusted { board: "b".into(), column: "done".into(), cmd: hook.into() };
+        oyez_core::hook_trust::trust(&vault.0, &trusted).unwrap();
+        let (workspace, cx) = workspace(cx, &vault, None);
+        you_move(&workspace, cx, "done");
+        assert!(until(cx, &|cx| card(&workspace, cx).0 == RowState::Automating));
+        // Back to doing by hand, then on to done again, its first run still under way.
+        crate::test_support::write(vault.0.join("boards/b/fix-auth.md"), "---\nstatus: doing\n---\n# Fix auth\n");
+        assert!(until(cx, &|cx| column(&workspace, cx) == "doing"));
+        you_move(&workspace, cx, "done");
+        crate::test_support::write(vault.0.join("go"), "");
+        assert!(until(cx, &|_| read(&vault, "ran") == "x\nx\n"), "ran for each arrival in done");
+        let agents = workspace.read_with(cx, |w, cx| w.model.read(cx).agents().clone());
+        let heard = agents.update(cx, |agents, _| agents.news().turn(&task("fix-auth"), PaneId(0))).unwrap();
+        assert_eq!(heard.matches("from doing to done").count(), 2, "each told to its agent: {heard}");
+    }
+
     /// `fix-auth`'s card: its dot and what it says it is doing.
     fn card(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (RowState, Option<String>) {
         workspace.read_with(cx, |w, cx| {
@@ -5350,6 +5455,11 @@ mod tests {
     /// A vault whose `done` runs three trusted hooks, the second failing until `fixed` exists;
     /// `fix-auth` in doing, its space open.
     fn failing_move(cx: &mut TestAppContext) -> (TempDir, Entity<Workspace>, &mut VisualTestContext) {
+        failing_move_from(cx, true)
+    }
+
+    /// `failing_move`, opened on its board unless `open`, the task's space then not started.
+    fn failing_move_from(cx: &mut TestAppContext, open: bool) -> (TempDir, Entity<Workspace>, &mut VisualTestContext) {
         let hooks =
             ["echo x >> $OYEZ_VAULT/first-ran", "echo broke; test -f $OYEZ_VAULT/fixed", "touch $OYEZ_VAULT/third-ran"];
         let listed: String = hooks.iter().map(|hook| format!("      - {hook}\n")).collect();
@@ -5362,8 +5472,10 @@ mod tests {
             let trusted = oyez_core::hook_trust::Trusted { board: "b".into(), column: "done".into(), cmd: cmd.into() };
             oyez_core::hook_trust::trust(&vault.0, &trusted).unwrap();
         }
-        let (workspace, cx) = workspace(cx, &vault, Some(Location::Space(task("fix-auth"))));
-        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).is_some())));
+        let (workspace, cx) = workspace(cx, &vault, open.then(|| Location::Space(task("fix-auth"))));
+        if open {
+            assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).is_some())));
+        }
         (vault, workspace, cx)
     }
 
@@ -5551,6 +5663,89 @@ mod tests {
         workspace.update_in(cx, |w, window, cx| w.open_task(&task("fix-auth"), window, cx));
         assert!(front(cx), "brought to the front of its strip");
         crate::test_support::write(vault.0.join("go"), "");
+    }
+
+    /// `fix-auth` moved to done, its second hook failing: once it has.
+    fn failed(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+        crate::test_support::write(
+            workspace.read_with(cx, |w, cx| w.model.read(cx).root().join("boards/b/fix-auth.md")),
+            "---\nstatus: done\n---\n# Fix auth\n",
+        );
+        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.stopped(&task("fix-auth")).is_some())));
+    }
+
+    /// Whether `fix-auth`'s run of hooks is the tab its space's keyboard is in, scrolled to its end.
+    fn failure_in_front(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+        settle(cx);
+        workspace.read_with(cx, |w, cx| {
+            let Some(space) = w.space(&task("fix-auth")) else { return false };
+            let space = space.read(cx);
+            space.hooks().is_some_and(|(tab, run)| tab == space.focused_tab() && run.read(cx).scrolled(cx) == 0)
+        })
+    }
+
+    #[gpui::test]
+    fn show_output_brings_a_failure_s_pane_to_the_front_focused_at_its_end(cx: &mut TestAppContext) {
+        let (_vault, workspace, cx) = failing_move(cx);
+        failed(&workspace, cx);
+        let space = workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).cloned().unwrap());
+        let (tab, run) = space.read_with(cx, |space, _| space.hooks().map(|(tab, run)| (tab, run.clone()))).unwrap();
+        assert_ne!(space.read_with(cx, |space, _| space.focused_tab()), tab, "the keyboard left where it was");
+        // Read back through, far from where it failed.
+        run.update(cx, |run, cx| run.write(&"earlier\r\n".repeat(200), cx));
+        settle(cx);
+        run.update(cx, |run, cx| run.scroll(100, cx));
+        settle(cx);
+        assert!(run.read_with(cx, |run, cx| run.scrolled(cx)) > 0);
+        workspace.update_in(cx, |w, window, cx| w.show_failure(&task("fix-auth"), window, cx));
+        assert!(failure_in_front(&workspace, cx), "in front, focused, at its end");
+        assert_eq!(here(&workspace, cx), Location::Space(task("fix-auth")));
+    }
+
+    #[gpui::test]
+    fn show_output_from_the_board_opens_the_space_on_the_failure_s_pane(cx: &mut TestAppContext) {
+        let (_vault, workspace, cx) = failing_move_from(cx, false);
+        failed(&workspace, cx);
+        assert!(workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).is_none()), "its space not started");
+        workspace.update_in(cx, |w, window, cx| w.show_failure(&task("fix-auth"), window, cx));
+        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).is_some())));
+        assert!(failure_in_front(&workspace, cx), "once started, the failure's pane");
+        // Away to the board and back by Show output: there again.
+        workspace.update_in(cx, |w, window, cx| w.open_board("b", window, cx));
+        workspace.update_in(cx, |w, window, cx| w.show_failure(&task("fix-auth"), window, cx));
+        assert!(failure_in_front(&workspace, cx));
+    }
+
+    #[gpui::test]
+    fn show_output_then_elsewhere_before_its_space_starts_leaves_you_there(cx: &mut TestAppContext) {
+        let (_vault, workspace, cx) = failing_move_from(cx, false);
+        failed(&workspace, cx);
+        workspace.update_in(cx, |w, window, cx| {
+            w.show_failure(&task("fix-auth"), window, cx);
+            w.open_board("b", window, cx);
+        });
+        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).is_some())));
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Board("b".into()), "where you went");
+        assert!(!failure_in_front(&workspace, cx), "its pane not given the keyboard behind you");
+    }
+
+    #[gpui::test]
+    fn show_output_with_the_failure_s_pane_closed_opens_its_space_alone(cx: &mut TestAppContext) {
+        let (_vault, workspace, cx) = failing_move(cx);
+        failed(&workspace, cx);
+        let space = workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).cloned().unwrap());
+        let tab = space.read_with(cx, |space, _| space.hooks().map(|(tab, _)| tab)).unwrap();
+        let closed = space.update_in(cx, |space, window, cx| space.close_pane_for(None, tab, window, cx));
+        assert!(closed.is_ok(), "{closed:?}");
+        settle(cx);
+        assert!(!workspace.read_with(cx, |w, _| w.has_run(&task("fix-auth"))), "let go, as it had ended");
+        workspace.update_in(cx, |w, window, cx| w.open_board("b", window, cx));
+        workspace.update_in(cx, |w, window, cx| w.show_failure(&task("fix-auth"), window, cx));
+        settle(cx);
+        assert_eq!(here(&workspace, cx), Location::Space(task("fix-auth")), "its space");
+        assert!(space.read_with(cx, |space, _| space.hooks().is_none()), "no pane made again");
+        assert!(workspace.read_with(cx, |w, _| w.stopped(&task("fix-auth")).is_some()), "still to retry");
     }
 
     /// `fix-auth`'s column, as the board shows it.
