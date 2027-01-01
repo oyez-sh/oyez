@@ -193,7 +193,7 @@ fn setup_cmds(setup: &Entry) -> Vec<String> {
 
 /// `raw` with `lines` at `at`, the end of an entry: on a line of their own, the file's last line
 /// ended first when it is not.
-fn insert_lines(raw: &str, at: usize, lines: &str) -> String {
+pub(crate) fn insert_lines(raw: &str, at: usize, lines: &str) -> String {
     let joined = if at == 0 || raw[..at].ends_with('\n') { "" } else { line_ending(raw) };
     splice(raw, at..at, &format!("{joined}{lines}"))
 }
@@ -205,12 +205,12 @@ fn indent_of(raw: &str, span: &std::ops::Range<usize>) -> String {
 }
 
 /// `raw`, its last line ended, to append to.
-fn ended(raw: &str) -> String {
+pub(crate) fn ended(raw: &str) -> String {
     let joined = if raw.is_empty() || raw.ends_with('\n') { "" } else { line_ending(raw) };
     format!("{raw}{joined}")
 }
 
-fn numbered(text: &str) -> Vec<(usize, crate::text::Line<'_>)> {
+pub(crate) fn numbered(text: &str) -> Vec<(usize, crate::text::Line<'_>)> {
     lines_from(text, 0).enumerate().map(|(i, line)| (i + 1, line)).collect()
 }
 

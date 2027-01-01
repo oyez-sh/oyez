@@ -682,8 +682,8 @@ fn heading(words: &'static str) -> Div {
         .child(words)
 }
 
-/// A switch, on or off (`oyez-settings-boards`).
-fn switch(on: bool) -> Div {
+/// A switch, on or off (`oyez-settings-boards`; `oyez-new-view`'s every board).
+pub(crate) fn switch(on: bool) -> Div {
     let (width, height) = layout::SWITCH;
     let knob = div()
         .absolute()

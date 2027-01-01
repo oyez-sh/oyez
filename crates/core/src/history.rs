@@ -74,7 +74,8 @@ impl History {
             if let Location::Board(board)
             | Location::BoardFile(board)
             | Location::Done(board)
-            | Location::ReposFile(board) = place
+            | Location::ReposFile(board)
+            | Location::ViewsFile(board) = place
                 && board == from
             {
                 *board = to.to_string();

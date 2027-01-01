@@ -741,6 +741,14 @@ elsewhere.
 - `tasks landing in {column}: {words}`
 - `board.yml not opened`
 - `repos.yml not opened`
+- `views.yml not opened`
+- `view {} not saved`
+  a notice, why after it: a filter saved as a view (`save as view…`) that `views.yml` would not
+  take; the filter stays on the board, as it was.
+  > view my web not saved: views.yml could not be written: the disk is full.
+- `its views name it as it was: {why}`
+  after `board core renamed app`: `views.yml` could not follow the rename, so its views of the
+  board show nowhere until it is edited.
 - `image not pasted`
 - `it could not be saved ({}).`
   after `image not pasted`.
@@ -903,6 +911,16 @@ After `line N:` in a notice and `oyez check`.
 - `` `{}` is not a repo's address: write it like github.com/acme/api ``
 - `` `{}`: its commands go under `setup:`, one per line ``
 - `` `{repo}` is not a repo ``
+- `` `{}` is not read: views go under `views:` ``
+- `` a view is keys: its `name`, and `show:` ``
+- `` `views:` is a list of views, one `- name:` each ``
+- `` the view `{name}` names `{board}`, which is not a board here ``
+  in `views.yml`: a board renamed by hand, or deleted; the view shows nowhere.
+  > views.yml: line 4: the view `web` names `site`, which is not a board here
+- `` `{}` is not part of a view (it has `name`, `show` and `boards`) ``
+- `` a view with no `name` is left out ``
+- `a view has a name`
+  a view saved with no name (never from the app, whose empty name saves nothing).
 - `{FILE} cannot be read: {e}`
 - `{FILE} could not be read: {}.`
 - `{FILE} could not be written: {}.`
@@ -953,6 +971,7 @@ After `it is garbled (...)`, rarely seen: a file of oyez's own garbled is starte
 - `not a task's marks: no schema version`
 - `not a list of windows: no schema version`
 - `not an order of boards: no schema version`
+- `not the boards' views: no schema version`
 - `not a saved space: {why}`
 - `no column`
 - `no time`

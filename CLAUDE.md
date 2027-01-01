@@ -101,6 +101,11 @@ enough. Lime only where an agent is working, blue only where you can act, coral 
 danger and destructive actions (§16). One solid blue button per screen, its main action (Create and
 open, Stop agents and delete).
 
+**No hint says what every Mac app does** (David, 1 January 2027): ↵ keeps or saves, Escape
+leaves, Tab moves on, a click away keeps. People press them without being told, so `↵ saves`
+is noise. A hint earns its place only by saying what a person would not guess: a key oyez adds,
+what a field reads.
+
 **Build mockups faithfully.** A mockup is the agreed spec: read its HTML/CSS for exact values,
 map each to a token, and keep layout, spacing and states. If a token cannot match, flag the
 deviation; never silently drift. A screen not in `mockups/` (see §18) gets designed before it gets

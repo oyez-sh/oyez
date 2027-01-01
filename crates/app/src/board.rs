@@ -17,11 +17,13 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputEvent, InputState};
 use oyez_core::agents::Lit;
-use oyez_core::board_view::{self, ColumnView, RowState, RowView, Side};
+use oyez_core::board_view::{self, ColumnView, Offered, RowState, RowView, Side};
 use oyez_core::card;
 use oyez_core::selection::{self, Arrow};
+use oyez_core::tags::{Filter, Person};
 use oyez_core::task::TaskId;
 use oyez_core::vault::NO_STATUS;
+use oyez_core::views_file::View;
 
 use crate::avatars::Avatar;
 use crate::dot::{DotState, dot};
@@ -29,7 +31,7 @@ use crate::keymap::{self, Command};
 use crate::menu;
 use crate::tags_field::{Entered, TagsField};
 use crate::theme::{colour, layout, motion, text};
-use crate::vault_model::{ChecksChanged, VaultChanged, VaultModel};
+use crate::vault_model::{ChecksChanged, VaultChanged, VaultModel, ViewsChanged};
 
 actions!(
     board,
@@ -46,7 +48,17 @@ actions!(
         SelectLastColumn,
         OpenSelected,
         DeleteSelected,
-        Deselect
+        Deselect,
+        View1,
+        View2,
+        View3,
+        View4,
+        View5,
+        View6,
+        View7,
+        View8,
+        View9,
+        AllTasks
     ]
 );
 
@@ -83,9 +95,19 @@ pub struct BoardView {
     renamed: Option<(String, String)>,
     /// The last column shown whole (`27 more` clicked), until another board is shown.
     whole_last: bool,
-    /// The one tag the board is filtered to (`oyez-board-tag`), the window's alone, until it is
-    /// cleared or another board is shown.
-    tag: Option<String>,
+    /// What the board is filtered to (`oyez-board-tag`, `oyez-board-filter-menu`): a view's, or
+    /// ticked in Filter ▸ and not saved, then the window's alone until cleared or another board
+    /// is shown. Naming nothing, every task.
+    filter: Filter,
+    /// The view shown, by name, when `filter` is its (`oyez-board-view`).
+    view: Option<String>,
+    /// The title's views menu (`oyez-board-views-menu`): open while the pointer is on its `▾` or
+    /// on it, its Filter ▸ shown or not.
+    views_menu: ViewsMenu,
+    /// Filter ▸ open where the board's ground was right-clicked.
+    filtering: Option<gpui::Point<Pixels>>,
+    /// `save as view…` clicked: the name field in its place (`oyez-new-view`).
+    saving: Option<Saving>,
     /// How many tasks the board has, the filter aside.
     all: usize,
     /// The task last opened from this board, which the first arrow selects.
@@ -110,6 +132,7 @@ pub struct BoardView {
     _changed: Subscription,
     /// Its tasks' checks changed: its cards say them.
     _checked: Subscription,
+    _views: Subscription,
     /// The agents' states, which light the rows' dots.
     _agents: Option<Subscription>,
     _code: Option<Subscription>,
@@ -138,6 +161,12 @@ impl BoardView {
             if changed.0.is_none() || changed.0 == view.board {
                 view.refresh(cx);
             }
+        });
+        // `views.yml` read again, a view saved, the board's view read at launch, you found.
+        let views = cx.subscribe(&model, |view: &mut BoardView, _, _: &ViewsChanged, cx| {
+            let board = view.board.clone();
+            view.follow_views(board.as_deref(), cx);
+            view.refresh(cx);
         });
         let agents = model.read(cx).agents().clone();
         let agents = Some(cx.observe(&agents, |view, _, cx| view.refresh(cx)));
@@ -170,7 +199,11 @@ impl BoardView {
             renaming: None,
             renamed: None,
             whole_last: false,
-            tag: None,
+            filter: Filter::default(),
+            view: None,
+            views_menu: ViewsMenu::default(),
+            filtering: None,
+            saving: None,
             all: 0,
             last_opened: None,
             heights: Rc::default(),
@@ -183,6 +216,7 @@ impl BoardView {
             pointer: None,
             _changed: changed,
             _checked: checked,
+            _views: views,
             _agents: agents,
             _code: code,
             _ages: ages,
@@ -215,7 +249,7 @@ impl BoardView {
         &self.columns
     }
 
-    /// How many tasks the board shown has, filtered to its tag.
+    /// How many tasks the board shown has, filtered.
     pub fn task_count(&self) -> usize {
         self.columns.iter().map(|column| column.rows.len()).sum()
     }
@@ -225,24 +259,115 @@ impl BoardView {
         self.all
     }
 
-    /// The tag it is filtered to.
-    pub fn tag(&self) -> Option<&str> {
-        self.tag.as_deref()
+    /// What it is filtered to; naming nothing, every task.
+    pub fn filter(&self) -> &Filter {
+        &self.filter
     }
 
-    /// Filters the board to `tag`, or shows it whole with none.
+    /// The view it shows, by name.
+    pub fn view(&self) -> Option<&str> {
+        self.view.as_deref()
+    }
+
+    /// The views on the board shown, in `views.yml`'s order.
+    pub fn views_here(&self, cx: &gpui::App) -> Vec<View> {
+        let Some(board) = self.board.as_deref() else { return Vec::new() };
+        self.model.read(cx).views().on(board).cloned().collect()
+    }
+
+    /// Whether the board shown has views: its title says what it shows once it has.
+    pub fn has_views(&self, cx: &gpui::App) -> bool {
+        self.board.as_deref().is_some_and(|board| self.model.read(cx).views().on(board).next().is_some())
+    }
+
+    /// The view named `name` on the board shown, in any case.
+    fn view_named(&self, name: &str, cx: &gpui::App) -> Option<View> {
+        self.views_here(cx).into_iter().find(|view| oyez_core::tags::same(&view.name, name))
+    }
+
+    /// A click on a card's tag filters the board to it alone; none shows it whole.
     pub fn show_tag(&mut self, tag: Option<String>, cx: &mut Context<Self>) {
-        if tag != self.tag {
-            self.tag = tag;
-            self.refresh(cx);
+        let filter = tag.map(|tag| Filter { tags: vec![tag], people: Vec::new() }).unwrap_or_default();
+        self.set_filter(None, filter, cx);
+    }
+
+    /// The board in the view `name`, as `views.yml` says it, or all tasks with none (or none of
+    /// that name here): kept as the board's view, for the next time it is shown.
+    pub fn choose_view(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+        let view = name.and_then(|name| self.view_named(&name, cx));
+        let filter = view.as_ref().map(|view| Filter::read(&view.show)).unwrap_or_default();
+        self.set_filter(view.map(|view| view.name), filter, cx);
+    }
+
+    /// ⌃1 to ⌃9: the board's view at `index`, in `views.yml`'s order; ⌃0 (none), all tasks.
+    pub fn choose_nth_view(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        match index {
+            None => self.choose_view(None, cx),
+            Some(index) => {
+                if let Some(view) = self.views_here(cx).into_iter().nth(index) {
+                    self.choose_view(Some(view.name), cx);
+                }
+            }
         }
+    }
+
+    /// A tick in Filter ▸: the person or tag named, or no longer; the filter is no view's now.
+    pub fn tick(&mut self, offered: &Offered, cx: &mut Context<Self>) {
+        let mut filter = self.filter.clone();
+        match offered {
+            Offered::Person(person) => filter.tick_person(person.clone()),
+            Offered::Tag(tag) => filter.tick_tag(tag),
+        }
+        self.set_filter(None, filter, cx);
+    }
+
+    /// The board shown through `filter`, the view `view`'s or none: the board's view kept.
+    fn set_filter(&mut self, view: Option<String>, filter: Filter, cx: &mut Context<Self>) {
+        if let Some(board) = self.board.clone() {
+            self.model.update(cx, |model, cx| model.choose_view(&board, view.as_deref(), cx));
+        }
+        self.view = view;
+        self.filter = filter;
+        self.saving = None;
+        self.find_me(cx);
+        self.refresh(cx);
+    }
+
+    /// Who `@me` is, looked for once a filter names you.
+    fn find_me(&mut self, cx: &mut Context<Self>) {
+        if self.filter.has_person(&Person::Me) {
+            self.model.update(cx, |model, cx| model.find_me(cx));
+        }
+    }
+
+    /// The view shown follows `views.yml` (its `show:` edited, it renamed or gone: all tasks),
+    /// and a board just shown is in the view it was last in.
+    fn follow_views(&mut self, board: Option<&str>, cx: &mut Context<Self>) {
+        let Some(board) = board else { return };
+        let model = self.model.read(cx);
+        let chosen = || self.filter.is_empty().then(|| model.chosen_view(board).map(String::from)).flatten();
+        let Some(name) = self.view.clone().or_else(chosen) else { return };
+        let view = model.views().on(board).find(|view| oyez_core::tags::same(&view.name, &name)).cloned();
+        match view {
+            Some(view) => {
+                self.filter = Filter::read(&view.show);
+                self.view = Some(view.name);
+            }
+            None if self.view.is_some() => {
+                self.view = None;
+                self.filter = Filter::default();
+            }
+            None => {}
+        }
+        self.find_me(cx);
     }
 
     /// Shows `board`, if the vault has it.
     pub fn open(&mut self, board: &str, cx: &mut Context<Self>) {
         if self.board.as_deref() != Some(board) && self.model.read(cx).vault().board(board).is_some() {
             self.board = Some(board.to_string());
-            self.tag = None;
+            (self.view, self.filter, self.saving) = (None, Filter::default(), None);
+            self.follow_views(Some(board), cx);
             self.lists.clear();
             self.scroll.set_offset(gpui::Point::default());
             self.refresh(cx);
@@ -322,7 +447,7 @@ impl BoardView {
     /// A right-click on a task's row: it is selected, and its menu opens at the pointer.
     fn open_menu(&mut self, task: TaskId, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         self.selected = Some(task.clone());
-        self.menu = Some(TaskMenu { task, at, submenu: false });
+        self.menu = Some(TaskMenu { task, at, submenu: Submenu::None });
         cx.notify();
     }
 
@@ -394,13 +519,223 @@ impl BoardView {
         }
     }
 
+    /// Filter ▸ (`oyez-board-filter-menu`): you, the board's people, no one, then its tags, each
+    /// ticked while the filter names it; a click ticks it, and the panel stays for the next.
+    fn filter_panel(&self, selector: &'static str, cx: &mut Context<Self>) -> gpui::Div {
+        let (people, tags) = match self.board.as_deref().and_then(|board| self.model.read(cx).vault().board(board)) {
+            Some(board) => board_view::offers(board, &self.filter, self.model.read(cx).me()),
+            None => (Vec::new(), Vec::new()),
+        };
+        let item = |offer: board_view::Offer| {
+            let said = offer.text();
+            let shown = format!("{selector}-{said}");
+            let what = offer.what.clone();
+            menu::item(shown, said, if offer.ticked { "\u{2713}" } else { "" }, true, false)
+                .on_click(cx.listener(move |view, _, _, cx| view.tick(&what, cx)))
+        };
+        let people: Vec<_> = people.into_iter().map(item).collect();
+        let tags: Vec<_> = tags.into_iter().map(item).collect();
+        let has_tags = !tags.is_empty();
+        menu::panel(layout::FILTER_MENU_WIDTH)
+            .debug_selector(move || selector.into())
+            .child(menu::label("assignee"))
+            .children(people)
+            .when(has_tags, |panel| panel.child(menu::rule()).child(menu::label("tags")).children(tags))
+    }
+
+    /// Filter ▸ alone, where the board's ground was right-clicked.
+    fn filtering_element(&self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) -> AnyElement {
+        let panel = self.filter_panel("board-filter", cx).on_mouse_down_out(cx.listener(|view, _, _, cx| {
+            view.filtering = None;
+            cx.notify();
+        }));
+        let corner = gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Window)
+            .position(at)
+            .snap_to_window_with_margin(px(layout::MENU_BELOW));
+        gpui::deferred(corner.child(panel)).with_priority(2).into_any_element()
+    }
+
+    /// The pointer on or off the title's `▾` (`button`) or its menu: open while on either; off
+    /// both, closed once `NEW_MENU_GRACE` has passed, as the `+` menu is (coming back meanwhile
+    /// drops the close).
+    pub fn hover_views_menu(&mut self, button: Option<bool>, menu: Option<bool>, cx: &mut Context<Self>) {
+        let state = &mut self.views_menu;
+        if state.hover.moved(button, menu) {
+            (state.open, state._closing) = (true, None);
+            return cx.notify();
+        }
+        state._closing = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(motion::NEW_MENU_GRACE).await;
+            let _ = view.update(cx, |view, cx| view.close_views_menu(cx));
+        }));
+    }
+
+    /// A click on the `▾`: its menu open, as the pointer resting there opened it already.
+    pub fn open_views_menu(&mut self, cx: &mut Context<Self>) {
+        if !self.views_menu.open {
+            self.views_menu.open = true;
+            cx.notify();
+        }
+    }
+
+    fn close_views_menu(&mut self, cx: &mut Context<Self>) {
+        self.views_menu = ViewsMenu::default();
+        cx.notify();
+    }
+
+    /// The views menu (`oyez-board-views-menu`) under the title's `▾`: the board's views, each
+    /// with what it shows and ⌃1 to ⌃9 (the one shown ticked), all tasks ⌃0, Filter ▸, and Edit
+    /// views.yml…. A choice closes it; Filter ▸'s ticks keep it open.
+    pub fn views_menu_element(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.views_menu.open {
+            return None;
+        }
+        let filter_shown = |shown: bool| {
+            cx.listener(move |view: &mut BoardView, hovered: &bool, _, cx| {
+                if *hovered && view.views_menu.filter != shown {
+                    view.views_menu.filter = shown;
+                    cx.notify();
+                }
+            })
+        };
+        let keys = [
+            Command::View1,
+            Command::View2,
+            Command::View3,
+            Command::View4,
+            Command::View5,
+            Command::View6,
+            Command::View7,
+            Command::View8,
+            Command::View9,
+        ];
+        let views = self.views_here(cx);
+        let count = views.len();
+        let items = views.into_iter().enumerate().map(|(index, shown)| {
+            let here = self.view.as_deref().is_some_and(|name| oyez_core::tags::same(name, &shown.name));
+            let key = keys.get(index).map_or(String::new(), |key| keymap::shown(*key).to_string());
+            let right = keyed_right(here, &key);
+            let selector = format!("views-menu-{}", shown.name);
+            let name = shown.name.clone();
+            menu::noted(selector, shown.name.clone(), shown.show, right, here).on_hover(filter_shown(false)).on_click(
+                cx.listener(move |view, _, _, cx| {
+                    view.close_views_menu(cx);
+                    view.choose_view(Some(name.clone()), cx);
+                }),
+            )
+        });
+        let all_here = self.view.is_none() && self.filter.is_empty();
+        let all_right = keyed_right(all_here, &keymap::shown(Command::AllTasks));
+        let panel = menu::panel(layout::VIEWS_MENU_WIDTH)
+            .id("views-menu")
+            .debug_selector(|| "views-menu".into())
+            .on_hover(cx.listener(|view, hovered: &bool, _, cx| view.hover_views_menu(None, Some(*hovered), cx)))
+            .children(items)
+            .child(menu::rule())
+            .child(
+                menu::item("views-menu-all tasks".into(), "all tasks", all_right, true, all_here)
+                    .on_hover(filter_shown(false))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.close_views_menu(cx);
+                        view.choose_view(None, cx);
+                    })),
+            )
+            .child(menu::rule())
+            .child(
+                menu::item("views-menu-Filter".into(), "Filter", "\u{25B8}", true, self.views_menu.filter)
+                    .on_hover(filter_shown(true)),
+            )
+            .child(
+                menu::item("views-menu-Edit views.yml".into(), "Edit views.yml\u{2026}", "", true, false)
+                    .on_hover(filter_shown(false))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.close_views_menu(cx);
+                        cx.emit(EditViewsFile);
+                    })),
+            );
+        let beside = px(layout::SUBMENU_GAP - layout::MENU_PAD - layout::HAIRLINE);
+        let level = layout::MENU_ITEM_PAD.0 * 2.0 + text::BODY * text::LINE_HEIGHT;
+        // Level with Filter: after the views, all tasks and two rules.
+        let above = level * (count + 1) as f32 + 2. * (2. * layout::MENU_RULE_MARGIN + layout::HAIRLINE);
+        let submenu = self.views_menu.filter.then(|| {
+            self.filter_panel("views-menu-filter", cx)
+                .id("views-menu-filter-panel")
+                .on_hover(cx.listener(|view, hovered: &bool, _, cx| view.hover_views_menu(None, Some(*hovered), cx)))
+                .mt(px(above))
+                .ml(beside)
+        });
+        let both = div()
+            .flex()
+            .items_start()
+            .on_mouse_down_out(cx.listener(|view, _, _, cx| view.close_views_menu(cx)))
+            .child(panel)
+            .children(submenu);
+        Some(both.into_any_element())
+    }
+
+    /// `save as view…`: the filter's name typed where it was (`oyez-new-view`).
+    pub fn start_saving(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = cx.new(|cx| crate::form::input(InputState::new(window, cx)));
+        let entered = cx.subscribe_in(&field, window, |view, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                view.save_view(window, cx);
+            }
+        });
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        self.saving = Some(Saving { field, every_board: false, _entered: entered });
+        cx.notify();
+    }
+
+    /// The name field of a filter being saved, and whether it is for every board.
+    pub fn saving(&self) -> Option<(&Entity<InputState>, bool)> {
+        self.saving.as_ref().map(|saving| (&saving.field, saving.every_board))
+    }
+
+    /// `every board` switched: the view saved for every board, or this one.
+    pub fn toggle_every_board(&mut self, cx: &mut Context<Self>) {
+        if let Some(saving) = self.saving.as_mut() {
+            saving.every_board = !saving.every_board;
+            cx.notify();
+        }
+    }
+
+    /// Escape in the name field: nothing saved, the filter kept, the keyboard back on the board.
+    pub fn leave_saving(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The name typed kept: the filter saved as that view, off the UI thread, and shown as it at
+    /// once; one not saved is said, the filter kept. No name typed saves nothing.
+    fn save_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(saving) = self.saving.take() else { return };
+        window.focus(&self.focus, cx);
+        let name = saving.field.read(cx).value().trim().to_string();
+        let Some(board) = self.board.clone().filter(|_| !name.is_empty()) else { return cx.notify() };
+        let on = (!saving.every_board).then_some(board.as_str());
+        let show = self.filter.text();
+        let writing = self.model.update(cx, |model, cx| model.save_view(&name, &show, on, cx));
+        cx.spawn(async move |view, cx| {
+            let saved = writing.await;
+            let _ = view.update(cx, |view, cx| match saved {
+                Ok(()) => view.choose_view(Some(name.clone()), cx),
+                Err(why) => cx.emit(ViewNotSaved { name: name.clone(), why }),
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// The task menu (`oyez-task-menu`): Open, Move to and its columns (its own one grey, not
     /// to be chosen), a hairline, Delete task. Kept in the window.
     fn menu_element(&self, menu: &TaskMenu, cx: &mut Context<Self>) -> AnyElement {
         let task = menu.task.clone();
         let current = self.columns.iter().find(|column| column.rows.iter().any(|row| row.id == task));
         let current = current.map(|column| column.name.clone()).unwrap_or_default();
-        let submenu_shown = |shown: bool| {
+        let submenu_shown = |shown: Submenu| {
             cx.listener(move |view: &mut BoardView, hovered: &bool, _, cx| {
                 if let Some(menu) = view.menu.as_mut().filter(|menu| *hovered && menu.submenu != shown) {
                     menu.submenu = shown;
@@ -413,22 +748,26 @@ impl BoardView {
             .debug_selector(|| "task-menu".into())
             .child(
                 menu::item("task-menu-Open".into(), "Open", keymap::shown(Command::OpenSelected), true, false)
-                    .on_hover(submenu_shown(false))
+                    .on_hover(submenu_shown(Submenu::None))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.close_menu(cx);
                         view.open_task(open.clone(), cx);
                     })),
             )
             .child(
-                menu::item("task-menu-Move to".into(), "Move to", "\u{25B8}", true, menu.submenu)
-                    .on_hover(submenu_shown(true)),
+                menu::item("task-menu-Move to".into(), "Move to", "\u{25B8}", true, menu.submenu == Submenu::Move)
+                    .on_hover(submenu_shown(Submenu::Move)),
             )
             .child({
                 let (task, at) = (task.clone(), menu.at);
                 menu::item("task-menu-Tags\u{2026}".into(), "Tags\u{2026}", "", true, false)
-                    .on_hover(submenu_shown(false))
+                    .on_hover(submenu_shown(Submenu::None))
                     .on_click(cx.listener(move |view, _, window, cx| view.edit_tags(task.clone(), at, window, cx)))
             })
+            .child(
+                menu::item("task-menu-Filter".into(), "Filter", "\u{25B8}", true, menu.submenu == Submenu::Filter)
+                    .on_hover(submenu_shown(Submenu::Filter)),
+            )
             .child(menu::rule())
             .child(
                 menu::destructive(
@@ -437,7 +776,7 @@ impl BoardView {
                     keymap::shown(Command::DeleteSelected),
                     true,
                 )
-                .on_hover(submenu_shown(false))
+                .on_hover(submenu_shown(Submenu::None))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.close_menu(cx);
                     cx.emit(DeleteTask(delete.clone()));
@@ -458,13 +797,19 @@ impl BoardView {
         });
         // Beside the panel, its first item level with Move to, over the panel's border.
         let level = layout::MENU_ITEM_PAD.0 * 2.0 + text::BODY * text::LINE_HEIGHT;
-        let submenu = menu.submenu.then(|| {
-            menu::panel(layout::TASK_SUBMENU_WIDTH)
-                .debug_selector(|| "task-menu-move".into())
-                .mt(px(level))
-                .ml(px(layout::SUBMENU_GAP - layout::MENU_PAD - layout::HAIRLINE))
-                .children(columns)
-        });
+        let beside = px(layout::SUBMENU_GAP - layout::MENU_PAD - layout::HAIRLINE);
+        let submenu = match menu.submenu {
+            Submenu::None => None,
+            Submenu::Move => Some(
+                menu::panel(layout::TASK_SUBMENU_WIDTH)
+                    .debug_selector(|| "task-menu-move".into())
+                    .mt(px(level))
+                    .ml(beside)
+                    .children(columns),
+            ),
+            // Level with Filter, the fourth.
+            Submenu::Filter => Some(self.filter_panel("task-menu-filter", cx).mt(px(level * 3.)).ml(beside)),
+        };
         let both = div()
             .flex()
             .items_start()
@@ -746,15 +1091,13 @@ impl BoardView {
         let columns: Vec<ColumnView> = shown.map_or(Vec::new(), |board| {
             board_view::columns(board, SystemTime::now(), &self.rang, agents, &code_words, &check_words)
         });
-        // Another board shows whole.
+        // Another board shows in its own view, or whole.
         if name != self.board {
-            self.tag = None;
+            (self.view, self.filter, self.saving) = (None, Filter::default(), None);
+            self.follow_views(name.as_deref(), cx);
         }
         self.all = columns.iter().map(|column| column.rows.len()).sum();
-        let columns = match &self.tag {
-            Some(tag) => board_view::tagged(columns, tag),
-            None => columns,
-        };
+        let columns = board_view::filtered(columns, &self.filter, self.model.read(cx).me());
         // A hook running says how long it has run (`push 3s`): one tick a second while one does.
         if automating(columns.iter()) && !self.ticking {
             self.ticking = true;
@@ -1001,6 +1344,7 @@ impl Render for BoardView {
         let menu = self.menu.clone().map(|menu| self.menu_element(&menu, cx));
         let column_menu = self.column_menu.and_then(|index| self.column_menu_element(index, cx));
         let tagging = self.tagging.as_ref().map(|tagging| self.tags_element(tagging, cx));
+        let filtering = self.filtering.map(|at| self.filtering_element(at, cx));
         let this = cx.entity().downgrade();
         let from = self.dragging.as_ref().map(|dragged| dragged.from);
         let dragged = self.dragging.as_ref().map(|dragged| dragged.id.clone());
@@ -1149,10 +1493,11 @@ impl Render for BoardView {
         .size_full();
         div()
             .id("board")
+            .debug_selector(|| "board".into())
             .key_context("Board")
             .track_focus(&self.focus)
             // Escape leaves a name as it was, closes a menu, lets go of a drag where it started
-            // (nothing moves, nothing is written), else of the selection, else of the tag.
+            // (nothing moves, nothing is written), else of the selection, else of the filter.
             .on_action(cx.listener(|view, _: &Deselect, window, cx| {
                 if view.renaming.is_some() {
                     view.leave_name(window, cx);
@@ -1160,13 +1505,18 @@ impl Render for BoardView {
                     view.leave_tags(window, cx);
                 } else if view.menu.is_some() {
                     view.close_menu(cx);
+                } else if view.filtering.take().is_some() || view.saving.take().is_some() {
+                    cx.notify();
+                } else if view.views_menu.open {
+                    view.close_views_menu(cx);
                 } else if view.column_menu.is_some() {
                     view.close_column_menu(cx);
                 } else if cx.has_active_drag() {
                     cx.stop_active_drag(window);
                 } else if view.selected.take().is_some() {
                     cx.notify();
-                } else if view.tag.is_some() {
+                } else if view.view.is_none() && !view.filter.is_empty() {
+                    // A filter not saved goes; a view is chosen, and stays.
                     view.show_tag(None, cx);
                 }
             }))
@@ -1210,6 +1560,26 @@ impl Render for BoardView {
                     view.held = None;
                 }
             }))
+            // A right-click on the board's ground (a card's is its own): Filter ▸ there.
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(|view, event: &gpui::MouseDownEvent, _, cx| {
+                    if view.board.is_some() {
+                        view.filtering = Some(event.position);
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_action(cx.listener(|view, _: &AllTasks, _, cx| view.choose_nth_view(None, cx)))
+            .on_action(cx.listener(|view, _: &View1, _, cx| view.choose_nth_view(Some(0), cx)))
+            .on_action(cx.listener(|view, _: &View2, _, cx| view.choose_nth_view(Some(1), cx)))
+            .on_action(cx.listener(|view, _: &View3, _, cx| view.choose_nth_view(Some(2), cx)))
+            .on_action(cx.listener(|view, _: &View4, _, cx| view.choose_nth_view(Some(3), cx)))
+            .on_action(cx.listener(|view, _: &View5, _, cx| view.choose_nth_view(Some(4), cx)))
+            .on_action(cx.listener(|view, _: &View6, _, cx| view.choose_nth_view(Some(5), cx)))
+            .on_action(cx.listener(|view, _: &View7, _, cx| view.choose_nth_view(Some(6), cx)))
+            .on_action(cx.listener(|view, _: &View8, _, cx| view.choose_nth_view(Some(7), cx)))
+            .on_action(cx.listener(|view, _: &View9, _, cx| view.choose_nth_view(Some(8), cx)))
             .on_action(cx.listener(|view, _: &MoveTaskLeft, _, cx| view.move_hovered(Side::Left, cx)))
             .on_action(cx.listener(|view, _: &MoveTaskRight, _, cx| view.move_hovered(Side::Right, cx)))
             .size_full()
@@ -1222,6 +1592,7 @@ impl Render for BoardView {
             .children(menu)
             .children(column_menu)
             .children(tagging)
+            .children(filtering)
     }
 }
 
@@ -1233,6 +1604,21 @@ pub struct RenameColumn {
 }
 
 impl EventEmitter<RenameColumn> for BoardView {}
+
+/// Edit views.yml… chosen in the title's views menu: the vault's views, opened to edit by hand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditViewsFile;
+
+impl EventEmitter<EditViewsFile> for BoardView {}
+
+/// A filter that could not be saved as the view `name`, and why: said in the status bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewNotSaved {
+    pub name: String,
+    pub why: String,
+}
+
+impl EventEmitter<ViewNotSaved> for BoardView {}
 
 /// Edit board.yml… chosen in a column's menu: the board's file, opened to edit its hooks by hand.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1405,12 +1791,47 @@ fn header(
         })
 }
 
-/// A task's menu, open at `at` (in the window), its Move to submenu open or not.
+/// A task's menu, open at `at` (in the window), its Move to or Filter submenu open or neither.
 #[derive(Clone, Debug)]
 struct TaskMenu {
     task: TaskId,
     at: gpui::Point<Pixels>,
-    submenu: bool,
+    submenu: Submenu,
+}
+
+/// The submenu a task's menu shows beside it, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Submenu {
+    None,
+    Move,
+    Filter,
+}
+
+/// What a views menu item says at its right: its key, always, so they read ⌃1, ⌃2 … ⌃0 as the
+/// keyboard does (David, 1 January 2027); the one shown ticked before it.
+fn keyed_right(here: bool, key: &str) -> String {
+    match (here, key.is_empty()) {
+        (false, _) => key.to_string(),
+        (true, true) => "\u{2713}".to_string(),
+        (true, false) => format!("\u{2713}  {key}"),
+    }
+}
+
+/// The title's views menu: whether the pointer is on its `▾` or on it, whether it is open, its
+/// Filter ▸ shown, and the close that waits for the pointer to come back (as the `+` menu's).
+#[derive(Default)]
+pub struct ViewsMenu {
+    hover: menu::Hover,
+    open: bool,
+    filter: bool,
+    _closing: Option<Task<()>>,
+}
+
+/// A filter being saved as a view: its name typed, for this board or every board.
+pub struct Saving {
+    field: Entity<InputState>,
+    every_board: bool,
+    _entered: Subscription,
 }
 
 /// A task's tags as a field, where its menu opened.
@@ -2715,7 +3136,7 @@ mod tests {
         let all = view.read_with(cx, |view, _| view.task_count());
         click(cx, "row-tag-pricing-0");
         assert!(opened.borrow().is_empty(), "the tag's click, not the card's");
-        assert_eq!(view.read_with(cx, |view, _| view.tag().map(String::from)), Some("web".into()));
+        assert_eq!(view.read_with(cx, |view, _| view.filter().text()), "#web");
         assert_eq!(view.read_with(cx, |view, _| (view.task_count(), view.all_tasks())), (2, all));
         assert_eq!(ids(&view, cx, 0), ["pricing"]);
         assert_eq!(ids(&view, cx, 3), ["site"], "in any case, every column in its place");
@@ -2723,7 +3144,163 @@ mod tests {
         assert!(cx.debug_bounds("row-tag-pricing-1").is_none(), "#web unsaid");
         cx.simulate_keystrokes("escape");
         drawn(cx);
-        assert_eq!(view.read_with(cx, |view, _| (view.tag().is_none(), view.task_count())), (true, all));
+        assert_eq!(view.read_with(cx, |view, _| (view.filter().is_empty(), view.task_count())), (true, all));
+    }
+
+    #[test]
+    fn every_view_in_the_menu_says_its_key_the_one_shown_ticked_before_it() {
+        assert_eq!(keyed_right(false, "\u{2303}2"), "\u{2303}2");
+        assert_eq!(keyed_right(true, "\u{2303}1"), "\u{2713}  \u{2303}1", "its key kept");
+        assert_eq!(keyed_right(true, ""), "\u{2713}", "a tenth view, with no key");
+    }
+
+    const VIEWS: &str = "views:\n  - name: davids\n    show: \"@david\"\n  - name: web\n    show: \"#web\"\n    boards: [b]\n  - name: elsewhere\n    boards: [other]\n";
+
+    /// A board whose vault has views, read.
+    fn with_views<'a>(cx: &'a mut TestAppContext, vault: &TempDir) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+        let (view, cx) = keyed(cx, vault);
+        assert!(settled(cx, |cx| view.read_with(cx, |view, cx| view.views_here(cx).len() == 2)), "read");
+        (view, cx)
+    }
+
+    fn filter_text(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> (Option<String>, String) {
+        view.read_with(cx, |view, _| (view.view().map(String::from), view.filter().text()))
+    }
+
+    #[gpui::test]
+    fn control_and_a_digit_shows_the_board_s_view_in_views_yml_s_order_and_zero_all_its_tasks(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/pricing.md", "---\nstatus: todo\ntags: [web]\n---\n# Pricing\n"));
+        files.push(("views.yml", VIEWS));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = with_views(cx, &vault);
+        let all = view.read_with(cx, |view, _| view.task_count());
+        cx.simulate_keystrokes("ctrl-1");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx), (Some("davids".into()), "@david".into()));
+        assert_eq!(ids(&view, cx, 0), ["export-md"]);
+        assert_eq!(ids(&view, cx, 1), ["drag-cards"]);
+        let avatar = view.read_with(cx, |view, _| view.columns[0].rows[0].assignee.clone());
+        assert_eq!(avatar, None, "every card is david's: none says it");
+        cx.simulate_keystrokes("escape");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx).0.as_deref(), Some("davids"), "a view is chosen, and stays");
+        cx.simulate_keystrokes("ctrl-2");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx), (Some("web".into()), "#web".into()));
+        assert_eq!(view.read_with(cx, |view, _| (view.task_count(), view.all_tasks())), (1, all));
+        cx.simulate_keystrokes("ctrl-3");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx).0.as_deref(), Some("web"), "no third here: nothing changes");
+        let kept = view.read_with(cx, |view, cx| view.model.read(cx).chosen_view("b").map(String::from));
+        assert_eq!(kept.as_deref(), Some("web"), "kept as the board's");
+        cx.simulate_keystrokes("ctrl-0");
+        drawn(cx);
+        assert_eq!(filter_text(&view, cx), (None, String::new()));
+        assert_eq!(view.read_with(cx, |view, _| view.task_count()), all);
+    }
+
+    #[gpui::test]
+    fn a_view_follows_views_yml_and_one_gone_shows_all_tasks(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("views.yml", VIEWS));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = with_views(cx, &vault);
+        view.update(cx, |view, cx| view.choose_view(Some("davids".into()), cx));
+        vault.write("views.yml", &VIEWS.replace("show: \"@david\"", "show: \"@david #x\""));
+        view.update(cx, |view, cx| view.model.update(cx, |model, cx| model.read_views(cx)));
+        assert!(settled(cx, |cx| filter_text(&view, cx).1 == "#x @david"), "{:?}", filter_text(&view, cx));
+        vault.write("views.yml", "views:\n");
+        view.update(cx, |view, cx| view.model.update(cx, |model, cx| model.read_views(cx)));
+        assert!(settled(cx, |cx| filter_text(&view, cx) == (None, String::new())), "{:?}", filter_text(&view, cx));
+    }
+
+    #[gpui::test]
+    fn filter_in_a_task_s_menu_ticks_a_person_and_stays_open_for_the_next(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/pricing.md", "---\nstatus: todo\ntags: [web]\n---\n# Pricing\n"));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = keyed(cx, &vault);
+        let row = bounds(cx, "row-shortcuts").center();
+        right_click(cx, row);
+        let filter = bounds(cx, "task-menu-Filter").center();
+        cx.simulate_mouse_move(filter, None, gpui::Modifiers::default());
+        drawn(cx);
+        assert!(cx.debug_bounds("task-menu-filter-me").is_some(), "you first");
+        assert!(cx.debug_bounds("task-menu-filter-no one").is_some());
+        click(cx, "task-menu-filter-david");
+        assert_eq!(filter_text(&view, cx), (None, "@david".into()));
+        assert!(cx.debug_bounds("task-menu-filter-#web").is_some(), "still open, for the next");
+        click(cx, "task-menu-filter-#web");
+        assert_eq!(filter_text(&view, cx), (None, "#web @david".into()));
+        assert!(ids(&view, cx, 0).is_empty(), "every tag, and any person");
+    }
+
+    #[gpui::test]
+    fn a_right_click_on_the_board_s_ground_opens_filter_there(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = keyed(cx, &vault);
+        let ground = bounds(cx, "board").bottom_right() - gpui::point(px(40.), px(40.));
+        right_click(cx, ground);
+        assert!(cx.debug_bounds("board-filter").is_some());
+        click(cx, "board-filter-no one");
+        assert_eq!(filter_text(&view, cx), (None, "@none".into()));
+        assert_eq!(ids(&view, cx, 0), ["shortcuts"]);
+        cx.simulate_keystrokes("escape escape");
+        drawn(cx);
+        assert!(cx.debug_bounds("board-filter").is_none());
+        assert_eq!(filter_text(&view, cx), (None, String::new()), "a filter not saved goes with Escape");
+    }
+
+    /// `save as view…`, `name` typed, and Return: the field is the title bar's, not drawn here.
+    fn name_and_save(view: &Entity<BoardView>, cx: &mut VisualTestContext, name: &str) {
+        view.update_in(cx, |view, window, cx| {
+            if view.saving.is_none() {
+                view.start_saving(window, cx);
+            }
+            let field = view.saving.as_ref().unwrap().field.clone();
+            field.update(cx, |field, cx| field.set_value(name.to_string(), window, cx));
+            view.save_view(window, cx);
+        });
+    }
+
+    #[gpui::test]
+    fn a_filter_saved_as_a_view_is_written_for_its_board_and_shown_as_it(cx: &mut TestAppContext) {
+        let mut files = FILES.to_vec();
+        files.push(("boards/b/pricing.md", "---\nstatus: todo\ntags: [web]\n---\n# Pricing\n"));
+        let vault = TempDir::vault(&files);
+        let (view, cx) = keyed(cx, &vault);
+        view.update(cx, |view, cx| view.show_tag(Some("web".into()), cx));
+        name_and_save(&view, cx, "my web");
+        assert!(
+            settled(cx, |cx| filter_text(&view, cx) == (Some("my web".into()), "#web".into())),
+            "{:?}",
+            filter_text(&view, cx)
+        );
+        let raw = std::fs::read_to_string(vault.0.join("views.yml")).unwrap();
+        assert_eq!(raw, "views:\n  - name: my web\n    show: \"#web\"\n    boards: [b]\n");
+        assert!(view.read_with(cx, |view, _| view.saving().is_none()));
+    }
+
+    #[gpui::test]
+    fn a_filter_saved_for_every_board_names_none_and_escape_saves_nothing(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(FILES);
+        let (view, cx) = keyed(cx, &vault);
+        view.update(cx, |view, cx| view.tick(&Offered::Person(Person::NoOne), cx));
+        view.update_in(cx, |view, window, cx| {
+            view.start_saving(window, cx);
+            window.focus(&view.focus, cx);
+        });
+        cx.simulate_keystrokes("escape");
+        drawn(cx);
+        assert!(view.read_with(cx, |view, _| view.saving().is_none()), "left");
+        assert_eq!(filter_text(&view, cx), (None, "@none".into()), "the filter kept");
+        view.update_in(cx, |view, window, cx| view.start_saving(window, cx));
+        view.update(cx, |view, cx| view.toggle_every_board(cx));
+        name_and_save(&view, cx, "up for grabs");
+        assert!(settled(cx, |cx| filter_text(&view, cx).0.as_deref() == Some("up for grabs")));
+        let raw = std::fs::read_to_string(vault.0.join("views.yml")).unwrap();
+        assert_eq!(raw, "views:\n  - name: up for grabs\n    show: \"@none\"\n");
     }
 
     #[gpui::test]

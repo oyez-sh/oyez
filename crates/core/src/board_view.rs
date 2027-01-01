@@ -9,6 +9,7 @@ use crate::agents::{Agents, Lit};
 use crate::card::Part;
 use crate::checks::Card;
 use crate::date;
+use crate::tags::Filter;
 use crate::task::TaskId;
 use crate::vault::{Board, NO_STATUS};
 
@@ -173,17 +174,111 @@ pub fn columns(
     columns
 }
 
-/// The board filtered to one tag (David, 31 December 2026, `oyez-board-tag`): each column in its
-/// place with only the tasks tagged `tag`, in any case; their cards leave it unsaid, as every one
-/// has it.
-pub fn tagged(mut columns: Vec<ColumnView>, tag: &str) -> Vec<ColumnView> {
+/// The board filtered (`oyez-board-tag`, `oyez-board-view`): each column in its place with only
+/// the tasks `filter` shows, `me` being you when known. Their cards leave unsaid what every one
+/// of them has: the tags it names, and the assignee when it names one person.
+pub fn filtered(mut columns: Vec<ColumnView>, filter: &Filter, me: Option<&str>) -> Vec<ColumnView> {
+    if filter.is_empty() {
+        return columns;
+    }
+    let one = filter.one_person().is_some();
     for column in &mut columns {
-        column.rows.retain(|row| row.tags.iter().any(|has| crate::tags::same(has, tag)));
+        column.rows.retain(|row| filter.shows(&row.tags, row.assignee.as_deref(), me));
         for row in &mut column.rows {
-            row.tags.retain(|has| !crate::tags::same(has, tag));
+            row.tags.retain(|has| !filter.has_tag(has));
+            if one {
+                row.assignee = None;
+            }
         }
     }
     columns
+}
+
+/// The board's assignees, the most assigned first, then by name; each once in any case, as first
+/// written: who Filter ▸ offers after you.
+pub fn people(board: &Board) -> Vec<(String, usize)> {
+    crate::tags::by_use(board.tasks().map(|task| task.assignee.as_slice()))
+}
+
+/// What the title says after the board's name (`oyez-board-view`, `oyez-board-tag`): nothing on a
+/// board with no view and no filter; else the view shown, the filter not saved, or all tasks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Crumb {
+    Plain,
+    AllTasks,
+    View(String),
+    Filter(String),
+}
+
+pub fn crumb(view: Option<&str>, filter: &Filter, views_here: bool) -> Crumb {
+    match view {
+        Some(view) => Crumb::View(view.to_string()),
+        None if !filter.is_empty() => Crumb::Filter(filter.text()),
+        None if views_here => Crumb::AllTasks,
+        None => Crumb::Plain,
+    }
+}
+
+/// A line of Filter ▸ (`oyez-board-filter-menu`): a person or a tag, ticked while the filter
+/// names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    pub what: Offered,
+    pub ticked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Offered {
+    Person(crate::tags::Person),
+    Tag(String),
+}
+
+impl Offer {
+    /// As Filter ▸ says it: `me`, `marie`, `no one`, `#web`.
+    pub fn text(&self) -> String {
+        use crate::tags::Person;
+        match &self.what {
+            Offered::Person(Person::Me) => "me".into(),
+            Offered::Person(Person::NoOne) => "no one".into(),
+            Offered::Person(Person::Named(name)) => name.clone(),
+            Offered::Tag(tag) => format!("#{tag}"),
+        }
+    }
+}
+
+/// The most of each Filter ▸ offers, the most used first: a rare tag is still a click on a card.
+pub const OFFERED: usize = 10;
+
+/// What Filter ▸ offers on `board`: you, the board's other assignees, no one; then its tags.
+/// Whatever `filter` names is offered, ticked, even when no task has it now.
+pub fn offers(board: &Board, filter: &Filter, me: Option<&str>) -> (Vec<Offer>, Vec<Offer>) {
+    use crate::tags::{Person, same};
+    let person = |person: Person| Offer { ticked: filter.has_person(&person), what: Offered::Person(person) };
+    let mut people = vec![person(Person::Me)];
+    let others = people_of(board).into_iter().filter(|name| !me.is_some_and(|me| same(me, name)));
+    people.extend(others.take(OFFERED).map(|name| person(Person::Named(name))));
+    for named in &filter.people {
+        if let Person::Named(name) = named
+            && !people.iter().any(|offer| matches!(&offer.what, Offered::Person(Person::Named(had)) if same(had, name)))
+        {
+            people.push(person(named.clone()));
+        }
+    }
+    people.push(person(Person::NoOne));
+    let tag = |tag: String| Offer { ticked: filter.has_tag(&tag), what: Offered::Tag(tag) };
+    let board_tags = crate::tags::by_use(board.tasks().map(|task| task.tags.as_slice()));
+    let mut tags: Vec<Offer> = board_tags.into_iter().take(OFFERED).map(|(name, _)| tag(name)).collect();
+    for named in &filter.tags {
+        if !tags.iter().any(|offer| matches!(&offer.what, Offered::Tag(had) if same(had, named))) {
+            tags.push(tag(named.clone()));
+        }
+    }
+    (people, tags)
+}
+
+/// The board's assignees' names, the most assigned first.
+fn people_of(board: &Board) -> Vec<String> {
+    people(board).into_iter().map(|(name, _)| name).collect()
 }
 
 /// What a task's card says of its checks in a column (`Checks::card`).
@@ -325,7 +420,7 @@ mod tests {
         ]);
         let all =
             columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &|_, _| None);
-        let web = tagged(all, "web");
+        let web = filtered(all, &Filter::read("#web"), None);
         assert_eq!(
             web.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
             ["todo", "doing", "done"],
@@ -334,6 +429,66 @@ mod tests {
         assert_eq!(web.iter().map(names).collect::<Vec<_>>(), [vec!["pricing"], vec![], vec!["site"]]);
         assert_eq!(web[0].rows[0].tags, ["copy"], "every card has it: none says it");
         assert!(web[2].rows[0].tags.is_empty());
+    }
+
+    #[test]
+    fn a_board_filtered_to_people_shows_any_of_them_and_leaves_one_person_unsaid() {
+        let (vault, now) = board(&[
+            ("boards/b/board.yml", "columns: [todo, done]\n", 0),
+            ("boards/b/mine.md", "---\nstatus: todo\nassignee: xd4v\ntags: [web]\n---\n# Mine\n", 3),
+            ("boards/b/hers.md", "---\nstatus: todo\nassignee: marie\ntags: [web]\n---\n# Hers\n", 4),
+            ("boards/b/free.md", "---\nstatus: done\n---\n# Free\n", 5),
+        ]);
+        let all =
+            || columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &|_, _| None);
+        let shown = |show: &str| filtered(all(), &Filter::read(show), Some("XD4V"));
+        assert_eq!(shown("@me").iter().map(names).collect::<Vec<_>>(), [vec!["mine"], vec![]]);
+        assert_eq!(shown("@me")[0].rows[0].assignee, None, "every card is yours: none says it");
+        let both = shown("@me @marie");
+        assert_eq!(both.iter().map(names).collect::<Vec<_>>(), [vec!["mine", "hers"], vec![]]);
+        assert_eq!(both[0].rows[1].assignee.as_deref(), Some("marie"), "several: each says whose");
+        assert_eq!(shown("@none").iter().map(names).collect::<Vec<_>>(), [vec![], vec!["free"]]);
+        assert_eq!(shown("#web @marie").iter().map(names).collect::<Vec<_>>(), [vec!["hers"], vec![]]);
+        assert_eq!(shown("nothing sensible"), all(), "a view that reads nothing: every task, as it is");
+    }
+
+    #[test]
+    fn a_board_s_people_are_its_assignees_most_assigned_first_in_any_case_once() {
+        let (vault, _) = board(&[
+            ("boards/b/a.md", "---\nstatus: todo\nassignee: marie\n---\n", 1),
+            ("boards/b/b.md", "---\nstatus: todo\nassignee: Gizem\n---\n", 1),
+            ("boards/b/c.md", "---\nstatus: todo\nassignee: gizem\n---\n", 1),
+            ("boards/b/d.md", "---\nstatus: todo\n---\n", 1),
+        ]);
+        assert_eq!(people(vault.board("b").unwrap()), [("Gizem".to_string(), 2), ("marie".to_string(), 1)]);
+    }
+
+    #[test]
+    fn the_title_says_the_view_the_filter_or_all_tasks_once_a_board_has_views() {
+        let none = Filter::default();
+        assert_eq!(crumb(None, &none, false), Crumb::Plain, "a board as it always was");
+        assert_eq!(crumb(None, &none, true), Crumb::AllTasks);
+        assert_eq!(crumb(Some("mine"), &Filter::read("@me"), true), Crumb::View("mine".into()));
+        assert_eq!(crumb(None, &Filter::read("@me #web"), false), Crumb::Filter("#web @me".into()));
+        assert_eq!(crumb(None, &Filter::read("#web"), true), Crumb::Filter("#web".into()));
+    }
+
+    #[test]
+    fn filter_offers_you_the_board_s_people_no_one_then_its_tags_each_ticked_as_named() {
+        let (vault, _) = board(&[
+            ("boards/b/a.md", "---\nstatus: todo\nassignee: marie\ntags: [web]\n---\n", 1),
+            ("boards/b/b.md", "---\nstatus: todo\nassignee: XD4V\ntags: [app, web]\n---\n", 1),
+            ("boards/b/c.md", "---\nstatus: todo\nassignee: gizem\n---\n", 1),
+            ("boards/b/d.md", "---\nstatus: todo\nassignee: gizem\n---\n", 1),
+        ]);
+        let (people, tags) = offers(vault.board("b").unwrap(), &Filter::read("#web @gizem #gone"), Some("xd4v"));
+        let said = |offers: &[Offer]| offers.iter().map(|o| (o.text(), o.ticked)).collect::<Vec<_>>();
+        let p = |text: &str, ticked| (text.to_string(), ticked);
+        assert_eq!(said(&people), [p("me", false), p("gizem", true), p("marie", false), p("no one", false)]);
+        assert_eq!(said(&tags), [p("#web", true), p("#app", false), p("#gone", true)], "named: offered, to untick");
+        let (people, _) = offers(vault.board("b").unwrap(), &Filter::default(), None);
+        assert_eq!(people[0].text(), "me", "you, known or not");
+        assert_eq!(people.len(), 5, "you unknown: XD4V is another");
     }
 
     #[test]

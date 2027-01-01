@@ -20,6 +20,7 @@ pub mod base64;
 pub mod blocks;
 pub mod board;
 pub mod board_view;
+pub mod board_views;
 pub mod boards_order;
 pub mod burst;
 pub mod callers;
@@ -91,6 +92,7 @@ pub mod template;
 pub mod timeline;
 pub mod updates;
 pub mod vault;
+pub mod views_file;
 #[cfg(feature = "watch")]
 pub mod watch;
 pub mod welcome;
