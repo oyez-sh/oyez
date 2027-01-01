@@ -777,7 +777,7 @@ All in this folder, as HTML, and nothing else: no image of a mockup is committed
 | `oyez-board-app-menu` | app menu |
 | `oyez-board-column-menu` | column `···` menu, incl. "when a task lands here" hooks |
 | `oyez-board-tag` | a board filtered to one tag: its title says it, `clear` |
-| `oyez-card` | the card redesigned (`card-redesign`, drafts to judge): three directions over every state at 220, 300 and 400 px, today's beside them, each on the `oyez` board |
+| `oyez-card` | the card (`card-redesign`, C + id kept by David, 1 January 2027): every state at 220, 300 and 400 px, today's beside it, on the `oyez` board, and the references behind it |
 | ~~`oyez-board-views-menu`~~ | removed (revamp item 11) |
 | ~~`oyez-new-view`~~ | removed (revamp item 11) |
 | `oyez-new-task` | new task sheet |
@@ -816,7 +816,7 @@ All in this folder, as HTML, and nothing else: no image of a mockup is committed
 | `oyez-setup` | a new task's first pane: its setup, what its copies lack |
 | `oyez-hooks-pane` | a column's hooks in a pane of the task: a run going, passed, failed, its tab and foot (§9); setup's lines in violet text, a draft |
 | `oyez-move-confirm-script` | a hook of several lines asked about: every line of it, as written |
-| `oyez-settings-boards` | how moves, agents and the diff go: hooks confirmed, layouts, `## Implementation`, folds |
+| `oyez-settings-boards` | how cards, moves, agents and the diff go: ids on cards, hooks confirmed, layouts, `## Implementation`, folds |
 | `oyez-settings-shortcuts` | shortcuts, our keys; changing one (press keys, cancel) |
 | `oyez-settings-theme` | theme |
 | `oyez-first-run` | choosing or cloning the vault; set up with an agent, or create it empty |

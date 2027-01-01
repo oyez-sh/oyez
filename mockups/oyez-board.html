@@ -26,6 +26,22 @@ button{font:inherit}
 /* A card's agents, a dot each, waiting on you first, 3 at most: one dot tall in the card's
    layout, the rest below it, so the card is as tall as with one. */
 .stack{height:var(--dot);display:flex;flex-direction:column;gap:var(--s4)}
+/* The card (oyez-card C + id, decisions.md §6 A card): drawn by the card page's own drawing. */
+.kc{position:relative;padding:12px 0;border-bottom:1px solid var(--hairline);display:grid;grid-template-columns:var(--dot) minmax(0,1fr) auto;column-gap:10px;row-gap:var(--s4);align-items:start;font-size:var(--meta);line-height:var(--line-height)}
+.kc.kc-quiet{padding:10px 0}
+.kc>.dot,.kc>.stack{grid-column:1;grid-row:1;margin-top:6px}
+.kc .kc-t{grid-column:2;grid-row:1;font-weight:var(--semibold);color:var(--text);overflow-wrap:break-word}
+.kc .kc-t.kc-rest{color:var(--text-secondary)}
+.kc .kc-t.kc-done{color:var(--text-secondary);font-weight:var(--regular)}
+.kc .kc-av{grid-column:3;grid-row:1;width:18px;height:18px;border-radius:50%;background:var(--hairline);display:flex;align-items:center;justify-content:center;font-size:var(--meta);line-height:1;color:var(--text-secondary);object-fit:cover}
+.kc .kc-ln{grid-column:2 / 4;color:var(--text-secondary);white-space:pre}
+.kc .kc-ln.kc-id{color:var(--quiet)}
+.kc.kc-hov .kc-ln.kc-id,.kc.kc-sel .kc-ln.kc-id{color:var(--text-secondary)}
+.kc .kc-w{color:var(--text)}.kc .kc-f{color:var(--failed)}.kc .kc-b{color:var(--you);cursor:pointer}.kc .kc-tag{color:var(--quiet)}.kc .kc-q{color:var(--text-secondary)}
+.kc.kc-hov,.kc.kc-sel{margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:var(--radius);border-bottom-color:transparent}
+.kc.kc-hov{background:var(--selected)}
+.kc.kc-sel{background:var(--sheet);box-shadow:0 0 0 1px var(--border)}
+.kc .kc-tip{position:absolute;z-index:2;left:24px;top:calc(100% - 4px);white-space:nowrap;background:var(--sheet);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4) var(--s8);font-size:var(--meta);color:var(--text)}
 </style>
 </head>
 <body>
@@ -54,102 +70,38 @@ button{font:inherit}
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">todo<span>3</span></h2><button type="button" class="ic" aria-label="todo options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in todo" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
 
-<article id="shortcuts" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot idle" style="grid-column: 1; grid-row: 1"></span>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Keyboard shortcuts for moving tasks</span><span class="kc-ln kc-id">shortcuts</span></article>
 
-<span class="idle-t" style="grid-column: 2; grid-row: 1; font-weight: 600">Keyboard shortcuts for moving tasks</span>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest" style="grid-column: 2 / 4">Empty state for a new board</span><span class="kc-ln kc-id">empty-board</span></article>
 
-<span class="meta unread" style="grid-column: 2 / 4; grid-row: 2">shortcuts · by pi · 2m ago</span>
-
-</article>
-
-<article id="empty-board" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot idle" style="grid-column: 1; grid-row: 1"></span>
-
-<span class="idle-t" style="grid-column: 2; grid-row: 1; font-weight: 600">Empty state for a new board</span>
-
-<span class="meta unread" style="grid-column: 2 / 4; grid-row: 2">empty-board · by Claude Code · 14m ago</span>
-
-</article>
-
-<article id="export-md" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot idle" style="grid-column: 1; grid-row: 1"></span>
-
-<span class="idle-t" style="grid-column: 2; grid-row: 1; font-weight: 600">Export a board as markdown</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2">export-md · by you · 2d ago</span>
-
-</article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">Export a board as markdown</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">export-md</span></article>
 
 </section>
 
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">in-progress<span>2</span></h2><button type="button" class="ic" aria-label="in-progress options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in in-progress" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
 
-<article id="drag-cards" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="stack" title="2 agents: 1 waiting on you, 1 working" style="grid-column: 1; grid-row: 1"><span class="dot waiting"></span><span class="dot thinking"></span></span>
-<a href="oyez-space.html" style="grid-column: 2; grid-row: 1; color: var(--text); font-weight: 600">Drag tasks between columns</a>
+<article class="kc"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span></span><span class="kc-t">Drag tasks between columns</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">drag-cards</span><span class="kc-ln"><span class="kc-b">needs permission</span> 12m</span></article>
 
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2">drag-cards · 2 agents, 1 needs permission · 12m</span>
-
-</article>
-
-<article id="task-store" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot thinking" style="grid-column: 1; grid-row: 1"></span>
-
-<span class="thinking-t" style="grid-column: 2; grid-row: 1; font-weight: 600">Atomic writes for task files</span>
-<img class="av" src="avatars/marie.png" alt="Assigned to Marie" title="Marie" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2">task-store · cargo test · 4m</span>
-
-</article>
+<article class="kc"><span class="dot thinking"></span><span class="kc-t">Atomic writes for task files</span><img class="kc-av" src="avatars/marie.png" alt="marie"><span class="kc-ln kc-id">task-store</span><span class="kc-ln"><span class="kc-w">testing</span> 4m</span></article>
 
 </section>
 
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">review<span>1</span></h2><button type="button" class="ic" aria-label="review options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in review" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
 
-<article id="pane-layout" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot waiting" style="grid-column: 1; grid-row: 1"></span>
-
-<span class="waiting-t" style="grid-column: 2; grid-row: 1; font-weight: 600">Persist pane layout per task</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2">pane-layout · +184 −22 · ✓ 2 checks · 6m</span>
-
-
-</article>
+<article class="kc"><span class="dot waiting"></span><span class="kc-t">Persist pane layout per task</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">pane-layout</span><span class="kc-ln"><span class="kc-b">finished</span> 6m</span></article>
 
 </section>
 
 <section style="position: relative">
 <div style="display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--hairline)"><h2 style="margin: 0; display: flex; gap: 8px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--text-secondary)">done<span>3</span></h2><button type="button" class="ic" aria-label="done options" aria-haspopup="menu" aria-expanded="false" style="margin: -5px 0 -5px auto; color: var(--text-secondary)"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1"></circle><circle cx="8" cy="8" r="1"></circle><circle cx="12.5" cy="8" r="1"></circle></svg></button><button type="button" class="ic" aria-label="New task in done" style="margin: -5px -6px -5px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button></div>
 
-<article id="pty-resize" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot done" style="grid-column: 1; grid-row: 1"></span>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done">Resize the PTY on pane split</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">pty-resize</span></article>
 
-<span class="done-t" style="grid-column: 2; grid-row: 1; font-weight: 600">Resize the PTY on pane split</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2">pty-resize · done 2d ago</span>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done">Reorder boards in the sidebar</span><img class="kc-av" src="avatars/marie.png" alt="marie"><span class="kc-ln kc-id">sidebar-order</span></article>
 
-</article>
-
-<article id="sidebar-order" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot done" style="grid-column: 1; grid-row: 1"></span>
-
-<span class="done-t" style="grid-column: 2; grid-row: 1; font-weight: 600">Reorder boards in the sidebar</span>
-<img class="av" src="avatars/marie.png" alt="Assigned to Marie" title="Marie" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2">sidebar-order · done 2d ago</span>
-
-</article>
-
-<article id="exit-codes" style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot done" style="grid-column: 1; grid-row: 1"></span>
-
-<span class="done-t" style="grid-column: 2; grid-row: 1; font-weight: 600">Show exit codes in pane titles</span>
-
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2">exit-codes · done 3d ago</span>
-
-</article>
+<article class="kc kc-quiet"><span class="dot done"></span><span class="kc-t kc-done" style="grid-column: 2 / 4">Show exit codes in pane titles</span><span class="kc-ln kc-id">exit-codes</span></article>
 
 </section>
 
@@ -204,94 +156,46 @@ button{font:inherit}
 <div style="width: 260px">
 <p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">1 &middot; One agent: one dot, as today. Lime breathing while it works, blue while it waits on you.</p>
 <div style="border-top: 1px solid var(--hairline)">
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot thinking" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Atomic writes for task files</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">task-store &middot; cargo test &middot; 4m</span>
-</article>
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot waiting" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Persist pane layout per task</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">pane-layout &middot; needs you &middot; 6m</span>
-</article>
+<article class="kc"><span class="dot thinking"></span><span class="kc-t">Atomic writes for task files</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">task-store</span><span class="kc-ln"><span class="kc-w">testing</span> 4m</span></article>
+<article class="kc"><span class="dot waiting"></span><span class="kc-t">Persist pane layout per task</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">pane-layout</span><span class="kc-ln"><span class="kc-b">needs you</span> 6m</span></article>
 </div>
 </div>
 
 <div style="width: 260px">
 <p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">2 &middot; Three agents, one waiting on you: blue over two lime, 4 px apart as in the sidebar. The two lime breathe together, in phase.</p>
 <div style="border-top: 1px solid var(--hairline)">
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="stack" style="grid-column: 1; grid-row: 1"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Drag tasks between columns</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">drag &middot; 3 agents, 1 needs you &middot; 12m</span>
-</article>
+<article class="kc"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="kc-t">Drag tasks between columns</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">drag</span><span class="kc-ln"><span class="kc-b">needs you</span> 12m</span></article>
 </div>
 </div>
 
 <div style="width: 260px">
-<p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">3 &middot; Three beside one, both one-line cards: the same height. The stack starts where the single dot sits and ends level with the meta line.</p>
+<p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">3 &middot; Three beside one, both one-line cards: the same height. The stack starts where the single dot sits and ends beside the id.</p>
 <div style="border-top: 1px solid var(--hairline)">
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot thinking" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Atomic writes for task files</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">task-store &middot; cargo test &middot; 4m</span>
-</article>
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="stack" style="grid-column: 1; grid-row: 1"><span class="dot waiting"></span><span class="dot waiting"></span><span class="dot thinking"></span></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Resize the PTY on pane split</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">pty &middot; 3 agents, 2 need you &middot; 3m</span>
-</article>
+<article class="kc"><span class="dot thinking"></span><span class="kc-t">Atomic writes for task files</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">task-store</span><span class="kc-ln"><span class="kc-w">testing</span> 4m</span></article>
+<article class="kc"><span class="stack"><span class="dot waiting"></span><span class="dot waiting"></span><span class="dot thinking"></span></span><span class="kc-t">Resize the PTY on pane split</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">pty</span><span class="kc-ln"><span class="kc-b">needs you</span> 3m</span></article>
 </div>
 </div>
 
 <div style="width: 260px">
-<p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">4 &middot; Six: three dots show, waiting on you on top, and nothing says more. The meta line keeps the count.</p>
+<p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">4 &middot; Six: three dots show, waiting on you on top, and nothing says more. Its tip keeps the count.</p>
 <div style="border-top: 1px solid var(--hairline)">
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="stack" style="grid-column: 1; grid-row: 1"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Keyboard shortcuts for moving tasks</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">keys &middot; 6 agents, 1 needs you &middot; 9m</span>
-</article>
+<article class="kc"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="kc-t">Keyboard shortcuts for moving tasks</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">keys</span><span class="kc-ln"><span class="kc-b">needs you</span> 9m</span></article>
 </div>
 </div>
 
 <div style="width: 260px">
-<p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">5 &middot; A two-line title: the stack starts where the single dot sits, level with the title's middle.</p>
+<p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">5 &middot; A two-line title: the stack starts where the single dot sits, level with the title's first line.</p>
 <div style="border-top: 1px solid var(--hairline)">
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="stack" style="grid-column: 1; grid-row: 1"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Board settings, new board, empty states and the light theme</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">m5-7 &middot; 3 agents, 1 needs you &middot; 1m</span>
-</article>
+<article class="kc"><span class="stack"><span class="dot waiting"></span><span class="dot thinking"></span><span class="dot thinking"></span></span><span class="kc-t">Board settings, new board, empty states and the light theme</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">m5-7</span><span class="kc-ln"><span class="kc-b">needs you</span> 1m</span></article>
 </div>
 </div>
 
 <div style="width: 260px">
 <p style="margin: 0 0 16px; min-height: 90px; font-size: 12px; color: var(--text-secondary)">6 &middot; No agent live: one dot, as today. Violet while its column's hooks run, coral while a check failed, else the quiet ring.</p>
 <div style="border-top: 1px solid var(--hairline)">
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot automating" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Show exit codes in pane titles</span>
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">exit-codes &middot; <span style="color: var(--text)">merge into main</span> 4s</span>
-</article>
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot failed" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Reorder boards in the sidebar</span>
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">sidebar &middot; <span style="color: var(--failed)">&times; merge into main failed</span></span>
-</article>
-<article style="padding: 12px 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; align-items: center; font-size: 12px">
-<span class="dot idle" style="grid-column: 1; grid-row: 1"></span>
-<span style="grid-column: 2; grid-row: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">Export a board as markdown</span>
-<img class="av" src="avatars/david.jpg" alt="Assigned to David" title="David" style="grid-column: 3; grid-row: 1; object-fit: cover">
-<span class="meta seen" style="grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">export-md &middot; 2d ago</span>
-</article>
+<article class="kc"><span class="dot automating"></span><span class="kc-t" style="grid-column: 2 / 4">Show exit codes in pane titles</span><span class="kc-ln kc-id">exit-codes</span><span class="kc-ln"><span class="kc-w">merge into main</span> 4s</span></article>
+<article class="kc"><span class="dot failed"></span><span class="kc-t" style="grid-column: 2 / 4">Reorder boards in the sidebar</span><span class="kc-ln kc-id">sidebar</span><span class="kc-ln"><span class="kc-f">hook failed</span></span></article>
+<article class="kc"><span class="dot idle"></span><span class="kc-t kc-rest">Export a board as markdown</span><img class="kc-av" src="avatars/david.jpg" alt="xd4v"><span class="kc-ln kc-id">export-md</span></article>
 </div>
 </div>
 
