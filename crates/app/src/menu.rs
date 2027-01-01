@@ -106,6 +106,25 @@ fn hovered(style: StyleRefinement, destructive: bool) -> StyleRefinement {
     if destructive { style.text_color(colour::FAILED) } else { style }
 }
 
+/// Where the pointer is for a menu that opens under it (the title's `+`, a board's `▾`): on its
+/// button, on the menu. Open while either has it; once neither has, it closes after a grace
+/// (`NEW_MENU_GRACE`), so the pointer can cross the gap between them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hover {
+    on_button: bool,
+    on_menu: bool,
+}
+
+impl Hover {
+    /// The pointer onto or off the button (`button`) or the menu (`menu`), what is not said as it
+    /// was: whether either has it now.
+    pub fn moved(&mut self, button: Option<bool>, menu: Option<bool>) -> bool {
+        self.on_button = button.unwrap_or(self.on_button);
+        self.on_menu = menu.unwrap_or(self.on_menu);
+        self.on_button || self.on_menu
+    }
+}
+
 /// A section's label over its items (`assignee`, `tags`): quiet, at the meta size.
 pub fn label(title: &'static str) -> impl IntoElement {
     let (top, side, bottom) = layout::MENU_LABEL_PAD;
@@ -126,6 +145,16 @@ pub fn rule() -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_under_the_pointer_is_open_while_its_button_or_it_has_the_pointer() {
+        let mut hover = Hover::default();
+        assert!(hover.moved(Some(true), None), "onto the button");
+        assert!(hover.moved(None, Some(true)), "onto the menu, the button's still said");
+        assert!(hover.moved(Some(false), None), "off the button, on the menu");
+        assert!(!hover.moved(None, Some(false)), "off both: it closes");
+        assert!(!hover.moved(Some(false), Some(false)));
+    }
 
     #[test]
     fn a_destructive_item_turns_coral_under_the_pointer() {

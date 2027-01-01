@@ -51,8 +51,7 @@ pub struct HelpMenu {
 /// waits for it to come back.
 #[derive(Default)]
 pub struct NewMenu {
-    on_button: bool,
-    on_menu: bool,
+    hover: crate::menu::Hover,
     open: bool,
     _closing: Option<gpui::Task<()>>,
 }
@@ -280,9 +279,7 @@ impl Chrome {
     /// `NEW_MENU_GRACE` has passed (coming back meanwhile drops the close, and with it its timer).
     fn hover_new(&mut self, button: Option<bool>, menu: Option<bool>, cx: &mut Context<Self>) {
         let state = &mut self.new_menu;
-        state.on_button = button.unwrap_or(state.on_button);
-        state.on_menu = menu.unwrap_or(state.on_menu);
-        if state.on_button || state.on_menu {
+        if state.hover.moved(button, menu) {
             (state.open, state._closing) = (true, None);
             return cx.notify();
         }

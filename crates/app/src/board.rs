@@ -550,9 +550,7 @@ impl BoardView {
     /// drops the close).
     pub fn hover_views_menu(&mut self, button: Option<bool>, menu: Option<bool>, cx: &mut Context<Self>) {
         let state = &mut self.views_menu;
-        state.on_button = button.unwrap_or(state.on_button);
-        state.on_menu = menu.unwrap_or(state.on_menu);
-        if state.on_button || state.on_menu {
+        if state.hover.moved(button, menu) {
             (state.open, state._closing) = (true, None);
             return cx.notify();
         }
@@ -1728,8 +1726,7 @@ enum Submenu {
 /// Filter ▸ shown, and the close that waits for the pointer to come back (as the `+` menu's).
 #[derive(Default)]
 pub struct ViewsMenu {
-    on_button: bool,
-    on_menu: bool,
+    hover: menu::Hover,
     open: bool,
     filter: bool,
     _closing: Option<Task<()>>,
