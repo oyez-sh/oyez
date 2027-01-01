@@ -273,13 +273,16 @@ pub fn with_view(raw: &str, name: &str, show: &str, board: Option<&str>) -> Resu
         )
     };
     let text = match listed {
-        Some(entry) => {
-            let indent = match &entry.layout {
-                Layout::Block { indent } => indent.clone(),
-                _ => "  ".to_string(),
-            };
-            insert_lines(raw, entry.span.end, &item(&indent))
-        }
+        Some(entry) => match &entry.layout {
+            Layout::Block { indent } => insert_lines(raw, entry.span.end, &item(indent)),
+            Layout::Nested | Layout::Literal => insert_lines(raw, entry.span.end, &item("  ")),
+            // `views: []`, or nothing, on its line: that line becomes the list's key.
+            Layout::Inline { .. } => {
+                let line_end = raw[entry.span.start..].find('\n').map_or(raw.len(), |at| entry.span.start + at + 1);
+                let block = format!("views:{eol}{}", item("  "));
+                crate::text::splice(raw, entry.span.start..line_end, &block)
+            }
+        },
         None => format!("{}views:{eol}{}", ended(raw), item("  ")),
     };
     verified(text, &expected)
@@ -445,6 +448,13 @@ mod tests {
             crlf, "views:\r\n  - name: a\r\n    show: \"#a\"\r\n  - name: b\r\n    show: \"#b\"\r\n",
             "its line endings"
         );
+        let inline = with_view("views: [] # none yet\nother: 1\n", "b", "#b", None).unwrap();
+        assert_eq!(
+            inline, "views:\n  - name: b\n    show: \"#b\"\nother: 1\n",
+            "an empty list on its line: made a block"
+        );
+        let bare = with_view("views:\n", "a", "#a", None).unwrap();
+        assert_eq!(bare, "views:\n  - name: a\n    show: \"#a\"\n", "a key with nothing under it");
         let indented = with_view("views:\n- name: a\n  show: \"#a\"\n", "b", "#b", None).unwrap();
         assert_eq!(indented, "views:\n- name: a\n  show: \"#a\"\n- name: b\n  show: \"#b\"\n", "its items' indent");
     }
