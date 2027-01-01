@@ -16,7 +16,10 @@ usage: oyez [--vault <path>] [--json] <command>
   check                               what of the vault's files oyez cannot use as written
                                       (board.yml, repos.yml), each with its file and line;
                                       fails while there is any
-  task list [--board <b>] [--status <s>]
+  task list [<query>] [--board <b>] [--status <s>]
+                                      what <query> finds: each word in a task's title, id or
+                                      tags, any order; #web a tag only, e.g.
+                                      oyez task list '#web pricing' (quoted: # starts a comment)
   task new <title> --board <b> [--status <s>] [--id <id>] [--spec <text>] [--repo <address>]...
            [--tag <tag>]...           in a task's pane, its repos unless --repo names some
   task show [<task>]                  the task file; <task> is an id, board/id or a branch (task/<id>);
@@ -180,7 +183,9 @@ fn command(words: &[&str], flags: Vec<(String, String)>) -> Result<Command, Usag
             Command::Act(Action::BoardNew { name: name.to_string(), columns })
         }
         ["task"] => return usage(say!("`task` needs a subcommand: list, new, show, path, section, move, edit")),
-        ["task", "list"] => {
+        ["task", "list", query @ ..] => {
+            let query = query.join(" ");
+            let query = (!query.trim().is_empty()).then_some(query);
             let (mut board, mut status) = (None, None);
             for (flag, value) in options(&flags, "task list", &["--board", "--status"])? {
                 match flag.as_str() {
@@ -188,7 +193,7 @@ fn command(words: &[&str], flags: Vec<(String, String)>) -> Result<Command, Usag
                     _ => status = Some(value),
                 }
             }
-            Command::Act(Action::TaskList { board, status })
+            Command::Act(Action::TaskList { board, status, query })
         }
         ["task", "new", title @ ..] => {
             let title = title.join(" ");
@@ -414,7 +419,16 @@ mod tests {
     fn task_commands() {
         assert_eq!(
             command("task list --board core"),
-            Command::Act(Action::TaskList { board: Some("core".into()), status: None })
+            Command::Act(Action::TaskList { board: Some("core".into()), status: None, query: None })
+        );
+        assert_eq!(
+            command("task list #web annual plan --status todo"),
+            Command::Act(Action::TaskList {
+                board: None,
+                status: Some("todo".into()),
+                query: Some("#web annual plan".into())
+            }),
+            "what it lists, as ⌘P reads it"
         );
         assert_eq!(command("task show core/undo"), Command::Act(Action::TaskShow { task: Some("core/undo".into()) }));
         assert_eq!(command("task show"), Command::Act(Action::TaskShow { task: None }), "this pane's, or branch's");

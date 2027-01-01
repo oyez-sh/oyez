@@ -42,8 +42,10 @@ pub fn boards(vault: &Vault, json: bool) -> String {
 /// A column's name and the tasks shown in it.
 type Column<'a> = (&'a str, Vec<&'a TaskSummary>);
 
-/// The tasks of every board, or of one; `None` if that board does not exist.
-pub fn tasks(vault: &Vault, board: Option<&str>, status: Option<&str>, json: bool) -> Option<String> {
+/// The tasks of every board, or of one, that `query` lists (`tags::lists`), each with its tags;
+/// with a query, only the boards and columns that have some. `None` if that board does not exist.
+pub fn tasks(vault: &Vault, board: Option<&str>, status: Option<&str>, query: &str, json: bool) -> Option<String> {
+    let listed = |task: &TaskSummary| crate::tags::lists(query, task.title.as_deref(), task.id.as_str(), &task.tags);
     let boards: Vec<&Board> = match board {
         Some(name) => vec![vault.board(name)?],
         None => vault.boards().collect(),
@@ -56,11 +58,21 @@ pub fn tasks(vault: &Vault, board: Option<&str>, status: Option<&str>, json: boo
                 .shown_columns()
                 .into_iter()
                 .filter(|column| status.is_none_or(|s| s == *column))
-                .map(|column| (column, board.tasks().filter(|t| board.column_of(t) == column).collect()))
+                .map(|column| (column, board.tasks().filter(|t| board.column_of(t) == column && listed(t)).collect()))
                 .collect();
             (board, columns)
         })
         .collect();
+    // With a query, only where it found some: its boards, and their columns.
+    let queried = !query.trim().is_empty();
+    let listing: Vec<(&Board, Vec<Column>)> = match queried {
+        true => listing
+            .into_iter()
+            .map(|(board, columns)| (board, columns.into_iter().filter(|(_, tasks)| !tasks.is_empty()).collect()))
+            .filter(|(_, columns): &(&Board, Vec<Column>)| !columns.is_empty())
+            .collect(),
+        false => listing,
+    };
 
     if json {
         let records = listing.iter().flat_map(|(board, columns)| {
@@ -81,6 +93,9 @@ pub fn tasks(vault: &Vault, board: Option<&str>, status: Option<&str>, json: boo
         return Some(format!("{}\n", Json::Array(records.collect())));
     }
 
+    if queried && listing.is_empty() {
+        return Some(format!("{}\n", say!("no task matches {}", query.trim())));
+    }
     let id_width = listing
         .iter()
         .flat_map(|(_, columns)| columns.iter().flat_map(|(_, tasks)| tasks.iter().map(|t| t.id.as_str().len())))
@@ -93,11 +108,16 @@ pub fn tasks(vault: &Vault, board: Option<&str>, status: Option<&str>, json: boo
             out.push_str(&format!("  {column} {}\n", tasks.len()));
             for task in tasks {
                 let title = task.title.as_deref().unwrap_or("(no title)");
-                let line = format!("    {:id_width$}  {title}", task.id.as_str());
-                match &task.assignee {
-                    Some(who) => out.push_str(&format!("{line}  {who}\n")),
-                    None => out.push_str(&format!("{line}\n")),
+                let mut line = format!("    {:id_width$}  {title}", task.id.as_str());
+                if let Some(who) = &task.assignee {
+                    line.push_str(&format!("  {who}"));
                 }
+                // Its tags last, as its card says them.
+                if !task.tags.is_empty() {
+                    let tags: Vec<String> = task.tags.iter().map(|tag| format!("#{tag}")).collect();
+                    line.push_str(&format!("  {}", tags.join(" ")));
+                }
+                out.push_str(&format!("{line}\n"));
             }
         }
     }
@@ -346,17 +366,30 @@ mod tests {
     #[test]
     fn tasks_grouped_by_board_and_column() {
         assert_eq!(
-            tasks(&vault(), None, None, false).unwrap(),
-            "native-app\n  todo 1\n    undo-task-moves  Undo for task moves  david\n  in-progress 1\n    drag             Drag cards\n  done 0\nweb\n  no status 1\n    landing          (no title)\n  todo 0\n  ongoing 0\n  review 0\n  done 0\n"
+            tasks(&vault(), None, None, "", false).unwrap(),
+            "native-app\n  todo 1\n    undo-task-moves  Undo for task moves  david\n  in-progress 1\n    drag             Drag cards  #ui\n  done 0\nweb\n  no status 1\n    landing          (no title)\n  todo 0\n  ongoing 0\n  review 0\n  done 0\n"
         );
-        assert_eq!(tasks(&vault(), Some("web"), Some("done"), false).unwrap(), "web\n  done 0\n");
-        assert_eq!(tasks(&vault(), Some("nope"), None, false), None);
+        assert_eq!(tasks(&vault(), Some("web"), Some("done"), "", false).unwrap(), "web\n  done 0\n");
+        assert_eq!(tasks(&vault(), Some("nope"), None, "", false), None);
+    }
+
+    #[test]
+    fn a_query_lists_only_its_tasks_and_the_boards_that_have_them() {
+        assert_eq!(
+            tasks(&vault(), None, None, "#ui cards", false).unwrap(),
+            "native-app\n  in-progress 1\n    drag  Drag cards  #ui\n",
+            "only where it found some"
+        );
+        assert_eq!(tasks(&vault(), None, None, "undo MOVES", true).unwrap().matches("\"id\"").count(), 1);
+        assert_eq!(tasks(&vault(), None, None, "#nothing", false).unwrap(), "no task matches #nothing\n");
+        assert_eq!(tasks(&vault(), None, None, "#nothing", true).unwrap(), "[]\n");
+        assert_eq!(tasks(&vault(), Some("web"), None, "#ui", false).unwrap(), "no task matches #ui\n");
     }
 
     #[test]
     fn tasks_as_json_are_flat_records() {
         assert_eq!(
-            tasks(&vault(), Some("native-app"), Some("in-progress"), true).unwrap(),
+            tasks(&vault(), Some("native-app"), Some("in-progress"), "", true).unwrap(),
             "[{\"id\":\"drag\",\"board\":\"native-app\",\"column\":\"in-progress\",\"status\":\"in-progress\",\"title\":\"Drag cards\",\"assignee\":null,\"tags\":[\"ui\"]}]\n"
         );
     }

@@ -56,7 +56,17 @@ const TOOLS: [Tool; 6] = [
     Tool {
         name: "list_tasks",
         description: "The tasks of every board, or of one, by column.",
-        takes: &[("board", "string", "Only this board.", false), ("status", "string", "Only this column.", false)],
+        takes: &[
+            ("board", "string", "Only this board.", false),
+            ("status", "string", "Only this column.", false),
+            (
+                "query",
+                "string",
+                "Only the tasks it finds: each word in a task's title, id or tags, in any order and any case; a \
+                 word starting with # is a tag only (`#web pricing`).",
+                false,
+            ),
+        ],
     },
     Tool {
         name: "get_task",
@@ -101,14 +111,23 @@ fn every() -> impl Iterator<Item = &'static Tool> {
     TOOLS.iter().chain(live::TOOLS.iter())
 }
 
-/// Every tool, with what it takes; a task's `repos` with the vault's `known` ones, to pick from.
-pub(crate) fn list(known: &[String], panes: bool) -> Json {
+/// The most of the vault's tags a tool's description names.
+const TAGS_NAMED: usize = 20;
+
+/// Every tool, with what it takes; a task's `repos` with the vault's `known` ones, to pick from,
+/// and its `tags` with the vault's `tags` (`tags::of_vault`), the most used first.
+pub(crate) fn list(known: &[String], tags: &[(String, usize)], panes: bool) -> Json {
+    let named: Vec<String> = tags.iter().take(TAGS_NAMED).map(|(tag, count)| format!("{tag} ({count})")).collect();
+    let more = if tags.len() > TAGS_NAMED { ", \u{2026}" } else { "" };
     let offered = every().filter(|tool| panes || !live::PANES.contains(&tool.name));
     let tools = offered.map(|tool| {
         let properties = tool.takes.iter().map(|(name, kind, description, _)| {
             let description = match (tool.name, *name, known) {
                 ("create_task" | "create_and_start_task", "repos", [_, ..]) => {
                     format!("{description} This vault's: {}.", known.join(", "))
+                }
+                ("create_task" | "create_and_start_task" | "update_task", "tags", _) if !named.is_empty() => {
+                    format!("{description} This vault's, the most used first: {}{more}.", named.join(", "))
                 }
                 _ => description.to_string(),
             };
@@ -228,7 +247,9 @@ fn action(name: &str, arguments: &Json, here: Option<&str>) -> Result<Action, St
             };
             Ok(Action::BoardNew { name: required("name")?, columns })
         }
-        "list_tasks" => Ok(Action::TaskList { board: optional("board")?, status: optional("status")? }),
+        "list_tasks" => {
+            Ok(Action::TaskList { board: optional("board")?, status: optional("status")?, query: optional("query")? })
+        }
         "get_task" => Ok(Action::TaskShow { task: Some(task()?) }),
         "create_task" => Ok(Action::TaskNew {
             board: required("board")?,

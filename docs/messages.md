@@ -850,6 +850,9 @@ On stderr, after `oyez:`; an MCP tool says the same.
 - `The vault at {} could not be read: {e}.`
 - `This Mac gives no home folder: name the vault, --vault <path>.`
 - `` no board `{}` in this vault ``
+- `no task matches {}`
+  `oyez task list <query>` and `list_tasks`, when the query finds none (on stdout: an answer, not a failure).
+  > no task matches #web pricing
 - `` no board `{from}` in this vault ``
 - `` no board `{board}` in this vault ``
 - `` board `{name}` already exists ``

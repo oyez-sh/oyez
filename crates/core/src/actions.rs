@@ -22,6 +22,8 @@ pub enum Action {
     TaskList {
         board: Option<String>,
         status: Option<String>,
+        /// What it lists, as go to reads it (`tags::lists`): `#web annual plan`.
+        query: Option<String>,
     },
     TaskNew {
         title: String,
@@ -132,8 +134,10 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
             wrote = Some(path.clone());
             output::created_board(&name, &columns, &path, json)
         }
-        Action::TaskList { board, status } => output::tasks(&vault, board.as_deref(), status.as_deref(), json)
-            .ok_or_else(|| say!("no board `{}` in this vault", board.unwrap_or_default()))?,
+        Action::TaskList { board, status, query } => {
+            { output::tasks(&vault, board.as_deref(), status.as_deref(), query.as_deref().unwrap_or_default(), json) }
+                .ok_or_else(|| say!("no board `{}` in this vault", board.unwrap_or_default()))?
+        }
         Action::TaskNew { title, board, status, id, spec, repos, tags, from } => {
             // Named, else the repos of the task it is created from: a follow-up works where its
             // source did. A source that cannot be read gives none.

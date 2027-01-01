@@ -143,7 +143,9 @@ impl Server {
                 // Read when asked, so a repo added meanwhile is offered; unreadable, none are.
                 let known = oyez_core::repos_file::load(&self.root).map(|repos| repos.repos).unwrap_or_default();
                 let known: Vec<String> = known.into_iter().map(|(repo, _)| repo).collect();
-                ok(id, tools::list(&known, self.panes))
+                // Its tags, so an agent reuses them; a vault that cannot be read offers none.
+                let tags = oyez_core::vault::Vault::load(&self.root).map(|vault| oyez_core::tags::of_vault(&vault));
+                ok(id, tools::list(&known, &tags.unwrap_or_default(), self.panes))
             }
             "tools/call" => {
                 let today = (self.today)();

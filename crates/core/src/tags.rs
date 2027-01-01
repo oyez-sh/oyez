@@ -41,6 +41,21 @@ pub fn typed(query: &str) -> Typed<'_> {
     Typed { tags, rest: rest.join(" ") }
 }
 
+/// Whether a task is one `query` lists (`oyez task list`, `list_tasks`), as an agent would mean it
+/// (David, 1 January 2027: not strict): its `#tags` are its (`has`); every other word is in its
+/// title or id, or starts one of its tags, in any case and any order. Nothing typed lists all.
+pub fn lists(query: &str, title: Option<&str>, id: &str, tags: &[impl AsRef<str>]) -> bool {
+    let typed = typed(query);
+    if !has(tags, &typed.tags) {
+        return false;
+    }
+    let holds = |text: &str, word: &str| text.to_lowercase().contains(&word.to_lowercase());
+    typed
+        .rest
+        .split_whitespace()
+        .all(|word| title.is_some_and(|title| holds(title, word)) || holds(id, word) || has(tags, &[word]))
+}
+
 /// Whether a task tagged `tags` is one `wanted` asks for: each of them starts one of its tags, in
 /// any case, so a tag half typed already finds.
 pub fn has(tags: &[impl AsRef<str>], wanted: &[&str]) -> bool {
@@ -148,6 +163,23 @@ mod tests {
         assert_eq!(typed("fix the #1 bug"), Typed { tags: vec!["1"], rest: "fix the bug".into() });
         assert_eq!(typed("# heading"), Typed { tags: vec![], rest: "heading".into() }, "a lone # is no tag");
         assert_eq!(typed("drag cards"), Typed { tags: vec![], rest: "drag cards".into() });
+    }
+
+    #[test]
+    fn a_task_is_listed_when_each_word_is_in_its_title_id_or_tags_in_any_order() {
+        let (title, id, tags) = (Some("Pricing page for the annual Plan"), "pricing-annual", ["web", "copy"]);
+        let lists = |query| lists(query, title, id, &tags);
+        assert!(lists(""), "nothing typed: all");
+        assert!(lists("#web"));
+        assert!(lists("#web #copy plan annual"), "any order, any case");
+        assert!(lists("web pricing"), "a word with no # may be a tag");
+        assert!(lists("pricing-ann"), "or in its id");
+        assert!(!lists("#pricing"), "with a #, only a tag");
+        assert!(!lists("#web monthly"), "every word");
+        assert!(!lists("#app"));
+        assert!(lists("  #WEB   PLAN  "));
+        assert!(!lists("anything"));
+        assert!(super::lists("plan", None, "plan-x", &[] as &[&str]), "no title: its id");
     }
 
     #[test]

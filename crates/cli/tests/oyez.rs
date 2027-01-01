@@ -175,7 +175,7 @@ fn a_board_and_a_task_from_start_to_finish() {
     vault.ok(&["task", "edit", "core/undo-task-moves", "--set", "assignee=david", "--set", "tags=[ux, undo]"]);
     assert_eq!(
         vault.ok(&["task", "list"]),
-        "core\n  todo 0\n  doing 1\n    undo-task-moves  Undo for task moves  david\n  done 0\n"
+        "core\n  todo 0\n  doing 1\n    undo-task-moves  Undo for task moves  david  #ux #undo\n  done 0\n"
     );
 
     let shown = vault.ok(&["task", "show", "undo-task-moves"]);

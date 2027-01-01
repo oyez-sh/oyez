@@ -160,6 +160,10 @@ fn it_reads_the_boards_and_their_tasks() {
     assert_eq!(Json::parse(&boards).unwrap().as_array().unwrap()[0].get("name").and_then(Json::as_str), Some("core"));
     let (_, tasks) = call(&mut server, "list_tasks", r#"{"board":"core","status":"doing"}"#);
     assert!(tasks.contains("fix-auth"), "{tasks}");
+    fs::write(vault.0.join("boards/core/pricing.md"), "---\nstatus: todo\ntags: [web]\n---\n\n# Annual pricing\n")
+        .unwrap();
+    let (_, tagged) = call(&mut server, "list_tasks", r##"{"query":"#web pricing"}"##);
+    assert!(tagged.contains("pricing") && !tagged.contains("fix-auth"), "{tagged}");
     let (_, task) = call(&mut server, "get_task", r#"{"task":"fix-auth"}"#);
     let task = Json::parse(&task).unwrap();
     let spec = task.get("sections").and_then(|sections| sections.get("Spec")).and_then(Json::as_str);
@@ -241,6 +245,17 @@ fn an_agent_is_shown_the_vault_s_repos_and_told_what_its_task_got() {
     assert!(description.contains("repos") && description.contains("task/<id>"), "{description}");
     let repos = said(&["inputSchema", "properties", "repos", "description"]);
     assert!(repos.contains("github.com/acme/api"), "the vault's, to pick from: {repos}");
+    // Its tags too, the most used first, so an agent reuses them rather than invents new ones.
+    fs::write(vault.0.join("boards/core/a.md"), "---\nstatus: todo\ntags: [web, copy]\n---\n# A\n").unwrap();
+    fs::write(vault.0.join("boards/core/b.md"), "---\nstatus: todo\ntags: [web]\n---\n# B\n").unwrap();
+    let answer = ask(&mut server, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
+    let tools = answer.get("result").and_then(|r| r.get("tools")).and_then(Json::as_array).unwrap().to_vec();
+    for name in ["create_task", "update_task"] {
+        let tool = tools.iter().find(|t| t.get("name").and_then(Json::as_str) == Some(name)).unwrap();
+        let tags = ["inputSchema", "properties", "tags", "description"].iter().try_fold(tool, |at, key| at.get(key));
+        let tags = tags.and_then(Json::as_str).unwrap();
+        assert!(tags.contains("This vault's, the most used first: web (2), copy (1)."), "{name}: {tags}");
+    }
 
     // Named as a remote says it: its address. Not an address: left out, and said.
     let named = r#"{"board":"core","title":"Site","repos":["git@github.com:acme/web.git","data"]}"#;
