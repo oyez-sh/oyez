@@ -404,7 +404,7 @@ tool: you are using a quiet tool from a loud brand, and that is why it feels coo
 | Volume | Where                                                    | Its job                                | What it may use                                                                  |
 | ------ | -------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------- |
 | Loud   | the site, launch posts, the film, social cards, stickers | get noticed, get picked                | the box, display capitals, the whole width                                       |
-| Medium | the README, `oyez --help`, the About window              | be recognised, like the sign on a door | the box once, at the top; shown only when someone asks for it                    |
+| Medium | the README, `oyez --help`, the About window              | be recognised, like the sign on a door | the box once, at the top (the README: the flag); shown only when someone asks for it |
 | Quiet  | the app icon, the weekly "what you shipped" card         | sign off; the work is the hero         | the box small, or the icon's flag; on the card, the work in big capitals, not us |
 | Silent | the app window, everyday command output                  | get out of the way                     | the product's own mono, hairlines and dots. No wordmark, no capitals, no Archivo |
 
@@ -472,7 +472,8 @@ when it lands, is new outlines in `crates/core/src/banner.rs`, not a new drawing
   first task's welcome (`oyez welcome`, David, 12 December 2026: the first thing a new vault's
   shell shows); when its output is not a terminal, plain text. Nothing else in the command is
   branded. The text
-  masters in `assets/Terminal/` are the same box for a cell twice as tall, for the README.
+  masters in `assets/Terminal/` are the same box for a cell twice as tall, drawn for the README
+  before it took the flag.
 - **Motion:** it does not move, it cuts. Hard cuts and linear slides; nothing loops. The breathing
   dot is the product's, and the only thing that breathes.
 - **Minimum sizes:** the box 64 px wide on screen, the wordmark 48 px, `O.` 16 px.
@@ -598,6 +599,7 @@ surface, it is a bug.
 | "status light", "light", for the agent dot                                               | 28 December 2026 (David): "agent dot" is more concise          | the agent dot, then the dot                                                |
 | "no telemetry"                                                                           | 28 December 2026 (David): the update check is counted          | the update check sends the version you run, and nothing else               |
 | the box made into an object as the app icon, a bone slab with a black `O.`               | 30 December 2026 (David): it does not hold up as an icon       | the flag, `OYEZ.` on it; the box stays the brand                           |
+| the box at the top of the README                                                         | 31 December 2026 (David): the README greets you with the flag | the waving flag, bone or night with GitHub's theme, still for reduced motion |
 | what needs you as a coral line of the status bar (`● Not moved to done: cargo test failed`, `retry ⌘↵  move anyway`) | 30 December 2026 (David): the bar was a message, and red | a notice at the window's bottom right, a coral mark, the words in the text's tone, `Try again ⌘↵ · Move anyway` in blue |
 
 ---

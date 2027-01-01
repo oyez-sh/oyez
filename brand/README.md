@@ -14,7 +14,7 @@ here: it is `mockups/` and `crates/app/src/theme.rs` (decisions.md §16).
 | the box, the wordmark, `O.`                  | `oyez/assets/Logos/` (`oyez-box-*`, `oyez-wordmark-*`, `oyez-monogram-*`) | SVG masters, 2400 px PNGs |
 | **the app icon**, the flag                   | `oyez/assets/Logos/oyez-app-icon-*`       | the masters: light unsuffixed, dark `-dark-`; 1024, and 64, 32, 16 each drawn on its own grid |
 | the app icon as the app ships it             | `../crates/app/icon/`                     | iconsets and `.icns`, built from the masters (its README) |
-| **the waving flag**, for the website         | `oyez/assets/Flag/`                       | animated SVG, stills, video and GIF (its README) |
+| **the waving flag**, for the website         | `oyez/assets/Flag/`                       | animated SVG, stills, video and GIF (its README); the repo's `README.md` shows it: never move it |
 | the terminal banner (`oyez --help`)          | `oyez/assets/Terminal/`                   | read by `crates/core/src/banner.rs`: never move it |
 | the display face, Oyez Display               | `oyez/font/`                              | built by its own script (its README) |
 | boards: the identity on one page each        | `oyez/boards/`                            | made before the flag: they show the box as the app icon |
