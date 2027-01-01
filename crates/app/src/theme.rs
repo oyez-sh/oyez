@@ -284,8 +284,9 @@ pub mod layout {
     pub const FIND_FIELD_WIDTH: f32 = 150.0;
     pub const FIND_ICON: f32 = 12.0;
     pub const COLUMN_MENU_TOP: f32 = 30.0;
-    /// A task row: padding above and below, between its title and meta lines, and between the dot,
-    /// the title and the avatar (10 px in the mockup, off the 4 · 8 scale, kept for the grid).
+    /// A task row: padding above and below, between its title and each line under it, and between
+    /// the dot, the title and the avatar (10 px in the mockup, off the 4 · 8 scale, kept for the
+    /// grid).
     pub const ROW_PAD: f32 = 12.0;
     pub const ROW_GAP: f32 = S4;
     pub const ROW_COLUMN_GAP: f32 = 10.0;
@@ -299,7 +300,7 @@ pub mod layout {
     /// How far its ring reaches past its column: the grey and the hairline around it. What clips
     /// the columns (the board's sideways scroll, a column's list) reaches this far past them.
     pub const ROW_RING_REACH: f32 = ROW_SELECTED_OUTSET + HAIRLINE;
-    /// A tooltip (a card's failed hook, `oyez-task-states`): its padding (vertical, horizontal).
+    /// A tooltip (a card's tip, `oyez-card`): its padding (vertical, horizontal).
     pub const TOOLTIP_PAD: (f32, f32) = (S4, S8);
     /// How far a card's tip rises over the card's foot (`oyez-card`).
     pub const CARD_TIP_RISE: f32 = S4;

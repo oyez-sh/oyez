@@ -1469,9 +1469,18 @@ impl Render for BoardView {
         // pointer sees it (listened to after the columns, so first), and the up-down part goes on
         // to the column.
         let (handle, swipe, board) = (self.scroll.clone(), self.swipe.clone(), cx.entity_id());
+        let tips = cx.entity().downgrade();
         let swipes = canvas(
             move |bounds, window, _| window.insert_hitbox(bounds.dilate(outset), HitboxBehavior::Normal),
             move |_, hitbox, window, _| {
+                // A scroll anywhere on it hides a card's tip first, the board or a column moving:
+                // cards slide under a still pointer, and none should show its tip on the way.
+                let over = hitbox.clone();
+                window.on_mouse_event(move |_: &ScrollEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture && over.is_hovered(window) {
+                        let _ = tips.update(cx, |view, cx| view.dismiss_tip(cx));
+                    }
+                });
                 window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble || !hitbox.should_handle_scroll(window) {
                         return;
@@ -2025,8 +2034,6 @@ fn row(
         .into_any_element()
 }
 
-/// What a row shows: its dot, title and assignee, then the meta line, over a hairline.
-/// With `reduce_motion` (macOS's setting), a working task's dot holds still.
 /// An assignee's circle at a card's top right: their picture, or their initial in the quiet tone.
 pub(crate) fn avatar_circle(avatar: Avatar, id: &str) -> AnyElement {
     let circle = div().flex_none().self_start().size(px(layout::AVATAR)).rounded_full().bg(colour::HAIRLINE);
@@ -2543,7 +2550,7 @@ mod tests {
         assert_eq!(header.size.height, px(18. + layout::COLUMN_HEADER_PAD_BOTTOM + layout::HAIRLINE));
         let row = bounds(cx, "row-drag-cards");
         assert_eq!(row.origin.y, header.bottom() + px(layout::COLUMN_LIST_PAD_TOP), "a little air for a ring");
-        // Padding, an 18 px title line, the gap, an 18 px meta line, padding, a hairline.
+        // Padding, an 18 px title line, the gap, its 18 px id line, padding, a hairline.
         assert_eq!(row.size.height, px(2. * layout::ROW_PAD + 18. + layout::ROW_GAP + 18. + layout::HAIRLINE));
         assert!(cx.debug_bounds("avatar-drag-cards").is_none(), "calm: no avatars");
     }
@@ -2961,6 +2968,14 @@ mod tests {
         let tip = bounds(cx, leak("row-tip"));
         let foot = row.bottom() - px(layout::CARD_TIP_RISE + layout::HAIRLINE);
         assert!(tip.top() >= foot, "under its card, over its foot: {tip:?} {row:?}");
+        // A scroll hides it, and a card sliding under the still pointer waits for its own rest.
+        cx.simulate_event(gpui::ScrollEvent {
+            position: row.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-4.))),
+            ..Default::default()
+        });
+        drawn(cx);
+        assert!(cx.debug_bounds(leak("row-tip")).is_none(), "a scroll: gone");
     }
 
     #[gpui::test]
@@ -3473,10 +3488,12 @@ mod tests {
         assert!(off <= px(1.), "{:?} for a click at {at:?}", menu.origin);
         assert_eq!(menu.size.width, px(layout::TASK_MENU_WIDTH));
         assert!(cx.debug_bounds("task-menu-move").is_none(), "Move to opens when the pointer is on it");
+        assert!(cx.debug_bounds("row-tip-export-md").is_none(), "its menu over it: no tip under it");
         cx.simulate_keystrokes("escape");
         drawn(cx);
         assert!(cx.debug_bounds("task-menu").is_none(), "escape closes it");
         assert_eq!(selected(&view, cx).as_deref(), Some("export-md"), "and keeps the selection");
+        assert!(cx.debug_bounds("row-tip-export-md").is_some(), "selected, menu closed: its tip");
         cx.simulate_keystrokes("escape");
         assert_eq!(selected(&view, cx), None, "the next one lets go of it");
         // A click elsewhere closes it too.

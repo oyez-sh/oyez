@@ -147,8 +147,8 @@ pub fn columns(
         // with no agent and no failure saying when, its age (`done 2d ago` in the last column).
         let mut aside = Vec::new();
         let count = working.working + working.needs_you + working.done;
-        if count > 1 {
-            aside.extend(working.words());
+        if let Some(several) = working.words() {
+            aside.push(several);
         } else if working.working == 1 {
             aside.push(format!("thinking {}", working.since.map(for_how_long).unwrap_or_default()));
         }

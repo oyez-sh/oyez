@@ -406,7 +406,7 @@ impl TaskAgents {
     }
 
     /// Its card's dots when it has several agents: one each, waiting on you first, the first
-    /// `CARD_DOTS` only (the meta line keeps the count). None with one agent or none: its one dot
+    /// `CARD_DOTS` only (its tip keeps the count). None with one agent or none: its one dot
     /// says it (decisions.md §7, `oyez-board`).
     pub fn dots(&self) -> Vec<Lit> {
         let waiting = self.needs_you + self.done;
@@ -429,14 +429,10 @@ impl TaskAgents {
         }
     }
 
-    /// What its meta line says of its agents that its dot does not (David, 30 December 2026):
-    /// `needs permission`, or for several `2 agents, 1 needs you`. One thinking, waiting on you or
-    /// done, its dot says it.
+    /// How many they are, for a card's tip, when they are several: `2 agents, 1 needs you` (its
+    /// stacked dots show 3 at most). One agent says nothing here: its dot and its need say it.
     pub fn words(&self) -> Option<String> {
         let count = self.working + self.needs_you + self.done;
-        if count == 1 {
-            return (self.asks_permission == 1).then(|| "needs permission".to_string());
-        }
         // Several: what most needs you, said first.
         let detail = match () {
             _ if self.asks_permission == 1 && self.needs_you == 1 => Some("1 needs permission".to_string()),
@@ -1104,7 +1100,8 @@ mod tests {
         let asks = Detail { message: Some("Claude needs your permission to use Bash".into()), ..Detail::default() };
         agents.report_with(&t, pane, Report::NeedsYou, asks, at(3));
         assert_eq!(agents.of_pane(&t, pane).unwrap().words(), "needs permission");
-        assert_eq!(agents.of_task(&t).words().as_deref(), Some("needs permission"));
+        assert_eq!(agents.of_task(&t).words(), None, "one agent: its need says it (`need`), not a count");
+        assert_eq!(agents.of_task(&t).need(), Some("needs permission"));
         assert_eq!(agents.agent_running(&t, pane), None, "its command is over");
         let waits = Detail { message: Some("Claude is waiting for your input".into()), ..Detail::default() };
         agents.report_with(&t, pane, Report::NeedsYou, waits, at(4));
