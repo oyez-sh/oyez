@@ -9,6 +9,8 @@
 
 oyez is a fast, native desktop workspace for developers running coding agents. The **task** is the unit of work, not the tab. A sidebar lists **boards**; each board is a kanban of **tasks**; each task is a markdown file. Opening a task opens its **space**: a terminal (splittable into panes) plus the task's markdown. Agents work *visibly* in panes rather than in the background, and can manage boards, tasks and panes through an MCP server. Everything is plain files versioned in git.
 
+**You change oyez by asking your agent** (David, 1 January 2027; positioning Foundation A): how you work is plain files in the vault (`board.yml`, `repos.yml`, `template.md`, `views.yml`) that the agent in any task edits when you ask, and oyez follows them as they change; a new vault's first task is an agent setting them up (§6 First run). This Mac's settings are not yet the agent's (`agent-settings`, proposed).
+
 **Positioning:** cmux is a terminal primitive with tabs; oyez gives every workspace a purpose, a status and a memory. The human is the master who composes and decides; agents are the many hands. What oyez says and how it sounds (who it is for, the pillars, the voice, the brand, the lines retired) is [`positioning.md`](positioning.md), changed in the same commit as a decision here that changes what the product is or says (David, 11 December 2026).
 
 **Where it came from:** too many things in flight to keep track of, across projects and agent sessions. The one line that matters most on screen: **"2 agents working · 1 waiting on you"**.

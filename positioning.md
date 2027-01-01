@@ -214,9 +214,25 @@ How you work lives beside the tasks, in four more files, each opened from ⇧⌘
 Every hook and setup command asks before it first runs, until you trust it; one that changes, or
 arrives with a pull, asks again (§9, §5). The loop is oyez's; the rest is your hooks (§11).
 
-You need not write them yourself: a new vault's first task can be setting oyez up. Your agent reads
-its brief, asks how you work, writes the files and tries each setup command; you read what it
-wrote and move it on, as with any task (§6 First run).
+**Change oyez by asking your agent** (David, 1 January 2027). As the page and the docs say it:
+
+> Your boards, their columns, the hooks that run your tests or open a pull request when a task
+> moves on, how each task's copy of the code gets ready: it's all a few plain files in your vault.
+>
+> You never have to open them. Tell your agent what you want, from any task: "add a column for
+> blocked tasks", "run the tests when a task reaches review", "link my `.env` in every new copy".
+> It edits the files, and oyez changes on the spot.
+>
+> That's how you get started: on day one, an agent sets oyez up for you. It's also how oyez keeps
+> up with you after that. The way you work changes; oyez changes with it. No settings screen to
+> hunt through.
+
+How, underneath: a new vault's first task is setting oyez up. Your agent reads its brief, asks how
+you work, writes the files and tries each setup command; you read what it wrote and move it on, as
+with any task (§6 First run). Other tools hand an agent a prompt to configure one piece (cmux's
+Dock, Conductor's repo scripts); the whole way you work, the board included, is oyez's to say.
+This Mac's settings are not the agent's yet (`oyez-app/agent-settings`); until they are, the copy
+never says it can change them.
 
 **Worth:** no lock-in, no account, no database. Read it on GitHub, edit it in vim, grep it, diff
 it. If oyez disappeared tomorrow you would still have every task. And oyez bends to the way
@@ -370,6 +386,8 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
   mantra. Drawn before it and dropped: "Your agents work in parallel. Your terminal can't."
 - **Agents got fast. Your attention didn't.** The insight: the juggling's sharpest symptom.
 - `2 agents working · 1 waiting on you`. The product in one line.
+- **Change oyez by asking your agent.** The way you work, board included, is what the agent in any
+  task rewrites when you ask (Foundation A; David, 1 January 2027).
 - **Terminals have no idea what they are for.**
 - **If oyez disappeared tomorrow, you would still have every task.**
 - **Your agents work. You decide.** The banner's and the About window's second line, under the
