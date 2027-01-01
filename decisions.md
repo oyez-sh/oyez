@@ -356,7 +356,7 @@ The product's job is to make agents' state felt at a glance. **One 6px dot, six 
 | waiting on you | blue | Stuck on you (a question, a permission), or its turn over and not seen yet: your move. |
 | automating | violet, breathing slowly | Its column's hooks are running. |
 | check failed | coral | A hook failed. Back in the column it came from. |
-| done | solid dark grey | In a finished column, done or canceled (~~the last column~~, §3 column states). It goes quiet. Its card says `done 2d ago`, `canceled 2d ago`. |
+| done | solid dark grey | In a finished column, done or canceled (~~the last column~~, §4 column states). It goes quiet. Its card says `done 2d ago`, `canceled 2d ago`. |
 
 - **Lime only where an agent is working. Blue only where you can act.** Coral for failure, danger and destructive actions.
 - Agents report their state through **`oyez status working | waiting | done`**, called from their own hooks (§6, Settings → Agents). `TASK_ID` in the pane's env tells `oyez` which task.

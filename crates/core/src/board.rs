@@ -31,7 +31,7 @@ pub struct BoardConfig {
     pub bad_states: Vec<(usize, String)>,
 }
 
-/// Where a column is in the work (decisions.md §3): each column is not started, started, done
+/// Where a column is in the work (decisions.md §4): each column is not started, started, done
 /// or canceled; done and canceled are both finished, and only done counts as shipped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnState {
