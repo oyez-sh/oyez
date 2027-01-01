@@ -604,7 +604,7 @@ impl BoardView {
         let items = views.into_iter().enumerate().map(|(index, shown)| {
             let here = self.view.as_deref().is_some_and(|name| oyez_core::tags::same(name, &shown.name));
             let key = keys.get(index).map_or(String::new(), |key| keymap::shown(*key).to_string());
-            let right = if here { "\u{2713}".to_string() } else { key };
+            let right = keyed_right(here, &key);
             let selector = format!("views-menu-{}", shown.name);
             let name = shown.name.clone();
             menu::noted(selector, shown.name.clone(), shown.show, right, here).on_hover(filter_shown(false)).on_click(
@@ -615,7 +615,7 @@ impl BoardView {
             )
         });
         let all_here = self.view.is_none() && self.filter.is_empty();
-        let all_right = if all_here { "\u{2713}".to_string() } else { keymap::shown(Command::AllTasks).to_string() };
+        let all_right = keyed_right(all_here, &keymap::shown(Command::AllTasks));
         let panel = menu::panel(layout::VIEWS_MENU_WIDTH)
             .id("views-menu")
             .debug_selector(|| "views-menu".into())
@@ -1720,6 +1720,16 @@ enum Submenu {
     None,
     Move,
     Filter,
+}
+
+/// What a views menu item says at its right: its key, always, so they read ⌃1, ⌃2 … ⌃0 as the
+/// keyboard does (David, 1 January 2027); the one shown ticked before it.
+fn keyed_right(here: bool, key: &str) -> String {
+    match (here, key.is_empty()) {
+        (false, _) => key.to_string(),
+        (true, true) => "\u{2713}".to_string(),
+        (true, false) => format!("\u{2713}  {key}"),
+    }
 }
 
 /// The title's views menu: whether the pointer is on its `▾` or on it, whether it is open, its
@@ -2829,6 +2839,13 @@ mod tests {
         cx.simulate_keystrokes("escape");
         drawn(cx);
         assert_eq!(view.read_with(cx, |view, _| (view.filter().is_empty(), view.task_count())), (true, all));
+    }
+
+    #[test]
+    fn every_view_in_the_menu_says_its_key_the_one_shown_ticked_before_it() {
+        assert_eq!(keyed_right(false, "\u{2303}2"), "\u{2303}2");
+        assert_eq!(keyed_right(true, "\u{2303}1"), "\u{2713}  \u{2303}1", "its key kept");
+        assert_eq!(keyed_right(true, ""), "\u{2713}", "a tenth view, with no key");
     }
 
     const VIEWS: &str = "views:\n  - name: davids\n    show: \"@david\"\n  - name: web\n    show: \"#web\"\n    boards: [b]\n  - name: elsewhere\n    boards: [other]\n";
