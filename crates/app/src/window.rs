@@ -829,7 +829,7 @@ fn board_crumb(
     let board = workspace.read(cx).board().clone();
     let (crumb, count, all, saving) = {
         let view = board.read(cx);
-        let here = !view.views_here(cx).is_empty();
+        let here = view.has_views(cx);
         let crumb = oyez_core::board_view::crumb(view.view(), view.filter(), here);
         let saving = view.saving().map(|(field, every)| (field.clone(), every));
         (crumb, view.task_count(), view.all_tasks(), saving)

@@ -264,6 +264,11 @@ impl BoardView {
         self.model.read(cx).views().on(board).cloned().collect()
     }
 
+    /// Whether the board shown has views: its title says what it shows once it has.
+    pub fn has_views(&self, cx: &gpui::App) -> bool {
+        self.board.as_deref().is_some_and(|board| self.model.read(cx).views().on(board).next().is_some())
+    }
+
     /// The view named `name` on the board shown, in any case.
     fn view_named(&self, name: &str, cx: &gpui::App) -> Option<View> {
         self.views_here(cx).into_iter().find(|view| oyez_core::tags::same(&view.name, name))
