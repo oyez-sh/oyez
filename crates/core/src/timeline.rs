@@ -1,4 +1,4 @@
-//! The done timeline (`mockups/oyez-done-timeline.html`): a board's tasks in its last column, by
+//! The done timeline (`mockups/oyez-done-timeline.html`): a board's tasks in its done columns, by
 //! when each got there, newest first, a day at a time, within a range. When a task got there is
 //! the vault's history's (each move is a commit, `autocommit`), else its file's time.
 
@@ -110,10 +110,12 @@ pub fn date_of(at: i64, offset: i64) -> Date {
     Date { year, month, day }
 }
 
-/// When each task last moved into `column`, from `git log --format=%x1e%ct%n%B` (newest first):
-/// a commit line `id: from → column` or `id: created in column`.
-pub fn done_times(log: &str, column: &str) -> HashMap<TaskId, i64> {
-    let (moved, made) = (format!(" \u{2192} {column}"), format!("created in {column}"));
+/// When each task last moved into one of `columns` (a board's done ones), from `git log
+/// --format=%x1e%ct%n%B` (newest first): a commit line `id: from → column` or `id: created in
+/// column`.
+pub fn done_times(log: &str, columns: &[String]) -> HashMap<TaskId, i64> {
+    let into: Vec<(String, String)> =
+        columns.iter().map(|column| (format!(" \u{2192} {column}"), format!("created in {column}"))).collect();
     let mut done = HashMap::new();
     for commit in log.split('\u{1e}') {
         let mut lines = commit.lines();
@@ -122,7 +124,7 @@ pub fn done_times(log: &str, column: &str) -> HashMap<TaskId, i64> {
             let Some((id, said)) = line.trim().split_once(": ") else { continue };
             let Ok(id) = TaskId::parse(id) else { continue };
             let what = said.split(" \u{b7} ").next().unwrap_or("");
-            if what.ends_with(&moved) || what == made {
+            if into.iter().any(|(moved, made)| what.ends_with(moved.as_str()) || what == made) {
                 done.entry(id).or_insert(at);
             }
         }
@@ -130,15 +132,16 @@ pub fn done_times(log: &str, column: &str) -> HashMap<TaskId, i64> {
     done
 }
 
-/// When each task of `board` last moved into `column`, read from the vault's history at `root`
-/// (since `since`, when given); none where the vault keeps no history. Git: off the UI thread.
-pub fn read_done_times(root: &Path, board: &str, column: &str, since: Option<i64>) -> HashMap<TaskId, i64> {
+/// When each task of `board` last moved into one of `columns`, read from the vault's history at
+/// `root` (since `since`, when given); none where the vault keeps no history. Git: off the UI
+/// thread.
+pub fn read_done_times(root: &Path, board: &str, columns: &[String], since: Option<i64>) -> HashMap<TaskId, i64> {
     let since = since.map(|since| format!("--since=@{since}"));
     let path = format!("boards/{board}");
     let mut args = vec!["log", "--format=%x1e%ct%n%B"];
     args.extend(since.as_deref());
     args.extend(["--", path.as_str()]);
-    crate::git::run_untrimmed(root, &args).map(|log| done_times(&log, column)).unwrap_or_default()
+    crate::git::run_untrimmed(root, &args).map(|log| done_times(&log, columns)).unwrap_or_default()
 }
 
 /// A day of the timeline: what it is called, and its tasks with when each got there (`17:52`).
@@ -212,12 +215,17 @@ mod tests {
                    \u{1e}1796500000\nm4-2: done → review\n\
                    \u{1e}1796400000\nm4-2: review → done\n\
                    \u{1e}1796300000\nboard oyez: board.yml\n";
-        let done = done_times(log, "done");
+        let done = done_times(log, &["done".into()]);
         assert_eq!(done.get(&id("m4-2")), Some(&1_796_576_000), "the newest move into it");
         assert_eq!(done.get(&id("m4-4")), Some(&1_796_570_000), "a line among several");
         assert_eq!(done.get(&id("x")), Some(&1_796_570_000), "made there");
         assert_eq!(done.get(&id("m5-1")), None, "moved elsewhere");
         assert_eq!(done.len(), 3);
+        let log = "\u{1e}1796576000\na: done → released\n\u{1e}1796570000\nb: review → done\n\u{1e}1796560000\nc: review → canceled\n";
+        let done = done_times(log, &["done".into(), "released".into()]);
+        let mut shipped: Vec<_> = done.keys().map(TaskId::as_str).collect();
+        shipped.sort();
+        assert_eq!(shipped, ["a", "b"], "into any done column, never a canceled one");
     }
 
     #[test]
@@ -225,7 +233,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oyez-timeline-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("boards/b")).unwrap();
-        assert!(read_done_times(&dir, "b", "done", None).is_empty(), "no history: none");
+        let columns = ["done".to_string()];
+        assert!(read_done_times(&dir, "b", &columns, None).is_empty(), "no history: none");
         let git = |args: &[&str]| {
             let ran = std::process::Command::new("git").args(args).current_dir(&dir).output().unwrap();
             assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
@@ -236,9 +245,9 @@ mod tests {
             git(&["add", "."]);
             git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message]);
         }
-        let done = read_done_times(&dir, "b", "done", None);
+        let done = read_done_times(&dir, "b", &columns, None);
         assert!(done.contains_key(&id("x")), "{done:?}");
-        assert!(read_done_times(&dir, "b", "done", Some(i64::from(i32::MAX))).is_empty(), "since a time to come");
+        assert!(read_done_times(&dir, "b", &columns, Some(i64::from(i32::MAX))).is_empty(), "since a time to come");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

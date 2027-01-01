@@ -372,7 +372,7 @@ pub mod layout {
     /// 11 px; it is the meta size here, §16 having two.
     pub const KEY_HINT_HEIGHT: f32 = 18.0;
     pub const KEY_HINT_PAD_X: f32 = 5.0;
-    /// The last column's cards shown before `27 more` (`oyez-board-calm`): it is quiet.
+    /// A finished column's cards shown before `27 more` (`oyez-board-calm`): it is quiet.
     pub const QUIET_COLUMN_SHOWN: usize = 8;
     /// Rows a list lays out beyond the visible ones, so a fast scroll never shows a gap.
     pub const LIST_OVERDRAW: f32 = 400.0;

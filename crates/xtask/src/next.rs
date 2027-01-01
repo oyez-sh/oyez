@@ -71,15 +71,17 @@ pub struct Held {
 }
 
 /// The tasks a release holds: those whose branch is in `main` and was not in the last release
-/// (`branches`, `git branch --list 'task/*' --merged main --no-merged <tag>`), done on their
-/// board. Done keeps out a task just started, whose new branch is only main as it was.
+/// (`branches`, `git branch --list 'task/*' --merged main --no-merged <tag>`), in a done column
+/// of their board, never a canceled one. Done keeps out a task just started, whose new branch is
+/// only main as it was.
 pub fn held(branches: &str, vault: &Vault) -> Vec<Held> {
     let mut held: Vec<Held> = branches
         .lines()
         .filter_map(|branch| TaskId::parse(branch.trim().strip_prefix("task/")?).ok())
         .filter_map(|id| {
             let (board, task) = vault.boards().find_map(|board| Some((board, board.task(&id)?)))?;
-            (task.status.is_some() && task.status.as_deref() == board.config().done()).then(|| Held {
+            let done = board.config().done_columns();
+            task.status.as_deref().is_some_and(|status| done.contains(&status)).then(|| Held {
                 id: id.to_string(),
                 board: board.name().to_string(),
                 title: task.title.clone().unwrap_or_else(|| id.to_string()),
@@ -154,14 +156,15 @@ mod tests {
     #[test]
     fn a_release_holds_the_tasks_done_whose_branch_is_new_in_main() {
         let vault = Vault::from_raw([
-            ("boards/oyez/board.yml", "columns: [todo, ongoing, review, done]\n"),
+            ("boards/oyez/board.yml", "columns: [todo, ongoing, review, done, canceled]\n"),
             ("boards/oyez/drag-boards.md", "---\nstatus: done\n---\n# Drag a board in the sidebar\n"),
+            ("boards/oyez/dropped.md", "---\nstatus: canceled\n---\n# Dropped\n"),
             ("boards/oyez/fix-hook.md", "---\nstatus: done\n---\n# A hook never hangs\n"),
             ("boards/oyez/just-started.md", "---\nstatus: ongoing\n---\n# Just started\n"),
             ("boards/site/board.yml", "columns: [todo, shipped]\n"),
             ("boards/site/hero.md", "---\nstatus: shipped\n---\n# The hero\n"),
         ]);
-        let branches = "task/fix-hook\ntask/just-started\ntask/drag-boards\ntask/hero\ntask/gone\nmain\n";
+        let branches = "task/fix-hook\ntask/just-started\ntask/drag-boards\ntask/dropped\ntask/hero\ntask/gone\nmain\n";
         let task =
             |id: &str, board: &str, title: &str| Held { id: id.into(), board: board.into(), title: title.into() };
         assert_eq!(
@@ -171,7 +174,8 @@ mod tests {
                 task("fix-hook", "oyez", "A hook never hangs"),
                 task("hero", "site", "The hero"),
             ],
-            "done in its board's last column, by id; a branch with no task, or a task not done, left out"
+            "done on its board, by id, wherever its done column sits; a branch with no task, or a task not done \
+             (canceled after done included), left out"
         );
     }
 

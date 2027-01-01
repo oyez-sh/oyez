@@ -370,10 +370,10 @@ pub fn counted(results: &Results) -> String {
 pub fn cards(vault: &Vault) -> Vec<Card> {
     let mut cards = Vec::new();
     for board in vault.boards() {
-        let last = board.config().done();
+        let finished = board.config().finished_columns();
         for task in board.tasks() {
             let column = board.column_of(task).to_string();
-            let done = Some(column.as_str()) == last;
+            let done = finished.contains(&column.as_str());
             cards.push(Card { id: task.id.clone(), board: board.name().into(), column, done, modified: task.modified });
         }
     }

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::{fmt, io};
 
-use crate::board::BoardConfig;
+use crate::board::{BoardConfig, ColumnState};
 use crate::fs::write_new;
 use crate::space::Preset;
 use crate::task::{EditError, FileError, InvalidId, Task, TaskId, Value, is_slug};
@@ -124,6 +124,14 @@ pub fn delete_column(root: &Path, board: &Board, name: &str) -> Result<(), OpErr
 pub fn set_layout(root: &Path, board: &Board, column: &str, layout: Option<Preset>) -> Result<(), OpError> {
     let (path, raw) = board_file(root, board)?;
     let set = crate::board::set_layout(&raw, column, layout).map_err(edit_error)?;
+    crate::fs::write_atomic(&path, set.as_bytes()).map_err(OpError::Io)
+}
+
+/// Sets the state of `board`'s column `column` in its `board.yml`: one line, or none once its
+/// name and place say it (`board::set_state`).
+pub fn set_state(root: &Path, board: &Board, column: &str, state: ColumnState) -> Result<(), OpError> {
+    let (path, raw) = board_file(root, board)?;
+    let set = crate::board::set_state(&raw, column, state).map_err(edit_error)?;
     crate::fs::write_atomic(&path, set.as_bytes()).map_err(OpError::Io)
 }
 
@@ -503,6 +511,8 @@ pub struct BoardMove {
     pub status: String,
     old: PathBuf,
     new: PathBuf,
+    /// Whether landing there starts it: a started column there, from one that was not here.
+    starts: bool,
 }
 
 /// Checks a move to another board without writing anything: checking needs the vault (the UI
@@ -527,6 +537,8 @@ pub fn check_board_move(
         }
         None => summary.status.as_deref().filter(|own| columns.iter().any(|c| c == own)).unwrap_or(&columns[0]),
     };
+    let started = |board: &Board, column: &str| board.config().state_of(column) == ColumnState::Started;
+    let was = summary.status.as_deref().is_some_and(|own| started(from, own));
     Ok(BoardMove {
         id: summary.id.clone(),
         from: from.name().to_string(),
@@ -534,6 +546,7 @@ pub fn check_board_move(
         status: landing.to_string(),
         old: task_path(root, from.name(), &summary.id),
         new: task_path(root, to.name(), &summary.id),
+        starts: started(to, landing) && !was,
     })
 }
 
@@ -545,15 +558,14 @@ pub fn write_board_move(
     edits: &[Edit],
     you: &dyn Fn(&Task) -> Option<String>,
 ) -> Result<MovedToBoard, OpError> {
-    let BoardMove { id, from, to, status, old, new } = planned;
+    let BoardMove { id, from, to, status, old, new, starts } = planned;
     let raw = std::fs::read_to_string(old).map_err(OpError::Io)?;
     let mut task = Task::from_raw(&raw);
-    let was = task.status().map(String::from);
     if task.status() != Some(status) {
         task.set_status(status).map_err(edit_error)?;
     }
     apply(&mut task, edits).map_err(edit_error)?;
-    let assigned = match crate::you::just_started(was.as_deref(), &task) {
+    let assigned = match *starts && task.assignee().is_none() {
         true => {
             let me = you(&task);
             crate::you::assign(&mut task, me).map_err(edit_error)?
@@ -631,7 +643,7 @@ pub fn edit_task(
     let path = task_path(root, board.name(), &summary.id);
     // Started by this edit with no assignee: yours, in the same write.
     let me = |task: &Task| you.of(board.name(), &summary.id, task);
-    crate::you::edit_file(&path, |task| apply(task, edits), &me).map_err(OpError::File)
+    crate::you::edit_file(board.config(), &path, |task| apply(task, edits), &me).map_err(OpError::File)
 }
 
 /// `edits` made to `task` in memory: all of them, or the first refused.

@@ -15,12 +15,14 @@ use crate::vault::{Board, NO_STATUS};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColumnView {
     pub name: String,
+    /// Done or canceled (`BoardConfig::is_finished`): its cards quiet.
+    pub finished: bool,
     pub rows: Vec<RowView>,
 }
 
 /// How a task's dot reads (`oyez-task-states`): its agents' state while any shows (working,
 /// waiting on you), else its column's hooks running (violet), else a check that failed (coral),
-/// else quiet: idle, or done in the last column. One rule for every column.
+/// else quiet: idle, or done in a finished column. One rule for every column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowState {
     Idle,
@@ -28,7 +30,7 @@ pub enum RowState {
     Working,
     /// An agent waits on you.
     Waiting,
-    /// In the last column: done, it goes quiet.
+    /// In a finished column (done or canceled), it goes quiet.
     Done,
     /// A check failed in its column (coral).
     Failed,
@@ -115,9 +117,13 @@ pub fn columns(
     let mut tasks: Vec<_> = board.tasks().collect();
     // Newest change first; a tie, or no time at all, by id.
     tasks.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.id.cmp(&b.id)));
-    let mut columns: Vec<ColumnView> =
-        names.iter().map(|name| ColumnView { name: name.to_string(), rows: Vec::new() }).collect();
-    let last = names.len() - 1;
+    let config = board.config();
+    let states: Vec<_> = names.iter().map(|name| config.state_of(name)).collect();
+    let mut columns: Vec<ColumnView> = names
+        .iter()
+        .zip(&states)
+        .map(|(name, state)| ColumnView { name: name.to_string(), finished: state.is_finished(), rows: Vec::new() })
+        .collect();
     for task in tasks {
         let column = board.column_of(task);
         let index = names.iter().position(|name| *name == column).unwrap_or(0);
@@ -150,7 +156,7 @@ pub fn columns(
         // Its checks in the column it is in: passing ones said with its code, a failure in place
         // of what is doing (the dot says an agent is at it), a hook running as what it is doing.
         let card = checks(&task.id, column);
-        let state = state(working.lit(), card.as_ref(), index == last);
+        let state = state(working.lit(), card.as_ref(), states[index].is_finished());
         let (checked, last_part) = match card {
             Some(Card::Said(words)) => (Some(words), doing.map(Last::Doing)),
             Some(Card::Failed { hook, repo, at }) => {
@@ -173,8 +179,8 @@ pub fn columns(
         let last_part = last_part.or_else(|| {
             task.modified.map(|since| {
                 let ago = date::ago(now.duration_since(since).unwrap_or_default());
-                // Done, and when (`done 2d ago`).
-                Last::Age(if index == last { format!("done {ago}") } else { ago })
+                // Finished, and when (`done 2d ago`, `canceled 2d ago`).
+                Last::Age(if states[index].is_finished() { format!("{} {ago}", states[index].name()) } else { ago })
             })
         });
         let bell = rang.contains(&task.id).then(|| "bell".to_string());
@@ -249,15 +255,15 @@ pub fn empty(board: &crate::vault::Board, vault: &crate::vault::Vault) -> Option
 
 /// A task's dot, wherever it shows (its row, go to, search): its agents' while any shows; else
 /// violet while its column's hooks run; else coral while a check failed in its column; else quiet,
-/// done in the last column.
-pub fn state(lit: Option<Lit>, checks: Option<&Card>, in_last_column: bool) -> RowState {
+/// done in a finished column.
+pub fn state(lit: Option<Lit>, checks: Option<&Card>, finished: bool) -> RowState {
     match lit {
         Some(Lit::Working) => RowState::Working,
         Some(Lit::Waiting) => RowState::Waiting,
         None => match checks {
             Some(Card::Running { .. }) => RowState::Automating,
             Some(Card::Failed { .. }) => RowState::Failed,
-            _ if in_last_column => RowState::Done,
+            _ if finished => RowState::Done,
             _ => RowState::Idle,
         },
     }
@@ -385,8 +391,25 @@ mod tests {
         assert_eq!(untitled.title, "untitled", "no heading: the id");
         assert_eq!(untitled.state, RowState::Idle, "in review, its dot is its agents', as any task's");
         assert_eq!(untitled.meta(), "untitled \u{b7} 2d ago");
-        assert_eq!(row(3).state, RowState::Done, "the last column");
+        assert_eq!(row(3).state, RowState::Done, "a done column");
         assert_eq!(row(3).meta(), "shipped \u{b7} done 3d ago", "done, and when (`oyez-board`)");
+    }
+
+    #[test]
+    fn done_and_canceled_columns_are_both_quiet_wherever_they_sit() {
+        let (vault, now) = board(&[
+            ("boards/b/board.yml", "columns: [todo, ongoing, done, canceled]\n", 0),
+            ("boards/b/shipped.md", "---\nstatus: done\n---\n# Shipped\n", 60),
+            ("boards/b/dropped.md", "---\nstatus: canceled\n---\n# Dropped\n", 2 * 60),
+            ("boards/b/going.md", "---\nstatus: ongoing\n---\n# Going\n", 5),
+        ]);
+        let columns =
+            columns(vault.board("b").unwrap(), now, &BTreeSet::new(), &Agents::default(), &|_| None, &|_, _| None);
+        let finished: Vec<_> = columns.iter().map(|column| column.finished).collect();
+        assert_eq!(finished, [false, false, true, true]);
+        let (going, shipped, dropped) = (&columns[1].rows[0], &columns[2].rows[0], &columns[3].rows[0]);
+        assert_eq!((going.state, shipped.state, dropped.state), (RowState::Idle, RowState::Done, RowState::Done));
+        assert_eq!(dropped.meta(), "dropped \u{b7} canceled 2h ago");
     }
 
     #[test]

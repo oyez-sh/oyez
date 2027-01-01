@@ -8,16 +8,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::board::{BoardConfig, ColumnState};
 use crate::json::Json;
 use crate::machine::Machine;
 use crate::task::{EditError, FileError, Task, TaskId, Value};
 
-/// The columns a task is started in: the two names boards give the working column.
-pub const STARTED: [&str; 2] = ["ongoing", "in-progress"];
-
-/// Whether moving a task to `status` starts it.
-pub fn starts(status: &str) -> bool {
-    STARTED.contains(&status.trim())
+/// Whether a task moving from `was` to `now` on `board` is started by it: it lands in a started
+/// column (`ColumnState::Started`, whatever its name) from one that is not.
+pub fn starts(board: &BoardConfig, was: Option<&str>, now: &str) -> bool {
+    let started = |column: &str| board.state_of(column) == ColumnState::Started;
+    started(now) && !was.is_some_and(started)
 }
 
 /// What a write did about a task's assignee.
@@ -31,10 +31,10 @@ pub enum Assigned {
     Unknown,
 }
 
-/// Whether `task` was just started: its status became a started one (it was `was`) and it has no
-/// assignee.
-pub fn just_started(was: Option<&str>, task: &Task) -> bool {
-    task.status().is_some_and(starts) && task.status() != was && task.assignee().is_none()
+/// Whether `task` on `board` was just started: its status became a started one (it was `was`) and
+/// it has no assignee.
+pub fn just_started(board: &BoardConfig, was: Option<&str>, task: &Task) -> bool {
+    task.status().is_some_and(|now| starts(board, was, now)) && task.assignee().is_none()
 }
 
 /// Assigns a task just started to `you`; `None`, not known, leaves it without one.
@@ -249,10 +249,11 @@ pub(crate) fn keep(root: &Path, destination: &str, name: &str) -> std::io::Resul
     crate::fs::write_atomic(&path, format!("{}\n", Json::Object(hosts)).as_bytes())
 }
 
-/// Edits the task file at `path` as `edit` says (`Task::edit_file`), and assigns it to `you` in
-/// the same write when it starts it: what `you` says, asked only then, and before the file is
-/// locked (ssh may take a moment).
+/// Edits the task file at `path`, on `board`, as `edit` says (`Task::edit_file`), and assigns it to
+/// `you` in the same write when it starts it: what `you` says, asked only then, and before the
+/// file is locked (ssh may take a moment).
 pub fn edit_file(
+    board: &BoardConfig,
     path: &Path,
     edit: impl Fn(&mut Task) -> Result<(), EditError>,
     you: &dyn Fn(&Task) -> Option<String>,
@@ -260,14 +261,14 @@ pub fn edit_file(
     let before = Task::load(path)?;
     let mut trial = before.clone();
     let asked = match edit(&mut trial) {
-        Ok(()) if just_started(before.status(), &trial) => Some(you(&trial)),
+        Ok(()) if just_started(board, before.status(), &trial) => Some(you(&trial)),
         _ => None,
     };
     let mut assigned = Assigned::Kept;
     let task = Task::edit_file(path, |task| {
         let was = task.status().map(String::from);
         edit(task)?;
-        if just_started(was.as_deref(), task) {
+        if just_started(board, was.as_deref(), task) {
             // Started meanwhile by this write alone (the file changed since it was read): asked now.
             let you = asked.clone().unwrap_or_else(|| you(task));
             assigned = assign(task, you)?;
@@ -305,10 +306,14 @@ mod tests {
     const TODO: &str = "---\nstatus: todo # where it is\ntags: [a]\n---\n\n# Undo moves\n\nBody.\n";
 
     fn moved(raw: &str, status: &str, you: Option<&str>) -> (String, Assigned) {
+        moved_on(&BoardConfig::default(), raw, status, you)
+    }
+
+    fn moved_on(board: &BoardConfig, raw: &str, status: &str, you: Option<&str>) -> (String, Assigned) {
         let mut task = Task::from_raw(raw);
         let was = task.status().map(String::from);
         task.set_status(status).unwrap();
-        let assigned = match just_started(was.as_deref(), &task) {
+        let assigned = match just_started(board, was.as_deref(), &task) {
             true => assign(&mut task, you.map(String::from)).unwrap(),
             false => Assigned::Kept,
         };
@@ -323,7 +328,8 @@ mod tests {
             raw,
             "---\nstatus: ongoing # where it is\ntags: [a]\nassignee: xd4v\n---\n\n# Undo moves\n\nBody.\n"
         );
-        let (raw, assigned) = moved(TODO, "in-progress", Some("xd4v"));
+        let board = BoardConfig::from_raw("columns: [todo, in-progress, review, done]\n").unwrap();
+        let (raw, assigned) = moved_on(&board, TODO, "in-progress", Some("xd4v"));
         assert_eq!(assigned, Assigned::You("xd4v".into()), "in-progress too");
         assert!(raw.contains("assignee: xd4v\n"), "{raw}");
         let empty = TODO.replace("tags: [a]\n", "assignee:\n");
@@ -332,9 +338,24 @@ mod tests {
     }
 
     #[test]
+    fn any_started_column_starts_a_task_whatever_its_name() {
+        let (_, assigned) = moved(TODO, "review", Some("xd4v"));
+        assert_eq!(assigned, Assigned::You("xd4v".into()), "review is started");
+        let board = BoardConfig::from_raw("columns: [ideas, building, shipped]\n").unwrap();
+        let ideas = TODO.replace("status: todo", "status: ideas");
+        let (_, assigned) = moved_on(&board, &ideas, "building", Some("xd4v"));
+        assert_eq!(assigned, Assigned::You("xd4v".into()), "named as no board names it");
+        let said = BoardConfig::from_raw("columns: [todo, ongoing, done]\nstates:\n  ongoing: not-started\n").unwrap();
+        assert_eq!(moved_on(&said, TODO, "ongoing", Some("xd4v")).1, Assigned::Kept, "its state, not its name");
+    }
+
+    #[test]
     fn another_column_an_assignee_or_a_task_already_started_writes_nothing_more() {
-        let (raw, assigned) = moved(TODO, "review", Some("xd4v"));
+        let (raw, assigned) = moved(TODO, "done", Some("xd4v"));
         assert_eq!((raw.contains("assignee"), assigned), (false, Assigned::Kept));
+        let going = TODO.replace("status: todo", "status: ongoing");
+        let (raw, assigned) = moved(&going, "review", Some("xd4v"));
+        assert_eq!((raw.contains("assignee"), assigned), (false, Assigned::Kept), "started already, moved on");
         let sams = TODO.replace("tags: [a]", "assignee: sam");
         let (raw, assigned) = moved(&sams, "ongoing", Some("xd4v"));
         assert_eq!((raw.contains("assignee: sam\n"), assigned), (true, Assigned::Kept), "never taken from them");

@@ -603,13 +603,16 @@ impl VaultModel {
     /// is waiting; once none is, the file as it now is reaches the screen.
     fn write_status(&mut self, id: TaskId, path: PathBuf, status: String, cx: &mut Context<Self>) {
         let (root, you) = (self.root.clone(), self.you.clone());
+        // `boards/<board>/<id>.md`: started with no assignee, yours in the same write.
+        let board = path.parent().and_then(Path::file_name).map(|board| board.to_string_lossy().into_owned());
+        let config = board.as_deref().and_then(|board| self.vault.board(board)).map(|board| board.config().clone());
         let write = cx.background_executor().spawn({
             let (id, path, status) = (id.clone(), path.clone(), status.clone());
             async move {
-                // `boards/<board>/<id>.md`: started with no assignee, yours in the same write.
-                let board = path.parent().and_then(Path::file_name).map(|board| board.to_string_lossy().into_owned());
                 let me = |task: &TaskFile| you.of(board.as_deref().unwrap_or_default(), &id, task);
-                let written = oyez_core::you::edit_file(&root.join(&path), |task| task.set_status(&status), &me);
+                let config = config.unwrap_or_default();
+                let written =
+                    oyez_core::you::edit_file(&config, &root.join(&path), |task| task.set_status(&status), &me);
                 let (failed, unknown) = match written {
                     Ok((_, assigned)) => (None, assigned == Assigned::Unknown),
                     Err(e) => (Some(e.to_string()), false),

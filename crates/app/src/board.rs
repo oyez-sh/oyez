@@ -81,8 +81,8 @@ pub struct BoardView {
     renaming: Option<(usize, Entity<InputState>, Subscription)>,
     /// A rename asked and not yet in the files: its header says the new name meanwhile.
     renamed: Option<(String, String)>,
-    /// The last column shown whole (`27 more` clicked), until another board is shown.
-    whole_last: bool,
+    /// The finished columns shown whole (`27 more` clicked), by index, until another board is shown.
+    whole: BTreeSet<usize>,
     /// The one tag the board is filtered to (`oyez-board-tag`), the window's alone, until it is
     /// cleared or another board is shown.
     tag: Option<String>,
@@ -162,7 +162,7 @@ impl BoardView {
             column_layouts: false,
             renaming: None,
             renamed: None,
-            whole_last: false,
+            whole: BTreeSet::new(),
             tag: None,
             all: 0,
             last_opened: None,
@@ -471,15 +471,20 @@ impl BoardView {
     /// column's: Rename, Edit board.yml… (where the mockup has When a task lands here, with the
     /// column's hook count), Layout for tasks here ▸ (its layouts beside it, at its left, as the menu
     /// hangs from the column's right edge), and Delete column, which only an empty column can be (a
-    /// column with tasks says how many) and the last one, where tasks are done, does not offer.
+    /// column with tasks says how many) and the board's only done column, where tasks are done,
+    /// does not offer, wherever it sits.
     fn column_menu_element(&self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let column = self.columns.get(index)?;
         let placed = *self.placed.borrow().get(index)?;
         let name = column.name.clone();
-        let last = index + 1 == self.columns.len();
+        let stays = {
+            let vault = self.model.read(cx).vault();
+            let config = self.board.as_deref().and_then(|board| vault.board(board)).map(|board| board.config());
+            config.is_none_or(|config| config.columns.len() == 1 || config.done_columns() == [name.as_str()])
+        };
         let count = column.rows.len();
         let tasks = if count == 0 { String::new() } else { oyez_core::words::count(count, "task") };
-        let delete = (!last).then(|| {
+        let delete = (!stays).then(|| {
             let item = menu::destructive("column-menu-Delete column".into(), "Delete column", tasks, count == 0);
             match count {
                 0 => item.on_click(cx.listener(move |view, _, _, cx| {
@@ -718,7 +723,7 @@ impl BoardView {
             self.board = name;
             self.lists.clear();
             self.scroll.set_offset(gpui::Point::default());
-            self.whole_last = false;
+            self.whole.clear();
             // Another board: nothing of this one is selected.
             self.selected = None;
             self.heights.borrow_mut().clear();
@@ -729,8 +734,7 @@ impl BoardView {
                 columns.iter().map(|column| column.rows.iter().map(|row| row.id.clone()).collect()).collect();
             self.selected = selection::after_change(&self.ids(), &now, selected);
         }
-        let count = columns.len();
-        let list_len = |index: usize, column: &ColumnView| self.list_len(index, count, column.rows.len());
+        let list_len = |index: usize, column: &ColumnView| self.list_len(index, column);
         if self.lists.len() != columns.len() {
             self.lists = columns
                 .iter()
@@ -896,26 +900,26 @@ impl BoardView {
             )
     }
 
-    /// How many items column `index` of `count` lays out for its `rows`: the last one quiet, its
-    /// newest few and a `27 more` row, unless shown whole.
-    fn list_len(&self, index: usize, count: usize, rows: usize) -> usize {
-        let (shown, more) = quiet_shown(rows, index + 1 == count, self.whole_last);
+    /// How many items `column` (at `index`) lays out for its rows: a finished one quiet, its newest
+    /// few and a `27 more` row, unless shown whole.
+    fn list_len(&self, index: usize, column: &ColumnView) -> usize {
+        let (shown, more) = quiet_shown(column.rows.len(), column.finished, self.whole.contains(&index));
         shown + usize::from(more.is_some())
     }
 
-    /// `27 more` clicked: the last column whole, until you leave the board.
-    fn show_whole_last(&mut self, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.whole_last, true) {
+    /// `27 more` clicked: finished column `index` whole, until you leave the board.
+    fn show_whole(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.whole.insert(index) {
             return;
         }
-        if let (Some(list), Some(column)) = (self.lists.last_mut(), self.columns.last()) {
+        if let (Some(list), Some(column)) = (self.lists.get_mut(index), self.columns.get(index)) {
             *list = ListState::new(column.rows.len(), ListAlignment::Top, px(layout::LIST_OVERDRAW));
         }
         cx.notify();
     }
 }
 
-/// How many of a column's `rows` show, and how many more it says there are: the last column
+/// How many of a column's `rows` show, and how many more it says there are: a finished column
 /// (`quiet`) shows its newest `QUIET_COLUMN_SHOWN` (`oyez-board-calm`), unless shown `whole`.
 fn quiet_shown(rows: usize, quiet: bool, whole: bool) -> (usize, Option<usize>) {
     match quiet && !whole && rows > layout::QUIET_COLUMN_SHOWN {
@@ -941,12 +945,11 @@ impl Render for BoardView {
         let dragged = self.dragging.as_ref().map(|dragged| dragged.id.clone());
         // Each column's place, recorded as it is painted: a dragged row's copy keeps its width.
         self.placed.borrow_mut().resize(self.columns.len(), Bounds::default());
-        let (selected, hovered, whole_last, count) =
-            (self.selected.clone(), self.hovered.clone(), self.whole_last, self.columns.len());
+        let (selected, hovered) = (self.selected.clone(), self.hovered.clone());
         let columns = self.columns.iter().zip(&self.lists).enumerate().map(|(index, (column, state))| {
             let (rows, this, dragged, placed) = (column.clone(), this.clone(), dragged.clone(), self.placed.clone());
             let (selected, hovered, heights) = (selected.clone(), hovered.clone(), self.heights.clone());
-            let quiet = index + 1 == count;
+            let (quiet, whole) = (column.finished, self.whole.contains(&index));
             let group = SharedString::from(format!("column-group-{index}"));
             let record = self.placed.clone();
             let field = self.renaming.as_ref().filter(|(at, _, _)| *at == index).map(|(_, field, _)| field.clone());
@@ -985,7 +988,7 @@ impl Render for BoardView {
                 .children((index == 0).then(|| self.empty.as_ref().map(empty_block)).flatten())
                 .child(
                     list(state.clone(), move |ix, _, cx| {
-                        let (shown, more) = quiet_shown(rows.rows.len(), quiet, whole_last);
+                        let (shown, more) = quiet_shown(rows.rows.len(), quiet, whole);
                         if ix >= shown {
                             return rest(index, more.unwrap_or_default(), this.clone());
                         }
@@ -1043,7 +1046,7 @@ impl Render for BoardView {
                 div()
                     .h_full()
                     .w_full()
-                    .min_w(px(columns_width(count)) + outset * 2.)
+                    .min_w(px(columns_width(self.columns.len())) + outset * 2.)
                     .p(outset)
                     .flex()
                     .gap(px(layout::COLUMN_GAP))
@@ -1343,7 +1346,7 @@ struct Shown {
     selected: bool,
     /// Under the pointer: on the selected ground.
     hovered: bool,
-    /// In the last column: its title quiet, no meta line.
+    /// In a finished column: its title quiet, no meta line.
     quiet: bool,
     width: Pixels,
 }
@@ -1724,8 +1727,8 @@ fn row_title(title: StyledText) -> gpui::Div {
     div().flex_1().min_w_0().line_clamp(2).text_ellipsis().child(title)
 }
 
-/// How a card is drawn beyond its task: on a ground (under the pointer, or selected), in the
-/// quiet last column, and how wide it is.
+/// How a card is drawn beyond its task: on a ground (under the pointer, or selected), in a quiet
+/// finished column, and how wide it is.
 #[derive(Clone, Copy)]
 struct Face {
     active: bool,
@@ -1733,7 +1736,7 @@ struct Face {
     width: Pixels,
 }
 
-/// The last column's `27 more`, under its newest cards: a click shows them all.
+/// A finished column's `27 more`, under its newest cards: a click shows them all.
 fn rest(index: usize, more: usize, board: WeakEntity<BoardView>) -> AnyElement {
     div()
         .id(("column-rest", index))
@@ -1744,7 +1747,7 @@ fn rest(index: usize, more: usize, board: WeakEntity<BoardView>) -> AnyElement {
         .cursor_pointer()
         .hover(|style| style.text_color(colour::TEXT))
         .on_click(move |_, _, cx| {
-            let _ = board.update(cx, |board, cx| board.show_whole_last(cx));
+            let _ = board.update(cx, |board, cx| board.show_whole(index, cx));
         })
         .child(format!("{more} more"))
         .into_any_element()
@@ -1960,7 +1963,7 @@ mod tests {
         });
         drawn(cx);
         assert!(cx.debug_bounds("row-doing-busy").is_none(), "thinking: no word, the dot says it");
-        // The last column: its 8 newest, quiet (no meta line), then how many more; a click shows all.
+        // The done column: its 8 newest, quiet (no meta line), then how many more; a click shows all.
         assert_eq!(ids(&view, cx, 3).len(), 10);
         let shown = (0..10)
             .filter(|n| cx.debug_bounds(Box::leak(format!("row-shipped-{n}").into_boxed_str())).is_some())
@@ -1972,6 +1975,32 @@ mod tests {
             .filter(|n| cx.debug_bounds(Box::leak(format!("row-shipped-{n}").into_boxed_str())).is_some())
             .count();
         assert_eq!(shown, 10, "all of it, until you leave the board");
+    }
+
+    #[gpui::test]
+    fn done_and_canceled_are_both_quiet_whichever_comes_last(cx: &mut TestAppContext) {
+        let mut files: Vec<(String, String)> = vec![
+            ("boards/b/board.yml".into(), "columns: [todo, ongoing, done, canceled]\n".into()),
+            ("boards/b/busy.md".into(), "---\nstatus: ongoing\n---\n# Busy\n".into()),
+        ];
+        for n in 0..10 {
+            files.push((format!("boards/b/shipped-{n}.md"), format!("---\nstatus: done\n---\n# Shipped {n}\n")));
+            files.push((format!("boards/b/dropped-{n}.md"), format!("---\nstatus: canceled\n---\n# Dropped {n}\n")));
+        }
+        let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let vault = TempDir::vault(&files);
+        let (_view, cx) = board(cx, &vault, 1200.);
+        let shown = |cx: &mut VisualTestContext, name: &str| {
+            let at = |n: usize| Box::leak(format!("row-{name}-{n}").into_boxed_str()) as &'static str;
+            (0..10).filter(|n| cx.debug_bounds(at(*n)).is_some()).count()
+        };
+        assert!(cx.debug_bounds("row-meta-busy").is_some(), "a started column's card says what it is doing");
+        assert_eq!((shown(cx, "shipped"), shown(cx, "dropped")), (8, 8), "both quiet: their 8 newest");
+        assert!(cx.debug_bounds("row-meta-shipped-0").is_none() && cx.debug_bounds("row-meta-dropped-0").is_none());
+        click(cx, "column-rest-2");
+        assert_eq!((shown(cx, "shipped"), shown(cx, "dropped")), (10, 8), "the one clicked shown whole");
+        click(cx, "column-rest-3");
+        assert_eq!(shown(cx, "dropped"), 10);
     }
 
     fn ids(view: &Entity<BoardView>, cx: &mut VisualTestContext, column: usize) -> Vec<String> {
@@ -2506,6 +2535,18 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_only_done_column_stays_wherever_it_sits_and_a_canceled_one_after_it_can_go(cx: &mut TestAppContext) {
+        let vault = TempDir::vault(&[("boards/b/board.yml", "columns: [todo, done, canceled]\n")]);
+        let (_view, cx) = board(cx, &vault, 900.);
+        click(cx, "column-more-2");
+        assert!(cx.debug_bounds("column-menu-Delete column").is_some(), "canceled, though last");
+        cx.simulate_keystrokes("escape");
+        drawn(cx);
+        click(cx, "column-more-1");
+        assert!(cx.debug_bounds("column-menu-Delete column").is_none(), "the board's only done column");
+    }
+
+    #[gpui::test]
     fn a_column_s_menu_opens_under_its_dots_as_drawn(cx: &mut TestAppContext) {
         let vault = TempDir::vault(FILES);
         let (view, said, cx) = with_qa(cx, &vault);
@@ -2525,7 +2566,7 @@ mod tests {
         drawn(cx);
         assert!(cx.debug_bounds("column-menu").is_none(), "escape closes it");
         click(cx, "column-more-4");
-        assert!(cx.debug_bounds("column-menu-Delete column").is_none(), "the last column, where tasks are done, stays");
+        assert!(cx.debug_bounds("column-menu-Delete column").is_none(), "the board's only done column stays");
         let elsewhere = bounds(cx, "column-header-0").center();
         cx.simulate_click(elsewhere, gpui::Modifiers::default());
         drawn(cx);

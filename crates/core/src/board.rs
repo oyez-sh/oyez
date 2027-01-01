@@ -24,7 +24,65 @@ pub struct BoardConfig {
     pub layouts: Option<Vec<(String, Option<Preset>)>>,
     /// Layouts named that are none, each with its line and why: said, read as none.
     pub bad_layouts: Vec<(usize, String)>,
+    /// Each column's state as `states:` writes it, in its order (`None`: one that is not a
+    /// state); a column it does not name has its state from its name and place.
+    pub states: Vec<(String, Option<ColumnState>)>,
+    /// States written that are none, each with its line and why: said, read as not written.
+    pub bad_states: Vec<(usize, String)>,
 }
+
+/// Where a column is in the work (decisions.md §3): each column is not started, started, done
+/// or canceled; done and canceled are both finished, and only done counts as shipped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnState {
+    NotStarted,
+    Started,
+    Done,
+    Canceled,
+}
+
+impl ColumnState {
+    /// Every state, in the order the work goes.
+    pub const ALL: [ColumnState; 4] =
+        [ColumnState::NotStarted, ColumnState::Started, ColumnState::Done, ColumnState::Canceled];
+
+    /// As `board.yml` writes it: `not-started`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ColumnState::NotStarted => "not-started",
+            ColumnState::Started => "started",
+            ColumnState::Done => "done",
+            ColumnState::Canceled => "canceled",
+        }
+    }
+
+    /// As a person reads it: `not started`.
+    pub fn title(self) -> &'static str {
+        match self {
+            ColumnState::NotStarted => "not started",
+            state => state.name(),
+        }
+    }
+
+    /// A state as written, read kindly: any case, a space or `_` for the `-`, `cancelled`.
+    pub fn parse(written: &str) -> Option<ColumnState> {
+        let written = written.trim().to_lowercase().replace([' ', '_'], "-");
+        let written = if written == "cancelled" { "canceled" } else { written.as_str() };
+        ColumnState::ALL.into_iter().find(|state| state.name() == written)
+    }
+
+    /// Done or canceled: the work there is over, its tasks quiet.
+    pub fn is_finished(self) -> bool {
+        matches!(self, ColumnState::Done | ColumnState::Canceled)
+    }
+}
+
+/// Names that say a column is canceled, wherever it sits.
+const CANCELED_NAMES: [&str; 2] = ["canceled", "cancelled"];
+/// Names that say a column is started, even first on its board.
+const STARTED_NAMES: [&str; 3] = ["ongoing", "in-progress", "doing"];
+/// Names that say a column is not started, wherever it sits.
+const NOT_STARTED_NAMES: [&str; 3] = ["backlog", "todo", "triage"];
 
 impl Default for BoardConfig {
     /// A board with no `board.yml`, or none that says otherwise.
@@ -37,6 +95,8 @@ impl Default for BoardConfig {
             bad_hooks: Vec::new(),
             layouts: None,
             bad_layouts: Vec::new(),
+            states: Vec::new(),
+            bad_states: Vec::new(),
         }
     }
 }
@@ -54,9 +114,64 @@ impl BoardConfig {
         self.layouts.clone().unwrap_or_default()
     }
 
-    /// The last column: where a task is done, its dot quiet (§7, §9).
-    pub fn done(&self) -> Option<&str> {
-        self.columns.last().map(String::as_str)
+    /// Each column's state, in its order: as `states:` writes it, else from its name and place.
+    /// A name says canceled (`canceled`), started (`ongoing`, `in-progress`, `doing`), not started
+    /// (`backlog`, `todo`, `triage`) or done (`done`); the last column not canceled is done; the
+    /// first is not started; any other is started.
+    pub fn states(&self) -> Vec<ColumnState> {
+        let written = |column: &str| {
+            let said = self.states.iter().find(|(named, _)| named == column);
+            said.and_then(|(_, state)| *state)
+        };
+        let mut states: Vec<Option<ColumnState>> = self
+            .columns
+            .iter()
+            .map(|column| {
+                let name = column.trim().to_lowercase();
+                written(column).or_else(|| CANCELED_NAMES.contains(&name.as_str()).then_some(ColumnState::Canceled))
+            })
+            .collect();
+        // The last column that is not canceled, unless it says what it is.
+        if let Some(last) = states.iter().rposition(|state| *state != Some(ColumnState::Canceled)) {
+            states[last] = states[last].or(Some(ColumnState::Done));
+        }
+        let by_name = |at: usize| {
+            let name = self.columns[at].trim().to_lowercase();
+            match name.as_str() {
+                "done" => ColumnState::Done,
+                name if STARTED_NAMES.contains(&name) => ColumnState::Started,
+                name if NOT_STARTED_NAMES.contains(&name) || at == 0 => ColumnState::NotStarted,
+                _ => ColumnState::Started,
+            }
+        };
+        states.into_iter().enumerate().map(|(at, state)| state.unwrap_or_else(|| by_name(at))).collect()
+    }
+
+    /// The state of `column`: not started for one this board does not have.
+    pub fn state_of(&self, column: &str) -> ColumnState {
+        let at = self.columns.iter().position(|named| named == column);
+        at.map_or(ColumnState::NotStarted, |at| self.states()[at])
+    }
+
+    /// Whether a task in `column` is finished: done or canceled, its dot quiet (§7).
+    pub fn is_finished(&self, column: &str) -> bool {
+        self.state_of(column).is_finished()
+    }
+
+    /// The columns whose tasks shipped: the done ones, never canceled (a release, the timeline).
+    pub fn done_columns(&self) -> Vec<&str> {
+        self.columns_where(|state| state == ColumnState::Done)
+    }
+
+    /// The finished columns, done or canceled: read once for a walk over a board's tasks.
+    pub fn finished_columns(&self) -> Vec<&str> {
+        self.columns_where(ColumnState::is_finished)
+    }
+
+    fn columns_where(&self, wanted: impl Fn(ColumnState) -> bool) -> Vec<&str> {
+        let states = self.states();
+        let kept = self.columns.iter().zip(states).filter(|(_, state)| wanted(*state));
+        kept.map(|(column, _)| column.as_str()).collect()
     }
 
     pub fn from_raw(raw: &str) -> Result<BoardConfig, ParseError> {
@@ -116,6 +231,21 @@ impl BoardConfig {
                 }
                 ("layouts", Node::Text(text)) if text.is_empty() => config.layouts = Some(Vec::new()),
                 ("layouts", _) => return Err(error(entry.line, &say!("`layouts` maps a column to its layout"))),
+                ("states", Node::Map(columns)) => {
+                    for column in columns {
+                        let state = match column.value {
+                            Node::Text(name) => ColumnState::parse(&name).or_else(|| {
+                                let why = say!("`{name}` is no state: not-started, started, done or canceled");
+                                config.bad_states.push((column.line, why));
+                                None
+                            }),
+                            _ => return Err(error(column.line, &say!("a column's state is one word, like `done`"))),
+                        };
+                        config.states.push((column.key, state));
+                    }
+                }
+                ("states", Node::Text(text)) if text.is_empty() => {}
+                ("states", _) => return Err(error(entry.line, &say!("`states` maps a column to its state"))),
                 _ => {}
             }
         }
@@ -214,12 +344,17 @@ pub fn rename_column(raw: &str, from: &str, to: &str) -> Result<String, EditErro
     if let Some(layout) = under(&top, "layouts").into_iter().find(|entry| entry.key == from) {
         text = rename_key(&text, &layout, from, to, "layout")?;
     }
+    let top = yaml::parse_config(&numbered(&text)).map_err(|e| invalid(&e))?;
+    if let Some(state) = under(&top, "states").into_iter().find(|entry| entry.key == from) {
+        text = rename_key(&text, &state, from, to, "state")?;
+    }
     let on_status = config.on_status.iter().map(|(status, hooks)| (renamed(status), hooks.clone())).collect();
     let layouts = config
         .layouts
         .as_ref()
         .map(|layouts| layouts.iter().map(|(column, layout)| (renamed(column), *layout)).collect::<Vec<_>>());
-    let text = verified(text, &BoardConfig { columns, on_status, layouts, ..config.clone() })?;
+    let states = config.states.iter().map(|(column, state)| (renamed(column), *state)).collect();
+    let text = verified(text, &BoardConfig { columns, on_status, layouts, states, ..config.clone() })?;
     // A board on the defaults renaming its `review`: its layout said, so it keeps it.
     match (&config.layouts, config.layout_of(from)) {
         (None, Some(layout)) => set_layout(&text, to, Some(layout)),
@@ -257,6 +392,63 @@ pub fn set_layout(raw: &str, column: &str, layout: Option<Preset>) -> Result<Str
     verified(text, &BoardConfig { layouts: Some(layouts), ..config.clone() })
 }
 
+/// `raw` (a `board.yml`) with `column`'s state `state`, in its line under `states:`, or a line
+/// added there. A state its name and place already give it is not written: its line goes, and
+/// `states:` with it once it would hold nothing.
+pub fn set_state(raw: &str, column: &str, state: ColumnState) -> Result<String, EditError> {
+    let config = read(raw)?;
+    known(&config, column)?;
+    let others: Vec<_> = config.states.iter().filter(|(named, _)| named != column).cloned().collect();
+    let unsaid = BoardConfig { states: others.clone(), ..config.clone() };
+    let said = (unsaid.state_of(column) != state).then_some(state);
+    let mut states = config.states.clone();
+    match (states.iter().position(|(named, _)| named == column), said) {
+        (Some(at), Some(state)) => states[at].1 = Some(state),
+        (Some(at), None) => drop(states.remove(at)),
+        (None, Some(state)) => states.push((column.to_string(), Some(state))),
+        (None, None) => return Ok(raw.to_string()),
+    }
+    let text = with_state(raw, column, said)?;
+    verified(text, &BoardConfig { states, ..config.clone() })
+}
+
+/// `raw` with `column`'s line under `states:` saying `state`, or gone (`None`), and the block with
+/// it once it would hold nothing; a board without the block gets it last.
+fn with_state(raw: &str, column: &str, state: Option<ColumnState>) -> Result<String, EditError> {
+    let eol = line_ending(raw);
+    let top = yaml::parse_config(&numbered(raw)).map_err(|e| invalid(&e))?;
+    let entries = under(&top, "states");
+    let line = |state: ColumnState, indent: &str| {
+        format!("{indent}{}: {}{eol}", frontmatter::scalar_text(column, false), state.name())
+    };
+    let own = entries.iter().find(|entry| entry.key == column);
+    let block = top.iter().find(|entry| entry.key == "states");
+    Ok(match (state, own, block) {
+        (Some(state), Some(entry), _) => {
+            let value = Value::Text(state.name().into());
+            frontmatter::replace(raw, &entry.key, &entry.span, &entry.layout, &value)
+        }
+        (Some(state), None, Some(block)) => {
+            let end = entries.last().map_or(block.span.end, |entry| entry.span.end);
+            splice(raw, end..end, &line(state, &indent_of(raw, &entries)))
+        }
+        (Some(state), None, None) => {
+            let joined = if raw.is_empty() || raw.ends_with('\n') { "" } else { eol };
+            format!("{raw}{joined}states:{eol}{}", line(state, "  "))
+        }
+        (None, Some(_), Some(block)) if entries.len() == 1 => splice(raw, block.span.clone(), ""),
+        (None, Some(entry), _) => splice(raw, entry.span.clone(), ""),
+        (None, None, _) => raw.to_string(),
+    })
+}
+
+/// How a block's lines are indented in `raw`, as its first entry is; two spaces for one with none.
+fn indent_of(raw: &str, entries: &[Entry]) -> String {
+    let first = entries.first().and_then(|entry| lines_from(raw, entry.span.start).next());
+    let indent = first.map(|line| &line.content[..line.content.len() - line.content.trim_start().len()]);
+    indent.unwrap_or("  ").to_string()
+}
+
 /// The name a layout is written by.
 fn layout_name(layout: Option<Preset>) -> &'static str {
     layout.map_or("none", Preset::name)
@@ -278,11 +470,7 @@ fn with_layouts(raw: &str, config: &BoardConfig, layouts: &[(String, Option<Pres
     let said = config.layouts.clone().unwrap_or_default();
     let mut added = String::new();
     let entries = under(&top, "layouts");
-    let indent = entries
-        .first()
-        .and_then(|entry| lines_from(raw, entry.span.start).next())
-        .map(|line| line.content[..line.content.len() - line.content.trim_start().len()].to_string())
-        .unwrap_or_else(|| "  ".into());
+    let indent = indent_of(raw, &entries);
     for (column, layout) in layouts {
         if !entries.iter().any(|entry| entry.key == *column) {
             added.push_str(&line(column, *layout, &indent));
@@ -303,12 +491,13 @@ fn with_layouts(raw: &str, config: &BoardConfig, layouts: &[(String, Option<Pres
     Ok(text)
 }
 
-/// `raw` (a `board.yml`) without column `name`: its entry in `columns:` and its hooks. The last
-/// column is where a task is done (§9): it is never deleted, nor a board's only one.
+/// `raw` (a `board.yml`) without column `name`: its entry in `columns:`, its hooks, its layout and
+/// its state. A board's only done column is where a task is done (§9): it is never deleted, nor a
+/// board's only column.
 pub fn delete_column(raw: &str, name: &str) -> Result<String, EditError> {
     let config = read(raw)?;
     known(&config, name)?;
-    if config.done() == Some(name) {
+    if config.columns.len() == 1 || config.done_columns() == [name] {
         return Err(EditError::Invalid(say!("`{name}` is where a task is done: it stays")));
     }
     let columns: Vec<String> = config.columns.iter().filter(|column| *column != name).cloned().collect();
@@ -334,12 +523,15 @@ pub fn delete_column(raw: &str, name: &str) -> Result<String, EditError> {
         Some(entry) => splice(&text, entry.span, ""),
         None => text,
     };
+    // And its state's, `states:` with it once it would hold nothing.
+    let text = with_state(&text, name, None)?;
     let on_status = config.on_status.iter().filter(|(status, _)| status != name).cloned().collect();
     let layouts = config
         .layouts
         .as_ref()
         .map(|layouts| layouts.iter().filter(|(column, _)| column != name).cloned().collect::<Vec<_>>());
-    verified(text, &BoardConfig { columns, on_status, layouts, ..config.clone() })
+    let states = config.states.iter().filter(|(column, _)| column != name).cloned().collect();
+    verified(text, &BoardConfig { columns, on_status, layouts, states, ..config.clone() })
 }
 
 /// `raw` read as a board, or why it cannot be edited.
@@ -390,10 +582,21 @@ fn under(entries: &[Entry], key: &str) -> Vec<Entry> {
     }
 }
 
-/// `text`, once it reads back as `expected`: an edit never changes more than it says.
+/// `text`, once it reads back as `expected`: an edit never changes more than it says. The lines
+/// of what it says cannot be read may move (a line added above them), never what it says.
 fn verified(text: String, expected: &BoardConfig) -> Result<String, EditError> {
+    let unlined = |config: &BoardConfig| {
+        let without = |said: &[(usize, String)]| said.iter().map(|(_, why)| (0, why.clone())).collect();
+        BoardConfig {
+            bad_hooks: without(&config.bad_hooks),
+            bad_layouts: without(&config.bad_layouts),
+            bad_states: without(&config.bad_states),
+            unknown_hooks: config.unknown_hooks.iter().map(|(key, _)| (key.clone(), 0)).collect(),
+            ..config.clone()
+        }
+    };
     match BoardConfig::from_raw(&text) {
-        Ok(config) if config == *expected => Ok(text),
+        Ok(config) if unlined(&config) == unlined(expected) => Ok(text),
         Ok(_) => Err(EditError::Unverified(say!("board.yml would not read back as the edit says"))),
         Err(e) => Err(EditError::Unverified(say!("board.yml would not read back: {e}"))),
     }
@@ -417,12 +620,109 @@ mod tests {
         assert_eq!(cmds(hooks_for(&config, None, "in-progress")), ["git worktree add ...", "npm run dev"]);
         assert_eq!(cmds(hooks_for(&config, None, "done")), ["cargo test", "gh pr create --fill"]);
         assert!(hooks_for(&config, None, "todo").is_empty());
-        assert_eq!(config.done(), Some("done"), "the last column, whatever its name");
-        let renamed = BoardConfig::from_raw("columns: [todo, shipped]\n").unwrap();
-        assert_eq!(renamed.done(), Some("shipped"));
     }
 
     const BOARD: &str = "# the board\ncolumns: [todo, in-progress, done]   # ours\nhooks:\n  on_status:\n    in-progress: [npm run dev]\n    done:\n      - cargo test\nlater: x\n";
+
+    /// Each column's state, as `raw` gives it.
+    fn states_of(raw: &str) -> Vec<ColumnState> {
+        BoardConfig::from_raw(raw).unwrap().states()
+    }
+
+    #[test]
+    fn each_column_s_state_is_read_from_its_name_and_place_when_board_yml_does_not_say() {
+        use ColumnState::{Canceled, Done, NotStarted, Started};
+        let states = |columns: &str| states_of(&format!("columns: [{columns}]\n"));
+        assert_eq!(states("backlog, ongoing, review, done, canceled"), [NotStarted, Started, Started, Done, Canceled]);
+        assert_eq!(states("backlog, ongoing, review, canceled, done"), [NotStarted, Started, Started, Canceled, Done]);
+        assert_eq!(states("todo, doing, shipped, cancelled"), [NotStarted, Started, Done, Canceled], "either spelling");
+        assert_eq!(states("ideas, building, released"), [NotStarted, Started, Done], "the first, whatever its name");
+        assert_eq!(
+            states("ongoing, review, released"),
+            [Started, Started, Done],
+            "a name that says started, even first"
+        );
+        assert_eq!(
+            states("inbox, triage, todo, in-progress, done"),
+            [NotStarted, NotStarted, NotStarted, Started, Done]
+        );
+        assert_eq!(
+            states("todo, done, archive"),
+            [NotStarted, Done, Done],
+            "done by its name, and the last by its place"
+        );
+        assert_eq!(states("todo, ongoing"), [NotStarted, Done], "the last column, whatever its name, as before");
+        assert_eq!(states("only"), [Done], "one column: where a task is done");
+        assert_eq!(states("canceled"), [Canceled], "nothing that ships, and that is fine");
+        assert_eq!(states_of(""), [NotStarted, Started, Started, Done], "a board on the defaults");
+    }
+
+    #[test]
+    fn a_state_board_yml_says_wins_and_one_it_cannot_read_is_said_and_inferred() {
+        use ColumnState::{Canceled, Done, NotStarted, Started};
+        let parked = "columns: [inbox, doing, shipped, parked]\nstates:\n  parked: canceled\n";
+        assert_eq!(states_of(parked), [NotStarted, Started, Done, Canceled], "the last that is not canceled is done");
+        let said = "columns: [todo, qa, done]\nstates:\n  todo: started\n  qa: not-started\n  done: done\n";
+        assert_eq!(states_of(said), [Started, NotStarted, Done]);
+        let kind = "columns: [todo, qa, done]\nstates:\n  qa: Not Started\n  done: Cancelled\n";
+        assert_eq!(states_of(kind), [NotStarted, NotStarted, Canceled], "read kindly");
+        let odd = BoardConfig::from_raw("columns: [todo, qa, done]\nstates:\n  qa: finished\n").unwrap();
+        assert_eq!(odd.states(), [NotStarted, Started, Done], "read as if it were not written");
+        let why = "`finished` is no state: not-started, started, done or canceled";
+        assert_eq!(odd.bad_states, [(3, why.to_string())]);
+        assert_eq!(odd.state_of("nowhere"), NotStarted, "no column of this board");
+    }
+
+    #[test]
+    fn a_column_s_state_is_written_in_its_line_and_only_when_it_says_something() {
+        use ColumnState::{Canceled, Done, Started};
+        let board = "columns: [inbox, doing, shipped, parked]   # ours\n";
+        let parked = set_state(board, "parked", Canceled).unwrap();
+        assert_eq!(parked, format!("{board}states:\n  parked: canceled\n"), "a block of its own, last");
+        let shipped = set_state(&parked, "shipped", Started).unwrap();
+        assert_eq!(shipped, format!("{parked}  shipped: started\n"));
+        let changed = set_state(&shipped, "shipped", Canceled).unwrap();
+        assert_eq!(changed, shipped.replace("shipped: started", "shipped: canceled"), "only its line");
+        // Chosen as its name and place already say: its line goes, then the block with nothing.
+        let back = set_state(&changed, "shipped", Done).unwrap();
+        assert_eq!(back, parked, "{back}");
+        assert_eq!(set_state(&parked, "parked", Done).unwrap(), board, "nothing left to say");
+        assert_eq!(set_state(board, "doing", Started).unwrap(), board, "already so: nothing written");
+        assert!(set_state(board, "nowhere", Done).is_err(), "a column the board does not have");
+        let with_hooks =
+            "columns: [todo, done, canceled]\nstates:\n  canceled: canceled\nhooks:\n  on_status:\n    done: [x]\n";
+        let said = set_state(with_hooks, "todo", Started).unwrap();
+        assert_eq!(said, with_hooks.replace("  canceled: canceled\n", "  canceled: canceled\n  todo: started\n"));
+    }
+
+    #[test]
+    fn a_column_keeps_its_state_renamed_and_takes_it_deleted() {
+        use ColumnState::{Canceled, Done, NotStarted, Started};
+        let board = "columns: [inbox, doing, shipped, parked]\nstates:\n  doing: started\n  parked: canceled\n";
+        let renamed = rename_column(board, "parked", "later").unwrap();
+        assert_eq!(renamed, board.replace("parked", "later"));
+        assert_eq!(states_of(&renamed), [NotStarted, Started, Done, Canceled]);
+        let deleted = delete_column(board, "parked").unwrap();
+        assert_eq!(deleted, "columns: [inbox, doing, shipped]\nstates:\n  doing: started\n");
+        let last = delete_column(&deleted, "doing").unwrap();
+        assert_eq!(last, "columns: [inbox, shipped]\n", "its line the last: the block goes with it");
+        // Canceled after done: the done column stays, the canceled one goes.
+        let after = "columns: [todo, done, canceled]\n";
+        assert!(delete_column(after, "done").is_err(), "the board's only done column");
+        assert_eq!(delete_column(after, "canceled").unwrap(), "columns: [todo, done]\n");
+        let two = "columns: [todo, done, released]\n";
+        assert_eq!(delete_column(two, "done").unwrap(), "columns: [todo, released]\n", "another is done");
+    }
+
+    #[test]
+    fn done_and_canceled_are_finished_and_only_done_ships() {
+        let config = BoardConfig::from_raw("columns: [backlog, ongoing, done, released, canceled]\n").unwrap();
+        let finished: Vec<_> = config.columns.iter().filter(|column| config.is_finished(column)).collect();
+        assert_eq!(finished, ["done", "released", "canceled"]);
+        assert_eq!(config.finished_columns(), finished);
+        assert_eq!(config.done_columns(), ["done", "released"], "canceled never ships");
+        assert!(!config.is_finished("nowhere"));
+    }
 
     #[test]
     fn a_column_s_layout_is_what_board_yml_says_none_by_default() {
@@ -502,7 +802,7 @@ mod tests {
             delete_column("columns: [a, b, c]\nhooks:\n  on_open: y\n  on_status:\n    b: x\n", "b").unwrap(),
             "columns: [a, c]\nhooks:\n  on_open: y\n"
         );
-        assert!(delete_column(BOARD, "done").is_err(), "the last column: where a task is done");
+        assert!(delete_column(BOARD, "done").is_err(), "the only done column: where a task is done");
         assert!(delete_column("columns: [only]\n", "only").is_err());
         assert!(delete_column(BOARD, "review").is_err(), "a column the board does not have");
     }
