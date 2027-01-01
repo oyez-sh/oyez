@@ -2155,7 +2155,7 @@ fn title_face(state: RowState, quiet: bool) -> (Rgba, gpui::FontWeight) {
 
 /// What a card shows (`oyez-card` C + id): its dot, its title whole and its assignee; its id on a
 /// line of its own; one line for what is happening on it, or at rest its work; its tags; and
-/// under the pointer or selected, its tip. Laid out by `card::lay_out`, so nothing is cut.
+/// once the pointer has rested on it, its tip. Laid out by `card::lay_out`, so nothing is cut.
 /// `board`: the board a click on a tag or a need goes to; none for a dragged card's copy.
 fn row_body(
     row: &RowView,
