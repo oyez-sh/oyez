@@ -277,21 +277,26 @@ impl BoardConfig {
                 }
                 ("layouts", Node::Text(text)) if text.is_empty() => config.layouts = Some(Vec::new()),
                 ("layouts", _) => return Err(error(entry.line, &say!("`layouts` maps a column to its layout"))),
+                // Read forgivingly: a state written as none can be is said, and read as not written;
+                // the board keeps its columns and everything else.
                 ("states", Node::Map(columns)) => {
                     for column in columns {
-                        let state = match column.value {
-                            Node::Text(name) => ColumnState::parse(&name).or_else(|| {
-                                let why = say!("`{name}` is no state: not-started, started, done or canceled");
-                                config.bad_states.push((column.line, why));
-                                None
-                            }),
-                            _ => return Err(error(column.line, &say!("a column's state is one word, like `done`"))),
+                        let why = match column.value {
+                            Node::Text(name) => match ColumnState::parse(&name) {
+                                Some(state) => {
+                                    config.states.push((column.key, Some(state)));
+                                    continue;
+                                }
+                                None => say!("`{name}` is no state: not-started, started, done or canceled"),
+                            },
+                            _ => say!("a column's state is one word, like `done`"),
                         };
-                        config.states.push((column.key, state));
+                        config.bad_states.push((column.line, why));
+                        config.states.push((column.key, None));
                     }
                 }
                 ("states", Node::Text(text)) if text.is_empty() => {}
-                ("states", _) => return Err(error(entry.line, &say!("`states` maps a column to its state"))),
+                ("states", _) => config.bad_states.push((entry.line, say!("`states` maps a column to its state"))),
                 _ => {}
             }
         }
@@ -717,6 +722,13 @@ mod tests {
         let why = "`finished` is no state: not-started, started, done or canceled";
         assert_eq!(odd.bad_states, [(3, why.to_string())]);
         assert_eq!(odd.state_of("nowhere"), NotStarted, "no column of this board");
+        // Written as no state can be: said, and the board keeps its columns and everything else.
+        let listed = BoardConfig::from_raw("columns: [todo, qa, done]\nstates: [done]\n").unwrap();
+        assert_eq!((listed.columns.len(), listed.states()), (3, vec![NotStarted, Started, Done]));
+        assert_eq!(listed.bad_states, [(2, "`states` maps a column to its state".to_string())]);
+        let nested = BoardConfig::from_raw("columns: [todo, done]\nstates:\n  todo:\n    x: y\n").unwrap();
+        assert_eq!(nested.states(), [NotStarted, Done]);
+        assert_eq!(nested.bad_states, [(3, "a column's state is one word, like `done`".to_string())]);
     }
 
     #[test]
