@@ -18,6 +18,19 @@ pub enum Stage {
     Landed { took: Duration },
 }
 
+impl Stage {
+    /// Which state it is, whatever it says in it: a notice turning to another fades its words in,
+    /// and not as the hook it runs changes.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Stage::Failed => "failed",
+            Stage::OnIt => "on-it",
+            Stage::Retrying { .. } => "retrying",
+            Stage::Landed { .. } => "landed",
+        }
+    }
+}
+
 /// A failed move, as its notice says it.
 #[derive(Clone, Debug, Default)]
 pub struct Fix {
