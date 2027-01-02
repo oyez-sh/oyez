@@ -307,9 +307,12 @@ pub fn run_watched(step: Step, runner: &Runner, watch: Option<&Watch>) -> Ran {
             .env("PAGER", "cat")
             .env("GIT_PAGER", "cat")
             .envs(runner.env.iter().map(|(name, value)| (name, value)));
-        if let Some(repo) = &step.place.repo {
-            command.env("REPO", repo);
-        }
+        // In no repo's copy (`once:`, a task with none), no `REPO`: never one inherited from
+        // what runs oyez (a hook, a pane in a repo's copy).
+        match &step.place.repo {
+            Some(repo) => command.env("REPO", repo),
+            None => command.env_remove("REPO"),
+        };
     };
     let told = crate::shell::Told::new();
     let made = crate::shell::command_with(&runner.shell, runner.login.as_deref(), &step.command, &told, given);

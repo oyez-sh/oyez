@@ -209,20 +209,21 @@ fn a_hook_run_is_handed_what_is_its_own_alone() {
     let dir = TempDir::new();
     let vault = dir.0.join("vault");
     fs::create_dir_all(&vault).unwrap();
-    // What runs hooks may itself be in a pane (`oyez task move`, `cargo run` in oyez): its pane's
-    // secret and number are never a hook's.
+    // What runs hooks may itself be in a pane or a hook (`oyez task move`, `cargo run` in oyez):
+    // its pane's secret and number are never a hook's, nor its `REPO` one run in no repo's copy.
     // SAFETY: std's `set_var` and `Command::spawn` take the same lock, and nothing in this test
     // binary reads the environment from C.
     unsafe {
         std::env::set_var("OYEZ_SECRET", "the-pane-s");
         std::env::set_var("OYEZ_PANE", "7");
+        std::env::set_var("REPO", "the-caller-s");
     }
-    let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done: [\"echo \\\"[$OYEZ_SECRET|$OYEZ_PANE]\\\" >> $OYEZ_VAULT/said\"]\n";
+    let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done: [\"echo \\\"[$OYEZ_SECRET|$OYEZ_PANE|$REPO]\\\" >> $OYEZ_VAULT/said\"]\n";
     let done = prepare(&vault, &machine(&dir), &run("done", config));
     let handed = [("OYEZ_SECRET".to_string(), "its-own".to_string())];
     assert!(done.run_hook_with(0, &handed, None).iter().all(|ran| ran.outcome == Outcome::Ok));
     assert!(done.run_hook(0).iter().all(|ran| ran.outcome == Outcome::Ok));
-    assert_eq!(fs::read_to_string(vault.join("said")).unwrap(), "[its-own|]\n[|]\n", "the next run is not handed it");
+    assert_eq!(fs::read_to_string(vault.join("said")).unwrap(), "[its-own||]\n[||]\n", "the next run is not handed it");
 }
 
 #[test]
