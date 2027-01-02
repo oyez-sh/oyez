@@ -984,6 +984,13 @@ impl Session {
         self.scrolled.store(term.grid().display_offset() > 0, Ordering::Relaxed);
     }
 
+    /// Brings a place found into view when it is out of it, nothing selected.
+    pub fn bring_into_view(&self, found: &screen::Found) {
+        let mut term = self.term.lock();
+        screen::bring_into_view(&mut term, found);
+        self.scrolled.store(term.grid().display_offset() > 0, Ordering::Relaxed);
+    }
+
     /// Back to the live screen from wherever history is scrolled to.
     pub fn scroll_to_end(&self) {
         screen::scroll_to_bottom(&mut self.term.lock());

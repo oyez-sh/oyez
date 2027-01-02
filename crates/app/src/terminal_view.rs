@@ -210,6 +210,8 @@ pub struct TerminalView {
     refinding: Option<Task<()>>,
     /// The places find found on screen, each line's columns, and whether it is the one shown.
     found_lit: Vec<(usize, Range<usize>, bool)>,
+    /// A failure's pane: where its tool first said it failed, marked in the margin in coral.
+    failing: Option<Found>,
     /// The images on screen, as the last frame found them; and those decoded, bounded.
     images_shown: Vec<ShownImage>,
     images: Cache<Arc<RenderImage>>,
@@ -389,12 +391,52 @@ impl TerminalView {
         TerminalView::over(Ok(session), SharedString::default(), window, cx)
     }
 
-    /// Back to its last line, scrolled into history as it may be: what a run of hooks ended on.
+    /// Back to its last line, scrolled into history as it may be, for tests.
+    #[cfg(test)]
     pub fn show_end(&mut self, cx: &mut Context<Self>) {
         if let Ok(session) = &self.session {
             session.scroll_to_end();
             cx.notify();
         }
+    }
+
+    /// A failure's pane, shown where its tool first said it failed (`hook_run::first_failing`),
+    /// that line marked in the margin in coral; found off the UI thread. An output that says none
+    /// plainly is shown at its end.
+    pub fn show_first_failing(&mut self, cx: &mut Context<Self>) {
+        let Some(reader) = self.reader() else { return };
+        let finding = cx.background_executor().spawn(async move {
+            let (phrase, nth) = oyez_core::hook_run::first_failing(&reader.lines().join("\n"))?;
+            reader.find(&phrase).get(nth).copied()
+        });
+        cx.spawn(async move |view, cx| {
+            let found = finding.await;
+            let _ = view.update(cx, |view, cx| {
+                let Ok(session) = &view.session else { return };
+                match found {
+                    Some(found) => session.bring_into_view(&found),
+                    None => session.scroll_to_end(),
+                }
+                view.failing = found;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The failing line's mark let go: output written since moves the lines.
+    pub fn clear_failing(&mut self, cx: &mut Context<Self>) {
+        if self.failing.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The row on screen the failing line is marked on, as last drawn.
+    pub fn failing_row(&self) -> Option<usize> {
+        let failing = self.failing.as_ref()?;
+        let on_screen =
+            screen::found_on_screen(std::slice::from_ref(failing), self.scrolled, self.rows.len(), self.grid.columns);
+        on_screen.first().map(|(_, line, _)| *line)
     }
 
     /// How many lines into its history it is scrolled, as last drawn, for tests.
@@ -540,6 +582,7 @@ impl TerminalView {
             find: None,
             refinding: None,
             found_lit: Vec::new(),
+            failing: None,
             images_shown: Vec::new(),
             images: Cache::default(),
             cell_told: None,
@@ -1768,6 +1811,16 @@ impl Element for Grid {
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             self.paint_rows(bounds, prepaint_started, window, cx);
         });
+        // A failure's line, marked in the margin in coral, as oyez's own lines are in violet.
+        if let Some(row) = self.view.read(cx).failing_row() {
+            let row_height = px(self.view.read(cx).row_height);
+            let origin =
+                point(bounds.origin.x - px(terminal::FAILING_MARK_INSET), bounds.origin.y + row_height * row as f32);
+            window.paint_quad(fill(
+                Bounds::new(origin, gpui_size(px(terminal::FAILING_MARK), row_height)),
+                colour::FAILED,
+            ));
+        }
     }
 }
 
@@ -2390,6 +2443,36 @@ mod tests {
             let runs = view.rows.iter().flat_map(|row| &row.runs);
             runs.filter(|run| run.foreground == oyez_core::ink::YOU).map(|run| run.text.clone()).collect()
         })
+    }
+
+    #[gpui::test]
+    fn a_failure_s_pane_is_shown_at_the_line_that_failed_marked_and_else_at_its_end(cx: &mut TestAppContext) {
+        let mut output = "\u{258d} 2 of 2 \u{b7} check\r\nrunning 3 tests\r\ntest a ... FAILED\r\n".to_string();
+        output.push_str(&"test b ... ok\r\n".repeat(200));
+        let (view, cx) = cx.add_window_view(|window, cx| TerminalView::fed(output.into_bytes(), window, cx));
+        assert!(wait_for(&view, cx, |view, cx| view.read_with(cx, |view, _| !view.rows.is_empty())));
+        view.update(cx, |view, cx| view.show_first_failing(cx));
+        let marked =
+            |view: &Entity<TerminalView>, cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.failing_row());
+        assert!(wait_for(&view, cx, |view, cx| marked(view, cx).is_some()), "marked");
+        let row = marked(&view, cx).unwrap();
+        let shown =
+            view.read_with(cx, |view, _| view.rows[row].runs.iter().map(|run| run.text.clone()).collect::<String>());
+        assert!(shown.starts_with("test a ... FAILED"), "its line, on screen: {shown}");
+        assert!(view.read_with(cx, |view, _| view.scrolled) > 0, "scrolled back to it");
+        // Written on: the mark goes, it no longer says where the line is.
+        view.update(cx, |view, cx| view.clear_failing(cx));
+        assert!(wait_for(&view, cx, |view, cx| marked(view, cx).is_none()));
+        // An output no tool said failed in: at its end.
+        let (plain, cx) = cx.add_window_view(|window, cx| {
+            TerminalView::fed(format!("broke{}", "\r\nmore".repeat(200)).into_bytes(), window, cx)
+        });
+        plain.update(cx, |view, cx| {
+            view.scroll(50, cx);
+            view.show_first_failing(cx)
+        });
+        assert!(wait_for(&plain, cx, |view, cx| view.read_with(cx, |view, _| view.scrolled) == 0), "at its end");
+        assert_eq!(marked(&plain, cx), None);
     }
 
     #[gpui::test]

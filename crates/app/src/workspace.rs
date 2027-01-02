@@ -1923,7 +1923,7 @@ impl Workspace {
     fn front_failure(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
         self.show_run(task, true, window, cx);
         if let Some((run, _)) = self.runs.get(task) {
-            run.update(cx, |run, cx| run.show_end(cx));
+            run.update(cx, |run, cx| run.show_failure(cx));
         }
     }
 
@@ -6068,6 +6068,29 @@ mod tests {
         workspace.update_in(cx, |w, window, cx| w.show_failure(&task("fix-auth"), window, cx));
         assert!(failure_in_front(&workspace, cx), "in front, focused, at its end");
         assert_eq!(here(&workspace, cx), Location::Space(task("fix-auth")));
+    }
+
+    #[gpui::test]
+    fn a_failure_s_pane_opens_at_the_line_its_tool_said_failed_marked(cx: &mut TestAppContext) {
+        let hook = "echo 'test a ... FAILED'; for i in $(seq 200); do echo ok $i; done; exit 101";
+        let config = format!("columns: [doing, done]\nhooks:\n  on_status:\n    done: [\"{hook}\"]\n");
+        let vault = TempDir::vault(&[
+            ("boards/b/board.yml", config.as_str()),
+            ("boards/b/fix-auth.md", "---\nstatus: doing\n---\n# Fix auth\n"),
+        ]);
+        let trusted = oyez_core::hook_trust::Trusted { board: "b".into(), column: "done".into(), cmd: hook.into() };
+        oyez_core::hook_trust::trust(&vault.0, &trusted).unwrap();
+        let (workspace, cx) = workspace(cx, &vault, Some(Location::Space(task("fix-auth"))));
+        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.space(&task("fix-auth")).is_some())));
+        you_move(&workspace, cx, "done");
+        assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.stopped(&task("fix-auth")).is_some())));
+        workspace.update_in(cx, |w, window, cx| w.show_failure(&task("fix-auth"), window, cx));
+        let run = workspace.read_with(cx, |w, _| w.run_of(&task("fix-auth")).cloned().unwrap());
+        let marked = until(cx, &|cx| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            run.read_with(cx, |run, cx| run.failing_row(cx).is_some() && run.scrolled(cx) > 0)
+        });
+        assert!(marked, "scrolled back to its FAILED line, marked");
     }
 
     #[gpui::test]

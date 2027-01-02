@@ -354,13 +354,9 @@ pub fn find_from<L: EventListener>(
     (line <= bottom && found.len() < MAX_FOUND).then_some(line)
 }
 
-/// Selects a place found, so a copy takes it, and brings it into view a third of the way down when
-/// it is off screen; on screen, the view stays.
-pub fn show_found<L: EventListener>(term: &mut Term<L>, found: &Found) {
-    let point = |(line, column): (i32, usize)| Point::new(Line(line), Column(column));
-    let mut selection = Selection::new(SelectionType::Simple, point(found.start), Side::Left);
-    selection.update(point(found.end), Side::Right);
-    term.selection = Some(selection);
+/// Brings a place found into view when it is out of it, its line a third of the way down; nothing
+/// selected (a failure's line, marked in the margin instead).
+pub fn bring_into_view<L: EventListener>(term: &mut Term<L>, found: &Found) {
     let (lines, offset) = (term.screen_lines() as i32, term.grid().display_offset() as i32);
     let on_screen = found.start.0 + offset;
     if !(0..lines).contains(&on_screen) || found.end.0 + offset >= lines {
@@ -368,6 +364,16 @@ pub fn show_found<L: EventListener>(term: &mut Term<L>, found: &Found) {
         let wanted = lines / 3 - found.start.0;
         term.scroll_display(Scroll::Delta(wanted - offset));
     }
+}
+
+/// Selects a place found, so a copy takes it, and brings it into view a third of the way down when
+/// it is off screen; on screen, the view stays.
+pub fn show_found<L: EventListener>(term: &mut Term<L>, found: &Found) {
+    let point = |(line, column): (i32, usize)| Point::new(Line(line), Column(column));
+    let mut selection = Selection::new(SelectionType::Simple, point(found.start), Side::Left);
+    selection.update(point(found.end), Side::Right);
+    term.selection = Some(selection);
+    bring_into_view(term, found);
 }
 
 /// A character as find compares it: in lower case, one for one.
@@ -1190,6 +1196,16 @@ pub(crate) mod tests {
         let needle = find(&near, "needle")[0];
         show_found(&mut near, &needle);
         assert_eq!((near.grid().display_offset(), selected_text(&near).as_deref()), (0, Some("Needle")));
+    }
+
+    #[test]
+    fn a_place_brought_into_view_alone_is_not_selected() {
+        let mut far = term("Needle\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6");
+        let needle = find(&far, "needle")[0];
+        bring_into_view(&mut far, &needle);
+        let on_screen = needle.start.0 + far.grid().display_offset() as i32;
+        assert!((0..4).contains(&on_screen), "brought into view: line {on_screen}");
+        assert_eq!(selected_text(&far), None, "nothing selected: a copy takes what you select");
     }
 
     #[test]

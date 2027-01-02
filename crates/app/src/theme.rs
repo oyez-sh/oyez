@@ -759,6 +759,10 @@ pub mod terminal {
         (text_size * CURSOR_HEIGHT / TEXT_SIZE).round()
     }
     pub const PADDING: f32 = super::space::S16;
+    /// A failure's line, marked in the margin (`oyez-check-failed`): its bar, this far left of
+    /// the text and this wide, as the violet bar before oyez's own lines.
+    pub const FAILING_MARK_INSET: f32 = 12.0;
+    pub const FAILING_MARK: f32 = 3.0;
     /// The cursor is the mockup's 14 px block, centred in its row; a beam or underline cursor is
     /// this thick (not in a mockup).
     pub const CURSOR_HEIGHT: f32 = 14.0;

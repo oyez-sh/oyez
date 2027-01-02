@@ -133,6 +133,8 @@ impl HooksPane {
     pub fn running(&mut self, foot: String, hook: Option<String>, cx: &mut Context<Self>) {
         let hook = hook.map(|hook| (hook, Instant::now()));
         let since = hook.as_ref().map(|(_, since)| *since);
+        // It runs on: where it failed is no longer where the lines are.
+        self.terminal.update(cx, |terminal, cx| terminal.clear_failing(cx));
         self.state = State::Running { foot, hook };
         // Drawn again only when its time reads differently (`12s`, `13s`, then `1m`, `2m`).
         self._tick = since.map(|since| {
@@ -195,9 +197,15 @@ impl HooksPane {
         self.terminal.read(cx).tail_text(lines)
     }
 
-    /// Back to where it ended, scrolled into history as it may be: a failure, its last lines.
-    pub fn show_end(&mut self, cx: &mut Context<Self>) {
-        self.terminal.update(cx, |terminal, cx| terminal.show_end(cx));
+    /// Where it failed: at the line its tool first said so, marked, else at its end.
+    pub fn show_failure(&mut self, cx: &mut Context<Self>) {
+        self.terminal.update(cx, |terminal, cx| terminal.show_first_failing(cx));
+    }
+
+    /// The row its failing line is marked on, for tests.
+    #[cfg(test)]
+    pub fn failing_row(&self, cx: &App) -> Option<usize> {
+        self.terminal.read(cx).failing_row()
     }
 
     /// How many lines into its history it is scrolled, for tests.
