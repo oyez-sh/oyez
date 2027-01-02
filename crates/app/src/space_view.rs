@@ -738,6 +738,12 @@ impl SpaceView {
         })
     }
 
+    /// Whether the run of hooks shown here is in front of its strip, on screen.
+    pub fn hooks_shown(&self) -> bool {
+        let tab = self.files.iter().find_map(|(tab, file)| matches!(file, FilePane::Hooks(_)).then_some(*tab));
+        tab.is_some_and(|tab| self.layout.shown().contains(&tab))
+    }
+
     /// The tab the keyboard is in, for tests.
     #[cfg(test)]
     pub fn focused_tab(&self) -> PaneId {

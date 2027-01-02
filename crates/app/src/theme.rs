@@ -815,6 +815,9 @@ pub mod motion {
     /// How often a run's header draws its time again while it runs (whole seconds).
     pub const RUN_TICK: Duration = Duration::from_secs(1);
 
+    /// How long a notice's new words take to fade in as it turns, the same notice saying what
+    /// happened next (a failure, its agent on it, the move again, landed). A feel dial.
+    pub const NOTICE_TURN: Duration = Duration::from_millis(200);
     /// One breath of a working agent's dot (`thinking` in §7).
     pub const BREATH: Duration = Duration::from_millis(2400);
     /// The dot's opacity at the bottom of a breath.

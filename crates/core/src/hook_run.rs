@@ -261,9 +261,55 @@ fn coral(words: &str) -> String {
     format!("{}{BAR}{RESET} {}{words}{RESET}\r\n", fg(AUTOMATION), fg(FAILED))
 }
 
+/// The first line of the last step's output that says it failed, in its tool's own words
+/// (cargo's `... FAILED` and `error[E0308]`, `panicked at`, pytest's `FAILED`, jest's `✕`): what a
+/// failure's pane is shown at, marked. As find finds it, the line and how many times it shows
+/// before (`Reader::find`, case folded); `None` when no tool said, never a guess.
+pub fn first_failing(text: &str) -> Option<(String, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    // The last step's heading: `▍ 2 of 6 · check`.
+    let is_heading = |line: &&str| {
+        let Some(rest) = line.strip_prefix(BAR).map(str::trim_start) else { return false };
+        let mut words = rest.split_whitespace();
+        words.next().is_some_and(|n| n.parse::<usize>().is_ok()) && words.next() == Some("of")
+    };
+    let from = lines.iter().rposition(is_heading).map_or(0, |at| at + 1);
+    let says_failed = |line: &str| {
+        let line = line.trim();
+        line.contains("... FAILED")
+            || line.starts_with("error[E")
+            || line.starts_with("error:")
+            || line.contains("panicked at")
+            || line.starts_with("FAILED ")
+            || line.starts_with("FAIL ")
+            || line.starts_with('\u{2715}')
+    };
+    let at = (from..lines.len()).find(|at| says_failed(lines[*at]))?;
+    let phrase = lines[at].trim().to_string();
+    let folded = phrase.to_lowercase();
+    let before = lines[..at].iter().map(|line| line.to_lowercase().matches(folded.as_str()).count()).sum();
+    Some((phrase, before))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_s_pane_is_shown_at_the_first_line_its_tool_says_failed_in_its_last_step() {
+        let text = "\u{258d} 1 of 2 \u{b7} bring main in\ntest a ... FAILED\n\u{258d} \u{2713} bring main in \u{b7} 0.4s\n\n\u{258d} 2 of 2 \u{b7} check\nrunning 3 tests\ntest b ... ok\ntest a ... FAILED\ntest c ... FAILED\n\nfailures:\n";
+        assert_eq!(first_failing(text), Some(("test a ... FAILED".to_string(), 1)), "its step's, not the one before");
+        let rustc = "\u{258d} 1 of 1 \u{b7} check\n   Compiling oyez\nerror[E0308]: mismatched types\n";
+        assert_eq!(first_failing(rustc), Some(("error[E0308]: mismatched types".to_string(), 0)));
+        let panic = "\u{258d} 1 of 1 \u{b7} test\nthread 'main' panicked at src/a.rs:3:5:\n";
+        assert_eq!(first_failing(panic), Some(("thread 'main' panicked at src/a.rs:3:5:".to_string(), 0)));
+        let pytest = "\u{258d} 1 of 1 \u{b7} test\nFAILED tests/test_a.py::test_x - assert 1 == 2\n";
+        assert_eq!(
+            first_failing(pytest).map(|(line, _)| line),
+            Some("FAILED tests/test_a.py::test_x - assert 1 == 2".into())
+        );
+        assert_eq!(first_failing("\u{258d} 1 of 1 \u{b7} push\nbroke\n"), None, "no tool said: never a guess");
+    }
     use crate::hooks::{Place, Step};
 
     /// What a line shows, its colours left out.

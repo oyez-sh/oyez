@@ -370,7 +370,8 @@ silent (Volume, §8 here): no capitals, no wordmark, no slogans.
   click on it opening the task it is about, and goes once fixed; a run of hooks shows in its task's pane, and nowhere else.
 - **A failure says what, then why**, never only in a log, in a notice with a coral mark, its words
   in the text's tone and what to do in blue: `Not moved to done: cargo test failed`,
-  `back in review · nothing else ran`, `Try again ⌘↵`.
+  `pane-layout · 1 test failed`, `Send to pi ⇧⌘L`; then it says the agent has it, and that it
+  landed.
 - **An error only when you have something to do** (§16 "Messages"): what oyez can fix, it
   fixes; what needs you says what happened, in your words, then what to do:
   `The skills folder in this task is not a copy of acme/skills, so oyez left it alone. Move it away, then try again.`

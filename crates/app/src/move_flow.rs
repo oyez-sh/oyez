@@ -79,16 +79,6 @@ impl Stopped {
     pub fn failed(&self) -> String {
         self.failed.clone()
     }
-
-    /// What it is headed by: `Not moved to done:`, or `In done:` where the task stayed.
-    pub fn heading(&self) -> String {
-        oyez_core::moving::failed_heading(&self.moving.to, self.back.is_some())
-    }
-
-    /// What it left: `back in review · nothing else ran`.
-    pub fn left(&self) -> String {
-        oyez_core::moving::left_words(self.back.as_deref(), self.moving.at)
-    }
 }
 
 /// What you said of the hook asked about.

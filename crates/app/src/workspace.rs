@@ -66,6 +66,7 @@ actions!(
         NewBoard,
         NextWaiting,
         RetryMove,
+        SendFailure,
         PreviousBoard,
         NextBoard,
         OpenBoard1,
@@ -107,6 +108,17 @@ pub enum Note {
     },
 }
 
+/// A failed move, followed to its end for its notice (`core::fixing`).
+struct Fixing {
+    fix: oyez_core::fixing::Fix,
+    /// When it first failed: how long it took to land.
+    since: std::time::Instant,
+    /// When it last failed: the newest failure is the one ⇧⌘L sends.
+    failed_at: std::time::Instant,
+    /// How long it took, once landed; said for a moment, then let go.
+    landed: Option<std::time::Duration>,
+}
+
 pub struct Workspace {
     /// Whether the window has shown it: one made behind it (a vault not shown, a task landing in
     /// it) shows its place, and asks what waited, the first time it is.
@@ -134,6 +146,9 @@ pub struct Workspace {
     confirming: Option<(TaskId, Entity<ConfirmHook>, Subscription)>,
     /// Moves whose hook failed, until retried or moved on.
     stopped: HashMap<TaskId, Stopped>,
+    /// Each failed move's notice as it follows the failure to its end: sent, moved again, landed
+    /// (`core::fixing`); let go once landed and said, or once its task moves elsewhere.
+    fixes: HashMap<TaskId, Fixing>,
     /// Each task's last run of hooks, in a pane of its own (`hooks_pane`): shown in its space
     /// while it is open, kept until its next move replaces it, or until ⌘W closes it once ended
     /// (`run_closed`), when a failure's Show output has nothing left to show.
@@ -307,6 +322,7 @@ impl Workspace {
             move_ids: 0,
             confirming: None,
             stopped: HashMap::new(),
+            fixes: HashMap::new(),
             runs: HashMap::new(),
             rang: BTreeSet::new(),
             machine,
@@ -845,6 +861,15 @@ impl Workspace {
             self.tell_news(cx, |news| news.moved(&entered.task, from, &entered.status, by_person));
         }
         self.lay_out_arrived(entered, window, cx);
+        // Moved again where a failed move was stopped from, from where it took the task back:
+        // the same move again, retried from the hook that failed, in the same pane (so “move
+        // it to done again” is how an agent retries).
+        let retries = self.stopped.get(&entered.task).is_some_and(|stopped| {
+            stopped.moving.to == entered.status && stopped.back.as_deref() == Some(entered.from.as_str())
+        });
+        if retries {
+            return self.retry(&entered.task, !entered.here, window, cx);
+        }
         self.moved_on(&entered.task, window, cx);
         // Taken only when there is something to clear: a pull lands thousands of tasks.
         if let Some(checks) = self.model.read(cx).checks(&entered.task).filter(|checks| checks.back_in.is_some()) {
@@ -867,7 +892,15 @@ impl Workspace {
     /// failed (those before it ran: a push does not run twice), unasked for it, as you asked
     /// already.
     pub fn retry_move(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        self.retry(task, false, window, cx);
+    }
+
+    /// `retry_move`, `by_agent` when its agent moved it again (else you did).
+    fn retry(&mut self, task: &TaskId, by_agent: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Stopped { moving, back, hook, .. }) = self.clear_stopped(task, window, cx) else { return };
+        if let Some(fixing) = self.fixes.get_mut(task) {
+            fixing.fix.by_agent = by_agent;
+        }
         let (column, at) = (moving.to.clone(), moving.at);
         // It goes on in the same pane, under its failure; one closed since, in a new one.
         let run = match self.runs.get(task) {
@@ -902,6 +935,7 @@ impl Workspace {
             return;
         }
         let Some(Stopped { moving, .. }) = self.clear_stopped(task, window, cx) else { return };
+        self.fixes.remove(task);
         self.drop_run(task, window, cx);
         self.model.update(cx, |model, cx| model.move_task_quietly(task, &moving.to, cx));
         self.change_checks(
@@ -921,6 +955,7 @@ impl Workspace {
     /// shown, until the next move starts (`start_move`).
     fn moved_on(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_stopped(task, window, cx);
+        self.fixes.remove(task);
         if !self.moves.contains_key(task) {
             self.drop_run(task, window, cx);
         }
@@ -951,11 +986,17 @@ impl Workspace {
     /// `run` as `task`'s run of hooks, its retry heard, shown in its space if open.
     fn adopt_run(&mut self, task: &TaskId, run: Entity<HooksPane>, window: &mut Window, cx: &mut Context<Self>) {
         let retried = task.clone();
-        let subscription = cx.subscribe_in(&run, window, move |workspace, _, event: &HooksEvent, window, cx| {
-            if let HooksEvent::Retry = event {
-                workspace.retry_move(&retried, window, cx);
-            }
-        });
+        let subscription =
+            cx.subscribe_in(&run, window, move |workspace, _, event: &HooksEvent, window, cx| match event {
+                HooksEvent::Retry => workspace.retry_move(&retried, window, cx),
+                HooksEvent::Sent(agent) => {
+                    if let Some(fixing) = workspace.fixes.get_mut(&retried) {
+                        fixing.fix.agent = Some(agent.to_string());
+                        cx.notify();
+                    }
+                }
+                HooksEvent::Send(_) => {}
+            });
         self.runs.insert(task.clone(), (run, subscription));
         self.show_run(task, false, window, cx);
     }
@@ -1130,6 +1171,16 @@ impl Workspace {
             confirm: crate::prefs::boards(cx).confirm_hooks,
             waiting: false,
         };
+        let fix = oyez_core::fixing::Fix {
+            task: task.to_string(),
+            to: moving.to.clone(),
+            back: kept.back.is_some(),
+            failed: kept.failed.clone(),
+            failures: 1,
+            ..Default::default()
+        };
+        let now = std::time::Instant::now();
+        self.fixes.insert(task.clone(), Fixing { fix, since: now, failed_at: now, landed: None });
         self.stopped.insert(task.clone(), Stopped { moving, back: kept.back, hook: kept.hook, failed: kept.failed });
         self.adopt_run(&task, run, window, cx);
         cx.notify();
@@ -1171,6 +1222,7 @@ impl Workspace {
     }
 
     /// A move a hook stopped, while it is.
+    #[cfg(test)]
     pub fn stopped(&self, task: &TaskId) -> Option<&Stopped> {
         self.stopped.get(task)
     }
@@ -1481,14 +1533,34 @@ impl Workspace {
     fn finish_move(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(moving) = self.moves.remove(task) else { return };
         let count = moving.prepared.as_ref().map_or(0, |prepared| prepared.hooks.len());
-        if count > 0 {
-            self.say(Note::Done { said: oyez_core::say!("{task} \u{b7} {}'s hooks ran", moving.to), failed: None }, cx);
-            if let Some((run, _)) = self.runs.get(task) {
-                run.update(cx, |run, cx| {
-                    let foot = oyez_core::hook_run::passed_foot(&moving.to, count, run.took());
-                    run.ended(foot, cx);
+        let fixed = self.fixes.get_mut(task).filter(|fixing| fixing.fix.to == moving.to && fixing.landed.is_none());
+        let landed = fixed.map(|fixing| fixing.landed = Some(fixing.since.elapsed())).is_some();
+        if landed {
+            // Said once by its notice, for a moment, then let go.
+            let said = task.clone();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(crate::theme::motion::NOTE_SAID).await;
+                let _ = this.update(cx, |workspace, cx| {
+                    if workspace.fixes.get(&said).is_some_and(|fixing| fixing.landed.is_some()) {
+                        workspace.fixes.remove(&said);
+                        cx.refresh_windows();
+                    }
                 });
-            }
+            })
+            .detach();
+        } else {
+            self.fixes.remove(task);
+        }
+        if count > 0 && !landed {
+            self.say(Note::Done { said: oyez_core::say!("{task} \u{b7} {}'s hooks ran", moving.to), failed: None }, cx);
+        }
+        if count > 0
+            && let Some((run, _)) = self.runs.get(task)
+        {
+            run.update(cx, |run, cx| {
+                let foot = oyez_core::hook_run::passed_foot(&moving.to, count, run.took());
+                run.ended(foot, cx);
+            });
         }
         self.next_move(task, window, cx);
         cx.notify();
@@ -1513,12 +1585,7 @@ impl Workspace {
             self.model.update(cx, |model, cx| model.move_task_quietly(task, back, cx));
         }
         let title = moving.hook().map(|hook| hook.title().to_string()).unwrap_or_default();
-        let said = match back {
-            Some(_) => oyez_core::say!("{task} not moved to {}", moving.to),
-            None => oyez_core::say!("{task} in {}", moving.to),
-        };
-        let failed = oyez_core::moving::failed_words(&title, &ran);
-        self.say(Note::Done { said, failed: Some(failed) }, cx);
+        // Said by its own notice (`stopped`), wherever you are.
         let went_back = back.clone();
         self.change_checks(
             task,
@@ -1532,6 +1599,20 @@ impl Workspace {
             cx,
         );
         let failed = oyez_core::moving::failed_words(&title, &ran);
+        let now = std::time::Instant::now();
+        let again = self.fixes.get(task).filter(|fixing| fixing.fix.to == moving.to && fixing.landed.is_none());
+        let (failures, since) = again.map_or((1, now), |fixing| (fixing.fix.failures + 1, fixing.since));
+        let fix = oyez_core::fixing::Fix {
+            task: task.to_string(),
+            to: moving.to.clone(),
+            back: back.is_some(),
+            failed: oyez_core::moving::failed_briefly(&title, &ran),
+            failures,
+            said: oyez_core::results::failed_tests(&ran.tail),
+            agent: None,
+            by_agent: false,
+        };
+        self.fixes.insert(task.clone(), Fixing { fix, since, failed_at: now, landed: None });
         self.stopped.insert(task.clone(), Stopped { moving, back, hook: title, failed });
         self.run_failed(task, &ran, window, cx);
         self.next_move(task, window, cx);
@@ -1543,6 +1624,7 @@ impl Workspace {
     /// Cancel, said of a hook: the rest do not run; the task stays where it moved.
     fn cancel_move(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(moving) = self.moves.remove(task) else { return };
+        self.fixes.remove(task);
         let said = format!("{task} \u{b7} the rest of {}'s hooks not run", moving.to);
         if let (Some((run, _)), Some(prepared)) = (self.runs.get(task), &moving.prepared) {
             let rest: Vec<String> =
@@ -1579,6 +1661,7 @@ impl Workspace {
     fn next_move(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(next) = self.moves_next.remove(task) {
             self.clear_stopped(task, window, cx);
+            self.fixes.remove(task);
             self.start_move(task, &next.from, &next.to, next.yours, 0, window, cx);
         }
     }
@@ -1847,6 +1930,59 @@ impl Workspace {
     /// Whether a task has a run of hooks to show: running, or ended and not closed since.
     pub fn has_run(&self, task: &TaskId) -> bool {
         self.runs.contains_key(task)
+    }
+
+    /// Where a task's failed move stands, as its notice says it: stopped, sent to its agent, moved
+    /// again, landed; none once let go.
+    pub fn fixing(&self, task: &TaskId, _: &App) -> Option<(oyez_core::fixing::Fix, oyez_core::fixing::Stage)> {
+        use oyez_core::fixing::Stage;
+        let fixing = self.fixes.get(task)?;
+        let stage = if self.stopped.contains_key(task) {
+            match fixing.fix.agent {
+                Some(_) => Stage::OnIt,
+                None => Stage::Failed,
+            }
+        } else if let Some(took) = fixing.landed {
+            Stage::Landed { took }
+        } else {
+            let moving = self.moves.get(task).filter(|moving| moving.to == fixing.fix.to)?;
+            Stage::Retrying { hook: moving.hook().map(|hook| hook.title().to_string()) }
+        };
+        Some((fixing.fix.clone(), stage))
+    }
+
+    /// The tasks whose failed move is followed, newest failure last.
+    pub fn all_fixing(&self) -> Vec<TaskId> {
+        let mut tasks: Vec<(&TaskId, &Fixing)> = self.fixes.iter().collect();
+        tasks.sort_by_key(|(task, fixing)| (fixing.failed_at, (*task).clone()));
+        tasks.into_iter().map(|(task, _)| task.clone()).collect()
+    }
+
+    /// The agent a task's failure goes to from its notice, while it can (`Send to <agent>`).
+    pub fn failure_agent(&self, task: &TaskId, cx: &App) -> Option<gpui::SharedString> {
+        self.stopped.get(task)?;
+        self.runs.get(task).and_then(|(run, _)| run.read(cx).sendable_to())
+    }
+
+    /// Send to its agent: a task's failure typed into its agent's pane, as its pane's ⌘L does.
+    pub fn send_failure(&mut self, task: &TaskId, cx: &mut Context<Self>) {
+        if let Some((run, _)) = self.runs.get(task) {
+            run.clone().update(cx, |run, cx| run.send(cx));
+        }
+    }
+
+    /// ⇧⌘L: the newest failure that can go to its agent, sent, wherever you are.
+    pub fn send_newest_failure(&mut self, cx: &mut Context<Self>) {
+        let newest = self.all_fixing().into_iter().rev().find(|task| self.failure_agent(task, cx).is_some());
+        if let Some(task) = newest {
+            self.send_failure(&task, cx);
+        }
+    }
+
+    /// Whether a task's run of hooks is on screen: its space shown, its pane in front of its strip.
+    pub fn run_on_screen(&self, task: &TaskId, cx: &App) -> bool {
+        self.current() == &Location::Space(task.clone())
+            && self.spaces.get(task).is_some_and(|space| space.read(cx).hooks_shown())
     }
 
     /// Opens the space of a task named in a pane or a file (⌘-click its id): found as the pointer
@@ -3382,6 +3518,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|w, _: &NewBoard, window, cx| w.new_board(window, cx)))
             .on_action(cx.listener(|w, _: &NextWaiting, window, cx| w.next_waiting(window, cx)))
             .on_action(cx.listener(|w, _: &RetryMove, window, cx| w.retry_here(window, cx)))
+            .on_action(cx.listener(|w, _: &SendFailure, _, cx| w.send_newest_failure(cx)))
             .on_action(cx.listener(|w, _: &PreviousBoard, window, cx| w.open_beside(false, window, cx)))
             .on_action(cx.listener(|w, _: &NextBoard, window, cx| w.open_beside(true, window, cx)))
             .on_action(cx.listener(|w, _: &OpenBoard1, window, cx| w.open_nth(0, window, cx)))
@@ -6167,13 +6304,14 @@ mod tests {
         crate::test_support::write(vault.0.join("go"), "");
         assert!(until(cx, &|cx| workspace.read_with(cx, |w, _| w.stopped(&task("fix-auth")).is_some())));
         let stopped = |cx: &mut VisualTestContext| {
-            workspace.read_with(cx, |w, _| w.stopped(&task("fix-auth")).map(|s| (s.heading(), s.back.clone())))
+            let said = fix_said(&workspace, cx).map(|said| said.words.starts_with("In done:"));
+            (said, workspace.read_with(cx, |w, _| w.stopped(&task("fix-auth")).map(|s| s.back.clone())))
         };
-        assert_eq!(stopped(cx), Some(("In done:".to_string(), None)), "it stays, and says so");
+        assert_eq!(stopped(cx), (Some(true), Some(None)), "it stays, and says so");
         assert_eq!(column(&workspace, cx), "done");
         // Nothing to move anyway: the failure stays, to retry.
         workspace.update_in(cx, |w, window, cx| w.move_anyway(&task("fix-auth"), window, cx));
-        assert_eq!(stopped(cx), Some(("In done:".to_string(), None)), "not let go");
+        assert_eq!(stopped(cx), (Some(true), Some(None)), "not let go");
     }
 
     #[gpui::test]
@@ -6258,6 +6396,64 @@ mod tests {
         let ran = until(cx, &|cx| all(cx).lines().any(|line| line.trim_end() == shown));
         assert!(ran, "{}", all(cx));
         all(cx).lines().filter(|line| line.contains("The hook `echo broke")).count()
+    }
+
+    /// Where `fix-auth`'s failed move stands, as its notice says it.
+    fn fix_stage(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<oyez_core::fixing::Stage> {
+        workspace.read_with(cx, |w, cx| w.fixing(&task("fix-auth"), cx).map(|(_, stage)| stage))
+    }
+
+    /// What `fix-auth`'s failed move's notice says now.
+    fn fix_said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<oyez_core::fixing::Said> {
+        workspace.read_with(cx, |w, cx| {
+            w.fixing(&task("fix-auth"), cx).map(|(fix, stage)| oyez_core::fixing::said(&fix, &stage))
+        })
+    }
+
+    #[gpui::test]
+    fn a_failure_sent_to_its_agent_follows_it_to_the_landing(cx: &mut TestAppContext) {
+        use oyez_core::fixing::Stage;
+        let (vault, workspace, _space, _terminal, agent, cx) = failed_beside_an_agent(cx);
+        assert_eq!(fix_stage(&workspace, cx), Some(Stage::Failed));
+        click_on(cx, "hooks-send");
+        assert!(until(cx, &|cx| fix_stage(&workspace, cx) == Some(Stage::OnIt)), "{:?}", fix_stage(&workspace, cx));
+        assert_eq!(fix_said(&workspace, cx).unwrap().words, format!("{agent} is on it"));
+        // The agent fixes it and moves the task to done again: the retry, on from the hook that
+        // failed, in the same pane.
+        crate::test_support::write(vault.0.join("fixed"), "");
+        crate::test_support::write(vault.0.join("boards/b/fix-auth.md"), "---\nstatus: done\n---\n# Fix auth\n");
+        let retrying = |cx: &mut VisualTestContext| matches!(fix_stage(&workspace, cx), Some(Stage::Retrying { .. }));
+        let landed = |cx: &mut VisualTestContext| matches!(fix_stage(&workspace, cx), Some(Stage::Landed { .. }));
+        assert!(until(cx, &|cx| retrying(cx) || landed(cx)), "{:?}", fix_stage(&workspace, cx));
+        assert!(until(cx, &landed), "{:?}", fix_stage(&workspace, cx));
+        assert_eq!(read(&vault, "first-ran"), "x\n", "retried from the hook that failed: the first ran once");
+        let said = fix_said(&workspace, cx).unwrap().words;
+        assert!(said.starts_with(&format!("fix-auth in done \u{b7} fixed by {agent} \u{b7} ")), "{said}");
+        // Said once: gone after a moment.
+        cx.executor().advance_clock(crate::theme::motion::NOTE_SAID);
+        settle(cx);
+        assert_eq!(fix_stage(&workspace, cx), None, "gone");
+    }
+
+    #[gpui::test]
+    fn a_retry_that_fails_again_says_how_many_times(cx: &mut TestAppContext) {
+        use oyez_core::fixing::Stage;
+        let (_vault, workspace, _space, _terminal, _agent, cx) = failed_beside_an_agent(cx);
+        click_on(cx, "hooks-send");
+        assert!(until(cx, &|cx| fix_stage(&workspace, cx) == Some(Stage::OnIt)));
+        click_on(cx, "hooks-retry");
+        let twice = |cx: &mut VisualTestContext| {
+            fix_said(&workspace, cx).is_some_and(|said| said.words.ends_with("failed twice"))
+                && fix_stage(&workspace, cx) == Some(Stage::Failed)
+        };
+        assert!(until(cx, &twice), "{:?}", fix_said(&workspace, cx));
+    }
+
+    #[gpui::test]
+    fn a_failure_is_let_go_once_its_task_moves_elsewhere(cx: &mut TestAppContext) {
+        let (vault, workspace, _space, _terminal, _agent, cx) = failed_beside_an_agent(cx);
+        crate::test_support::write(vault.0.join("boards/b/fix-auth.md"), "---\nstatus: todo\n---\n# Fix auth\n");
+        assert!(until(cx, &|cx| fix_stage(&workspace, cx).is_none()));
     }
 
     #[gpui::test]

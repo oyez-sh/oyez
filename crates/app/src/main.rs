@@ -188,6 +188,7 @@ fn command_action(command: keymap::Command) -> Box<dyn gpui::Action> {
         SendSelection => Box::new(diff_pane::SendSelection),
         SendOutput => Box::new(hooks_pane::SendOutput),
         RetryMove => Box::new(workspace::RetryMove),
+        SendFailure => Box::new(workspace::SendFailure),
         GoTo => Box::new(workspace::GoTo),
         Vault1 => Box::new(workspace::SwitchVault1),
         Vault2 => Box::new(workspace::SwitchVault2),

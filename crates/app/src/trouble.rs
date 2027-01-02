@@ -22,14 +22,22 @@ pub type Act = Rc<dyn Fn(&mut Window, &mut App)>;
 /// What a trouble offers to do about it: its words, in blue, the key it has if any, and what a
 /// click does.
 pub struct Action {
-    pub label: &'static str,
+    pub label: SharedString,
     pub key: Option<SharedString>,
     pub act: Act,
+    /// What its selector says after its trouble's, when not its label's words (`send`, for
+    /// `Send to pi`).
+    pub name: Option<&'static str>,
 }
 
 impl Action {
-    pub fn new(label: &'static str, act: Act) -> Action {
-        Action { label, key: None, act }
+    pub fn new(label: impl Into<SharedString>, act: Act) -> Action {
+        Action { label: label.into(), key: None, act, name: None }
+    }
+
+    /// Found by `name` after its trouble's selector, its words being another's each time.
+    pub fn selector(self, name: &'static str) -> Action {
+        Action { name: Some(name), ..self }
     }
 
     /// With the key that does it too, shown beside it (`Try again ⌘↵`).
@@ -39,7 +47,10 @@ impl Action {
 
     /// Its selector, after its trouble's: `folder-trouble-0-try-again`.
     pub fn id(&self, selector: &str) -> String {
-        format!("{selector}-{}", self.label.to_lowercase().replace(' ', "-"))
+        match self.name {
+            Some(name) => format!("{selector}-{name}"),
+            None => format!("{selector}-{}", self.label.to_lowercase().replace(' ', "-")),
+        }
     }
 }
 

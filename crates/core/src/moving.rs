@@ -81,18 +81,24 @@ pub fn stopped_by(hook: &Hook, ran: Option<Vec<Ran>>) -> Option<Ran> {
 /// repos (`cargo test failed in api`), and the line that failed (`push failed at line 1: git
 /// push`, `push failed: git push`), unless the hook is said by it.
 pub fn failed_words(title: &str, ran: &Ran) -> String {
+    let how = failed_briefly(title, ran);
+    match ran.failed_line_beside(title) {
+        Some(line) => format!("{how}{}", line.after_failed()),
+        None => how,
+    }
+}
+
+/// What failed, briefly, as a failure's notice says it: `failed_words` without the line that
+/// failed (`check failed in oyez`), which its pane says.
+pub fn failed_briefly(title: &str, ran: &Ran) -> String {
     let how = match &ran.outcome {
         Outcome::TimedOut => say!("{title} was stopped after {} minutes", TIMEOUT.as_secs() / 60),
         Outcome::NotStarted(why) => say!("{title} could not start: {why}"),
         _ => say!("{title} failed"),
     };
-    let how = match (&ran.outcome, &ran.step.place.repo) {
+    match (&ran.outcome, &ran.step.place.repo) {
         (Outcome::Failed(_), Some(repo)) => say!("{how} in {repo}"),
         _ => how,
-    };
-    match ran.failed_line_beside(title) {
-        Some(line) => format!("{how}{}", line.after_failed()),
-        None => how,
     }
 }
 
@@ -117,16 +123,6 @@ pub fn failed_heading(to: &str, back: bool) -> String {
     match back {
         true => say!("Not moved to {to}:"),
         false => say!("In {to}:"),
-    }
-}
-
-/// What a failure left, after its words: where the task went back to, then what ran besides it
-/// (`back in review · nothing else ran`).
-pub fn left_words(back: Option<&str>, ran_before: usize) -> String {
-    let after = if ran_before == 0 { say!("nothing else ran") } else { say!("nothing after it ran") };
-    match back {
-        Some(back) => say!("back in {back} \u{b7} {after}"),
-        None => after,
     }
 }
 
@@ -256,6 +252,14 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_said_briefly_is_its_hook_how_and_where_without_the_line() {
+        let in_oyez = Ran { stopped_at: Some(1), ..ran(Outcome::Failed(Some(101)), Some("oyez"), 0) };
+        assert_eq!(failed_briefly("check", &in_oyez), "check failed in oyez");
+        assert_eq!(failed_briefly("check", &ran(Outcome::Failed(Some(1)), None, 0)), "check failed");
+        assert_eq!(failed_briefly("deploy", &ran(Outcome::TimedOut, None, 0)), "deploy was stopped after 10 minutes");
+    }
+
+    #[test]
     fn what_an_agent_is_sent_says_the_line_of_a_block_its_command_does_not() {
         let failed = ran(Outcome::Failed(Some(1)), None, 2_000);
         let block = Ran {
@@ -287,13 +291,6 @@ mod tests {
         assert_eq!(failed_words("git push", &at("git push", Some(1), None)), "git push failed");
         let timed_out = Ran { outcome: Outcome::TimedOut, ..at(block, Some(2), None) };
         assert_eq!(failed_words("push", &timed_out), "push was stopped after 10 minutes", "no failed line stopped it");
-    }
-
-    #[test]
-    fn what_a_failure_left_is_said_after_it() {
-        assert_eq!(left_words(Some("review"), 0), "back in review \u{b7} nothing else ran");
-        assert_eq!(left_words(Some("review"), 2), "back in review \u{b7} nothing after it ran");
-        assert_eq!(left_words(None, 0), "nothing else ran", "not moved back: nothing of where");
     }
 
     #[test]

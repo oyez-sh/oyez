@@ -37,6 +37,7 @@ pub mod drafts;
 pub mod earlier;
 pub mod feedback;
 pub mod first_task;
+pub mod fixing;
 pub mod fs;
 pub mod fuzzy;
 pub mod git;

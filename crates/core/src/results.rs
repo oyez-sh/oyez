@@ -15,6 +15,21 @@ pub fn might_say(command: &str) -> bool {
 /// The counts a known tool's summary gives in `output` (cargo test, cargo nextest, pytest, jest,
 /// vitest), or `None` when no tool said.
 pub fn summary(output: &str) -> Option<String> {
+    tally(output).map(|(passed, failed)| said(passed, failed))
+}
+
+/// How many tests failed, as a known tool's summary in `output` counts them (`1 test failed`):
+/// what a failure's notice says failed; `None` when none did, or no tool said.
+pub fn failed_tests(output: &str) -> Option<String> {
+    match tally(output)?.1 {
+        0 => None,
+        1 => Some("1 test failed".to_string()),
+        failed => Some(format!("{failed} tests failed")),
+    }
+}
+
+/// The passed and failed counts a known tool's summary gives at the end of `output`.
+fn tally(output: &str) -> Option<(u64, u64)> {
     let start = output.len().saturating_sub(MAX_LOOKED_AT);
     let start = (start..=output.len()).find(|at| output.is_char_boundary(*at)).unwrap_or(output.len());
     let end = &output[start..];
@@ -22,8 +37,7 @@ pub fn summary(output: &str) -> Option<String> {
     let cargo: Vec<(u64, u64)> =
         end.lines().filter_map(|line| line.trim().strip_prefix("test result:")).filter_map(counts).collect();
     if !cargo.is_empty() {
-        let (passed, failed) = cargo.iter().fold((0, 0), |(p, f), (passed, failed)| (p + passed, f + failed));
-        return Some(said(passed, failed));
+        return Some(cargo.iter().fold((0, 0), |(p, f), (passed, failed)| (p + passed, f + failed)));
     }
     // The others print one, last: nextest's `41 tests run: ...`, pytest's `=== ... in 1.2s ===`,
     // jest's `Tests: ...`, vitest's `Tests  ... (41)`.
@@ -38,7 +52,7 @@ pub fn summary(output: &str) -> Option<String> {
         } else {
             line.strip_prefix("Tests ")?
         };
-        counts(counted).map(|(passed, failed)| said(passed, failed))
+        counts(counted)
     })
 }
 
@@ -93,6 +107,16 @@ mod tests {
         assert_eq!(summary(jest).as_deref(), Some("40 passed, 1 failed"));
         let vitest = " Test Files  3 passed (3)\n      Tests  40 passed | 1 failed (41)\n   Start at  10:12:03\n";
         assert_eq!(summary(vitest).as_deref(), Some("40 passed, 1 failed"));
+    }
+
+    #[test]
+    fn what_failed_is_said_in_the_tool_s_own_counts_and_nothing_when_none_failed() {
+        let one = "test result: FAILED. 213 passed; 1 failed; 0 ignored; finished in 4.31s\n";
+        assert_eq!(failed_tests(one).as_deref(), Some("1 test failed"));
+        let two = "Tests:       2 failed, 40 passed, 42 total\n";
+        assert_eq!(failed_tests(two).as_deref(), Some("2 tests failed"));
+        assert_eq!(failed_tests("test result: ok. 41 passed; 0 failed\n"), None, "none failed");
+        assert_eq!(failed_tests("error[E0308]: mismatched types\n"), None, "no tool said: never a guess");
     }
 
     #[test]

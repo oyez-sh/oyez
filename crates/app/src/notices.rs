@@ -29,9 +29,10 @@ pub struct Kept {
 /// `MOST` unless `N more` was opened; and how many older ones fold into it. A notice closed and no
 /// longer there is forgotten, so it shows again if it happens again; with `MOST` or fewer left,
 /// `N more` is closed again.
-pub fn shown(keys: &[String], kept: &mut Kept) -> (Vec<usize>, usize) {
+pub fn shown(keys: &[String], hidden: &[bool], kept: &mut Kept) -> (Vec<usize>, usize) {
     kept.closed.retain(|key| keys.contains(key));
-    let open: Vec<usize> = (0..keys.len()).filter(|&at| !kept.closed.contains(&keys[at])).collect();
+    let drawn = |at: &usize| !kept.closed.contains(&keys[*at]) && !hidden.get(*at).copied().unwrap_or(false);
+    let open: Vec<usize> = (0..keys.len()).filter(drawn).collect();
     if open.len() <= MOST {
         kept.all = false;
     }
@@ -52,6 +53,13 @@ pub enum About {
     Task { here: bool },
     /// A task's move a hook stopped, `run` whether its run's pane is kept (Show output).
     Failure { here: bool, run: bool },
+}
+
+/// Whether a notice about `about` is not drawn, `on_screen` whether its failure's pane is: a notice
+/// shows wherever you are, except where what it is about is already on screen (a failed hook's
+/// run's pane says it whole, with its own links, and the notice would only cover them).
+pub fn hidden(about: Option<About>, on_screen: bool) -> bool {
+    matches!(about, Some(About::Failure { .. })) && on_screen
 }
 
 /// Where a click on a notice lands.
@@ -86,11 +94,64 @@ pub struct Notice {
     pub closing: Option<Act>,
     /// What a click on it elsewhere than its links and × does: opens the task it is about.
     pub opens: Option<Act>,
+    /// Not drawn, what it is about being on screen (`hidden`); still kept closed if it was.
+    pub hidden: bool,
+    /// What it is, for closing it, when not what it says: a failure followed to its end stays
+    /// closed through all it says after (`fix-auth-1`), until it fails again.
+    pub kept_as: Option<String>,
+    pub mark: Mark,
+    /// Its words in grey: nothing in it needs you any more (a failure fixed, landed).
+    pub quiet: bool,
+    /// Which state it shows: a new one fades its words in (`motion::NOTICE_TURN`).
+    pub turn: Option<String>,
+}
+
+/// A notice's mark, at its top left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// What needs you, in coral.
+    NeedsYou,
+    /// Who has it now: an agent (lime), its hooks (violet).
+    Dot(crate::dot::DotState),
+    /// Landed, in grey.
+    Landed,
 }
 
 impl Notice {
     pub fn new(selector: impl Into<String>, trouble: Trouble) -> Notice {
-        Notice { selector: selector.into(), trouble, sub: None, actions: Vec::new(), closing: None, opens: None }
+        Notice {
+            selector: selector.into(),
+            trouble,
+            sub: None,
+            actions: Vec::new(),
+            closing: None,
+            opens: None,
+            hidden: false,
+            kept_as: None,
+            mark: Mark::NeedsYou,
+            quiet: false,
+            turn: None,
+        }
+    }
+
+    pub fn kept_as(self, key: impl Into<String>) -> Notice {
+        Notice { kept_as: Some(key.into()), ..self }
+    }
+
+    pub fn mark(self, mark: Mark) -> Notice {
+        Notice { mark, ..self }
+    }
+
+    pub fn quiet(self) -> Notice {
+        Notice { quiet: true, ..self }
+    }
+
+    pub fn turn(self, turn: impl Into<String>) -> Notice {
+        Notice { turn: Some(turn.into()), ..self }
+    }
+
+    pub fn hidden(self, hidden: bool) -> Notice {
+        Notice { hidden, ..self }
     }
 
     pub fn sub(self, sub: impl Into<String>) -> Notice {
@@ -112,7 +173,10 @@ impl Notice {
 
     /// What it is, for closing it: where it comes from and what it says.
     fn key(&self) -> String {
-        format!("{}\n{}", self.selector, self.trouble.words)
+        match &self.kept_as {
+            Some(key) => format!("{}\n{key}", self.selector),
+            None => format!("{}\n{}", self.selector, self.trouble.words),
+        }
     }
 }
 
@@ -136,10 +200,11 @@ impl Global for Windows {}
 pub fn stack(notices: Vec<Notice>, view: EntityId, window: &Window, cx: &mut App) -> Option<AnyElement> {
     let id = window.window_handle().window_id();
     let keys: Vec<String> = notices.iter().map(Notice::key).collect();
+    let hidden: Vec<bool> = notices.iter().map(|notice| notice.hidden).collect();
     // A window closed takes its notices as you left them with it.
     let open: Vec<WindowId> = cx.windows().iter().map(|window| window.window_id()).collect();
     cx.default_global::<Windows>().0.retain(|window, _| open.contains(window));
-    let (open, more) = shown(&keys, cx.default_global::<Windows>().0.entry(id).or_default());
+    let (open, more) = shown(&keys, &hidden, cx.default_global::<Windows>().0.entry(id).or_default());
     if open.is_empty() {
         return None;
     }
@@ -172,7 +237,7 @@ fn panel() -> gpui::Div {
 
 /// One notice: its mark, its words, its grey line and its actions, its ×.
 fn element(notice: Notice, key: String, window_id: WindowId, view: EntityId, window: &Window, cx: &App) -> AnyElement {
-    let Notice { selector, trouble, sub, actions, closing, opens } = notice;
+    let Notice { selector, trouble, sub, actions, closing, opens, mark, quiet, turn, .. } = notice;
     let copy = crate::trouble::copy(&trouble, &selector, ("Copy output", "Copied"), cx);
     let actions: Vec<AnyElement> =
         actions.into_iter().chain(copy).map(|action| crate::trouble::link(action, &selector)).collect();
@@ -208,6 +273,7 @@ fn element(notice: Notice, key: String, window_id: WindowId, view: EntityId, win
         .flex()
         .flex_col()
         .gap(px(layout::NOTICE_LINE_GAP))
+        .when(quiet, |body| body.text_color(colour::TEXT_SECONDARY))
         .child(crate::trouble::words(&trouble, &selector, view, window, cx))
         .children(sub.map(|sub| div().text_color(colour::TEXT_SECONDARY).child(sub)))
         .when(!actions.is_empty(), |body| {
@@ -221,10 +287,30 @@ fn element(notice: Notice, key: String, window_id: WindowId, view: EntityId, win
                     .children(actions),
             )
         });
-    let mark = div()
-        .flex_none()
-        .pt(px(layout::NOTICE_MARK_DOWN))
-        .child(svg().path("icons/needs-you.svg").size(px(layout::NOTICE_MARK)).text_color(colour::FAILED));
+    let icon =
+        |path: &'static str, tone| svg().path(path).size(px(layout::NOTICE_MARK)).text_color(tone).into_any_element();
+    let mark = div().flex_none().pt(px(layout::NOTICE_MARK_DOWN)).child(match mark {
+        Mark::NeedsYou => icon("icons/needs-you.svg", colour::FAILED),
+        Mark::Landed => icon("icons/landed.svg", colour::TEXT_SECONDARY),
+        Mark::Dot(state) => div()
+            .size(px(layout::NOTICE_MARK))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::dot::dot(state, SharedString::from(format!("{selector}-dot")), cx.reduce_motion()))
+            .into_any_element(),
+    });
+    // A new state fades its words in, as the same notice turns (none with Reduce motion).
+    let body: AnyElement = match turn.filter(|_| !cx.reduce_motion()) {
+        Some(turn) => gpui::AnimationExt::with_animation(
+            body,
+            SharedString::from(format!("{selector}-turn-{turn}")),
+            gpui::Animation::new(crate::theme::motion::NOTICE_TURN),
+            |body, delta| body.opacity(delta),
+        )
+        .into_any_element(),
+        None => body.into_any_element(),
+    };
     panel()
         .id(SharedString::from(format!("{selector}-notice")))
         .debug_selector(move || selector)
@@ -309,6 +395,34 @@ mod tests {
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds("clone").is_some(), "it says otherwise: shown again");
+    }
+
+    #[gpui::test]
+    fn a_notice_kept_as_one_thing_stays_closed_whatever_it_says_next(cx: &mut TestAppContext) {
+        struct Turning(&'static str, &'static str);
+        impl gpui::Render for Turning {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let notice = Notice::new("fix", Trouble::new(self.0)).kept_as(self.1);
+                div().size_full().children(stack(vec![notice], cx.entity_id(), window, cx))
+            }
+        }
+        let (turning, cx) = cx.add_window_view(|_, _| Turning("Not moved to done: check failed", "1"));
+        cx.run_until_parked();
+        let close = cx.debug_bounds("fix-close").unwrap();
+        cx.simulate_click(close.center(), Modifiers::default());
+        cx.run_until_parked();
+        turning.update(cx, |turning, cx| {
+            turning.0 = "pi is on it";
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("fix").is_none(), "closed for all it says after");
+        turning.update(cx, |turning, cx| {
+            *turning = Turning("Not moved to done: check failed twice", "2");
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("fix").is_some(), "it failed again: shown");
     }
 
     #[gpui::test]
@@ -399,6 +513,27 @@ mod tests {
     }
 
     #[test]
+    fn a_notice_is_hidden_only_where_what_it_is_about_is_on_screen() {
+        let failure = Some(About::Failure { here: true, run: true });
+        assert!(hidden(failure, true), "a failure, its run's pane on screen: that pane says it");
+        assert!(!hidden(failure, false), "its pane behind a tab, or closed");
+        assert!(!hidden(Some(About::Failure { here: false, run: true }), false), "the board, another space");
+        assert!(!hidden(Some(About::Task { here: true }), true), "a delete that failed: no pane says it");
+        assert!(!hidden(None, true), "about no task");
+    }
+
+    #[test]
+    fn a_notice_hidden_keeps_its_place_closed_and_is_not_counted() {
+        let mut kept = Kept::default();
+        kept.closed.insert("b".into());
+        assert_eq!(shown(&keys(&["a", "b"]), &[false, true], &mut kept), (vec![0], 0), "b hidden");
+        assert_eq!(shown(&keys(&["a", "b"]), &[false, false], &mut kept), (vec![0], 0), "shown again: still closed");
+        let mut kept = Kept::default();
+        let five = keys(&["a", "b", "c", "d", "e"]);
+        assert_eq!(shown(&five, &[false, false, false, false, true], &mut kept), (vec![1, 2, 3], 1), "4 drawn");
+    }
+
+    #[test]
     fn a_fact_and_its_why_read_as_one() {
         assert_eq!(
             fact_then_why("board core not renamed", "board `web` already exists"),
@@ -413,11 +548,12 @@ mod tests {
     #[test]
     fn the_newest_three_show_and_the_rest_fold_into_more() {
         let mut kept = Kept::default();
-        assert_eq!(shown(&keys(&["a", "b"]), &mut kept), (vec![0, 1], 0));
-        assert_eq!(shown(&keys(&["a", "b", "c", "d", "e"]), &mut kept), (vec![2, 3, 4], 2));
+        assert_eq!(shown(&keys(&["a", "b"]), &[false; 2], &mut kept), (vec![0, 1], 0));
+        assert_eq!(shown(&keys(&["a", "b", "c", "d", "e"]), &[false; 5], &mut kept), (vec![2, 3, 4], 2));
         kept.all = true;
-        assert_eq!(shown(&keys(&["a", "b", "c", "d", "e"]), &mut kept), (vec![0, 1, 2, 3, 4], 0), "2 more, opened");
-        assert_eq!(shown(&keys(&["a", "b"]), &mut kept), (vec![0, 1], 0));
+        let all = shown(&keys(&["a", "b", "c", "d", "e"]), &[false; 5], &mut kept);
+        assert_eq!(all, (vec![0, 1, 2, 3, 4], 0), "2 more, opened");
+        assert_eq!(shown(&keys(&["a", "b"]), &[false; 2], &mut kept), (vec![0, 1], 0));
         assert!(!kept.all, "three or fewer: more closes again");
     }
 
@@ -425,8 +561,8 @@ mod tests {
     fn a_notice_closed_stays_closed_while_it_says_the_same_and_shows_again_once_it_happens_again() {
         let mut kept = Kept::default();
         kept.closed.insert("b".into());
-        assert_eq!(shown(&keys(&["a", "b"]), &mut kept), (vec![0], 0), "closed");
-        assert_eq!(shown(&keys(&["a", "b2"]), &mut kept), (vec![0, 1], 0), "it says otherwise: shown");
-        assert_eq!(shown(&keys(&["a", "b"]), &mut kept), (vec![0, 1], 0), "gone, then back: shown");
+        assert_eq!(shown(&keys(&["a", "b"]), &[false; 2], &mut kept), (vec![0], 0), "closed");
+        assert_eq!(shown(&keys(&["a", "b2"]), &[false; 2], &mut kept), (vec![0, 1], 0), "it says otherwise: shown");
+        assert_eq!(shown(&keys(&["a", "b"]), &[false; 2], &mut kept), (vec![0, 1], 0), "gone, then back: shown");
     }
 }

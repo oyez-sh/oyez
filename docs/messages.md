@@ -251,8 +251,11 @@ says nothing: hooks you trusted that cannot be read are nothing trusted (each as
 the next trust starts the list fresh), and what a copy lacks that cannot be listed is none.
 
 - `Not moved to {to}:`
-  notice, in the task's space: the move a hook stopped, its task taken back.
-  > Not moved to done:
+  notice, wherever you are but over the failure's own pane (`oyez-notice`): the move a hook
+  stopped, its task taken back; in grey under it the task and what its tool said failed
+  (`pane-layout · 1 test failed`), then `Send to {agent} ⇧⌘L` alone while its agent can have it,
+  else `Try again ⌘↵` and `Move anyway`. `twice`, `3 times` after it when it failed again.
+  > Not moved to done: check failed
 - `In {to}:`
   as above, the task left where it went (moved on since, or nowhere to go back to).
   > In done:
@@ -273,13 +276,26 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
 - `{title} could not start: {why}`
   as above.
   > cargo test could not start: the api folder it runs in is not there
-- `back in {back} · {after}`
-  notice, in grey under the failure.
-  > back in review · nothing else ran
-- `nothing else ran`
-  as above.
-- `nothing after it ran`
-  as above, hooks before it having passed.
+- `Send to {agent}`
+  notice, a failure's one action while its task's agent can have it, by its tab's name, with
+  ⇧⌘L: the failure typed into its pane as the failure's pane's `send to {agent} ⌘L` does.
+  > Send to pi
+- `{agent} is on it`
+  notice, the failure's, once sent to its agent, a lime dot its mark; the task and what failed
+  in grey under it.
+  > pi is on it
+- `{agent} moved it to {} again`
+  notice, the failure's, while the move its agent made again runs its hooks from the one that
+  failed, a violet dot its mark; the task and the hook running in grey under it.
+  > pi moved it to done again
+- `Moving to {} again`
+  as above, moved again by you (Try again, ⌘↵, a drag).
+  > Moving to done again
+- `{task} in {}{by} · {}`
+  notice, the failure's last, in grey: the move landed, every hook passed, for a moment
+  (`motion::NOTE_SAID`); ` · fixed by {agent}` when it was sent to one, then how long since it
+  first failed.
+  > pane-layout in done · fixed by pi · 2m
 - `{agent}'s pane is gone`
   pane, the failure's foot, coral, before `send to {agent} ⌘L`: ⌘L found no agent's terminal to
   take its output (its pane closed, its program ended). Sent again once an agent is there.
@@ -810,8 +826,6 @@ elsewhere.
 
 - `{task} moved to {to}`
 - `{task} not moved`
-- `{task} not moved to {}`
-- `{task} in {}`
 - `{task} moved to {} anyway`
 - `{task} · {}'s hooks ran`
 - `{agent} started {task}`

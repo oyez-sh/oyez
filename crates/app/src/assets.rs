@@ -21,7 +21,7 @@ pub const APP_ICON: &[u8] = include_bytes!("../icon/AppIcon.icns");
 /// The same flag in the dark appearance, night.
 pub const APP_ICON_DARK: &[u8] = include_bytes!("../icon/AppIcon-dark.icns");
 
-const ICONS: [(&str, &[u8]); 14] = [
+const ICONS: [(&str, &[u8]); 15] = [
     ("icons/sidebar.svg", include_bytes!("../assets/icons/sidebar.svg")),
     ("icons/plus.svg", include_bytes!("../assets/icons/plus.svg")),
     ("icons/settings.svg", include_bytes!("../assets/icons/settings.svg")),
@@ -41,6 +41,8 @@ const ICONS: [(&str, &[u8]); 14] = [
     ("icons/lock-open.svg", include_bytes!("../assets/icons/lock-open.svg")),
     // The mark of a notice of what needs you, in coral (`oyez-notice`).
     ("icons/needs-you.svg", include_bytes!("../assets/icons/needs-you.svg")),
+    // The mark of a failure's notice once its task landed, in grey (`oyez-notice`).
+    ("icons/landed.svg", include_bytes!("../assets/icons/landed.svg")),
     // The box's letters, `OYEZ.`, from its master (`brand/oyez/assets/Logos/oyez-box-bone.svg`),
     // drawn over a bone slab in About (`oyez-about`).
     ("icons/box.svg", include_bytes!("../assets/icons/box.svg")),

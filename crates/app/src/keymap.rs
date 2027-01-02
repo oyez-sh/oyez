@@ -116,6 +116,8 @@ pub enum Command {
     SendSelection,
     SendOutput,
     RetryMove,
+    /// A failure's notice: the newest failure sent to its task's agent, from anywhere.
+    SendFailure,
     GoTo,
     ShowCommands,
     SearchVault,
@@ -356,6 +358,7 @@ pub const DEFAULTS: &[Binding] = &[
     bind(Command::ShowTaskFile, "cmd-shift-e", Scope::Space),
     bind(Command::TogglePreview, "cmd-e", Scope::Markdown),
     bind(Command::RetryMove, "cmd-enter", Scope::Space),
+    bind(Command::SendFailure, "cmd-shift-l", Scope::App),
     bind(Command::SendSelection, "cmd-l", Scope::Diff),
     bind(Command::SendOutput, "cmd-l", Scope::Check),
     // Go to and commands, and their keys while open.
@@ -471,6 +474,7 @@ pub const ROWS: &[Row] = {
         row(Tasks, "Move task left", &[MoveTaskLeft]),
         row(Tasks, "Move task right", &[MoveTaskRight]),
         row(Tasks, "Retry a move a hook stopped", &[RetryMove]),
+        row(Tasks, "Send a failure to its agent", &[SendFailure]),
         row(Tasks, "Diff", &[ShowDiff]),
         row(Tasks, "Send selection to agent", &[SendSelection]),
         row(Tasks, "Send a hook\u{2019}s output to agent", &[SendOutput]),
@@ -723,6 +727,7 @@ impl Command {
             SendSelection => "Send selection to agent",
             SendOutput => "Send output to agent",
             RetryMove => "Retry a move a hook stopped",
+            SendFailure => "Send a failure to its agent",
             _ => return None,
         })
     }
@@ -1106,6 +1111,7 @@ mod tests {
             (SendSelection, "cmd-l", Scope::Diff),
             (SendOutput, "cmd-l", Scope::Check),
             (RetryMove, "cmd-enter", Scope::Space),
+            (SendFailure, "cmd-shift-l", Scope::App),
             // Go to and commands (§6), and the palette's own keys.
             (GoTo, "cmd-p", Scope::App),
             (Vault1, "ctrl-cmd-1", Scope::App),

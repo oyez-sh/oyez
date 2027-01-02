@@ -24,6 +24,8 @@ gpui::actions!(hooks_pane, [SendOutput]);
 /// failed hook run again.
 pub enum HooksEvent {
     Send(String),
+    /// The failure went to its agent, by its tab's name.
+    Sent(SharedString),
     Retry,
 }
 
@@ -253,15 +255,30 @@ impl HooksPane {
     pub fn sent(&mut self, agent: Option<SharedString>, cx: &mut Context<Self>) {
         let missed = self.was.clone().map(Sent::Missed);
         if let State::Failed { sent, .. } = &mut self.state
-            && let Some(now) = agent.map(Sent::To).or(missed)
+            && let Some(now) = agent.clone().map(Sent::To).or(missed)
         {
             *sent = now;
             cx.notify();
         }
+        if let Some(agent) = agent {
+            cx.emit(HooksEvent::Sent(agent));
+        }
+    }
+
+    /// The agent a failure's output goes to from here, while it can go: not sent yet, an agent
+    /// in the space (what the notice offers, `Send to <agent>`).
+    pub fn sendable_to(&self) -> Option<SharedString> {
+        match &self.state {
+            State::Failed { sent, .. } => match send_foot(sent, self.agent.as_ref()) {
+                SendFoot::Link { agent, .. } => Some(agent),
+                SendFoot::Sent(_) | SendFoot::Gone(_) | SendFoot::NoAgent => None,
+            },
+            State::Running { .. } | State::Ended { .. } => None,
+        }
     }
 
     /// ⌘L: the failure's output to the agent, once, while there is one it is for.
-    fn send(&mut self, cx: &mut Context<Self>) {
+    pub fn send(&mut self, cx: &mut Context<Self>) {
         if let State::Failed { message, sent, .. } = &self.state
             && !matches!(sent, Sent::To(_))
             && self.was.is_some()

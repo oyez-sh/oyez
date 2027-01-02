@@ -389,9 +389,9 @@ fn needs_you(
     }
     notices.extend(vault.unassigned().map(|words| Notice::new("unassigned", said(&words))));
     notices.extend(workspace.read(cx).note().cloned().and_then(|note| note_notice(note, workspace, cx)));
-    if let Location::Space(task) = &here {
-        notices.extend(stopped_notice(workspace, task, cx));
-    }
+    // A move a hook stopped, wherever you are in this vault: the board, any space (`oyez-notice`).
+    let fixing = workspace.read(cx).all_fixing();
+    notices.extend(fixing.iter().filter_map(|task| stopped_notice(workspace, task, cx)));
     notices
 }
 
@@ -419,36 +419,57 @@ fn land(workspace: &mut Workspace, task: &TaskId, lands: Lands, window: &mut Win
     }
 }
 
-/// A hook that failed after a move, as its notice says it (`oyez-check-failed`): `Not moved to
-/// done: cargo test failed`, then `back in review · nothing else ran` in grey; Try again ⌘↵, for a
-/// task it took back Move anyway, and while its run's pane is kept Show output, which brings it to
-/// the front, focused, at its end.
+/// A failed move, as its notice follows it to its end (`oyez-notice`, `core::fixing`): every state
+/// one shape, what is happening, then in grey the task and what failed, then at most one thing to
+/// do. Stopped, `Send to <agent> ⇧⌘L` alone while its agent can have it, else Try again ⌘↵ and, for
+/// a task it took back, Move anyway; then `<agent> is on it`, lime; the move again, violet; landed,
+/// grey, for a moment. Closed, it is closed for all of it, until it fails again; not drawn where
+/// its run's pane is on screen, which says it; a click on it shows that pane.
 fn stopped_notice(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Option<Notice> {
-    let stopped = workspace.read(cx).stopped(task)?;
-    let words = format!("{} {}", stopped.heading(), stopped.failed());
-    let (retry, to_retry) = (task.clone(), workspace.clone());
-    let again: Act = Rc::new(move |window, cx| to_retry.update(cx, |w, cx| w.retry_move(&retry, window, cx)));
-    let key = crate::keymap::shown(crate::keymap::Command::RetryMove);
-    let notice = Notice::new("move-stopped", oyez_core::words::Trouble::new(words))
-        .sub(stopped.left())
-        .action(Action::new("Try again", again).key(key));
-    let notice = match stopped.back.is_some() {
-        true => {
-            let (anyway, to_move) = (task.clone(), workspace.clone());
-            let act: Act = Rc::new(move |window, cx| to_move.update(cx, |w, cx| w.move_anyway(&anyway, window, cx)));
-            notice.action(Action::new("Move anyway", act))
-        }
-        false => notice,
+    use crate::dot::DotState;
+    use crate::notices::Mark;
+    use oyez_core::fixing::Stage;
+    let (fix, stage) = workspace.read(cx).fixing(task, cx)?;
+    let said = oyez_core::fixing::said(&fix, &stage);
+    let selector = format!("move-stopped-{task}");
+    let mut notice = Notice::new(selector, oyez_core::words::Trouble::new(said.words))
+        .kept_as(format!("{}", fix.failures))
+        .turn(format!("{}-{stage:?}", fix.failures));
+    if let Some(sub) = said.sub {
+        notice = notice.sub(sub);
+    }
+    let notice = match &stage {
+        Stage::Failed => match workspace.read(cx).failure_agent(task, cx) {
+            Some(agent) => {
+                let (sent, to_send) = (task.clone(), workspace.clone());
+                let send: Act = Rc::new(move |_, cx| to_send.update(cx, |w, cx| w.send_failure(&sent, cx)));
+                let key = crate::keymap::shown(crate::keymap::Command::SendFailure);
+                notice.action(Action::new(oyez_core::say!("Send to {agent}"), send).key(key).selector("send"))
+            }
+            None => {
+                let (retry, to_retry) = (task.clone(), workspace.clone());
+                let again: Act =
+                    Rc::new(move |window, cx| to_retry.update(cx, |w, cx| w.retry_move(&retry, window, cx)));
+                let key = crate::keymap::shown(crate::keymap::Command::RetryMove);
+                let notice = notice.action(Action::new("Try again", again).key(key));
+                match fix.back {
+                    true => {
+                        let (anyway, to_move) = (task.clone(), workspace.clone());
+                        let act: Act =
+                            Rc::new(move |window, cx| to_move.update(cx, |w, cx| w.move_anyway(&anyway, window, cx)));
+                        notice.action(Action::new("Move anyway", act))
+                    }
+                    false => notice,
+                }
+            }
+        },
+        Stage::OnIt => notice.mark(Mark::Dot(DotState::Thinking)),
+        Stage::Retrying { .. } => notice.mark(Mark::Dot(DotState::Automating)),
+        Stage::Landed { .. } => notice.mark(Mark::Landed).quiet(),
     };
     let run = workspace.read(cx).has_run(task);
-    let notice = match run {
-        true => {
-            let (shown, to_show) = (task.clone(), workspace.clone());
-            let act: Act = Rc::new(move |window, cx| to_show.update(cx, |w, cx| w.show_failure(&shown, window, cx)));
-            notice.action(Action::new("Show output", act))
-        }
-        false => notice,
-    };
+    let on_screen = workspace.read(cx).run_on_screen(task, cx);
+    let notice = notice.hidden(crate::notices::hidden(Some(About::Failure { here: true, run }), on_screen));
     Some(about(notice, workspace, task, |here| About::Failure { here, run }, cx))
 }
 
@@ -1432,8 +1453,84 @@ mod tests {
         assert!(bounds(cx, "link-said").is_some(), "and back with the key, the pointer still");
     }
 
+    /// A vault whose `done` runs `exit 3`, trusted, with `old` and `other` in doing, open on its
+    /// board: `old` moved to done, once its move has failed.
+    fn failed_on_the_board(cx: &mut TestAppContext) -> (TempDir, &mut VisualTestContext) {
+        let config = "columns: [doing, done]\nhooks:\n  on_status:\n    done: [\"exit 3\"]\n";
+        let vault = TempDir::vault(&[
+            ("boards/alpha/board.yml", config),
+            ("boards/alpha/old.md", "---\nstatus: doing\n---\n# Old\n"),
+            ("boards/alpha/other.md", "---\nstatus: doing\n---\n# Other\n"),
+        ]);
+        let trusted =
+            oyez_core::hook_trust::Trusted { board: "alpha".into(), column: "done".into(), cmd: "exit 3".into() };
+        oyez_core::hook_trust::trust(&vault.0, &trusted).unwrap();
+        let cx = open(cx, &vault);
+        let workspace = shown_workspace(cx);
+        let model = workspace.read_with(cx, |w, _| w.model().clone());
+        model.update(cx, |model, cx| model.move_task(&TaskId::parse("old").unwrap(), "done", cx));
+        let stopped = crate::test_support::until(|| {
+            redraw(cx);
+            bounds(cx, "move-stopped-old").is_some()
+        });
+        assert!(stopped, "not moved to done: exit 3 failed");
+        (vault, cx)
+    }
+
     #[gpui::test]
-    fn a_hook_that_failed_after_a_move_is_said_with_retry_move_anyway_and_show_output(cx: &mut TestAppContext) {
+    fn a_failure_is_said_wherever_you_are_but_over_its_own_pane(cx: &mut TestAppContext) {
+        let (_vault, cx) = failed_on_the_board(cx);
+        assert!(in_a_notice(cx, "move-stopped-old"), "on the board, a notice");
+        let workspace = shown_workspace(cx);
+        let (old, other) = (TaskId::parse("old").unwrap(), TaskId::parse("other").unwrap());
+        workspace.update_in(cx, |w, window, cx| w.open_task(&other, window, cx));
+        redraw(cx);
+        assert!(in_a_notice(cx, "move-stopped-old"), "in another task's space");
+        workspace.update_in(cx, |w, window, cx| w.open_task(&old, window, cx));
+        let space = |cx: &mut VisualTestContext| workspace.read_with(cx, |w, _| w.space(&old).cloned());
+        let shown = crate::test_support::until(|| {
+            redraw(cx);
+            space(cx).is_some_and(|space| space.read_with(cx, |space, _| space.hooks().is_some()))
+        });
+        assert!(shown, "its space, its run's pane in it");
+        redraw(cx);
+        assert!(bounds(cx, "move-stopped-old").is_none(), "its pane on screen says it: no notice over it");
+        let space = space(cx).unwrap();
+        let tab = space.read_with(cx, |space, _| space.hooks().map(|(tab, _)| tab)).unwrap();
+        let closed = space.update_in(cx, |space, window, cx| space.close_pane_for(None, tab, window, cx));
+        assert!(closed.is_ok(), "{closed:?}");
+        redraw(cx);
+        assert!(in_a_notice(cx, "move-stopped-old"), "its pane closed: said here too");
+    }
+
+    #[gpui::test]
+    fn a_failure_with_no_agent_offers_try_again_and_move_anyway_and_a_click_shows_its_pane(cx: &mut TestAppContext) {
+        let (_vault, cx) = failed_on_the_board(cx);
+        let workspace = shown_workspace(cx);
+        let old = TaskId::parse("old").unwrap();
+        let said = cx.update(|_, cx| {
+            let (fix, stage) = workspace.read(cx).fixing(&old, cx).unwrap();
+            oyez_core::fixing::said(&fix, &stage)
+        });
+        assert_eq!(said.words, "Not moved to done: exit 3 failed");
+        assert_eq!(said.sub.as_deref(), Some("old"), "no tool said what failed: the task alone");
+        let (again, anyway) = (bounds(cx, "move-stopped-old-try-again"), bounds(cx, "move-stopped-old-move-anyway"));
+        assert!(again.is_some() && anyway.is_some(), "try again, move anyway");
+        assert!(bounds(cx, "move-stopped-old-show-output").is_none(), "a click on it shows it: no Show output");
+        let words = bounds(cx, "move-stopped-old-words").unwrap().center();
+        cx.simulate_click(words, Modifiers::default());
+        let on_its_pane = crate::test_support::until(|| {
+            redraw(cx);
+            let Some(space) = workspace.read_with(cx, |w, _| w.space(&old).cloned()) else { return false };
+            space.read_with(cx, |space, _| space.hooks().is_some_and(|(tab, _)| tab == space.focused_tab()))
+        });
+        assert!(on_its_pane, "a click on it: its space, the failure's pane focused");
+        assert!(bounds(cx, "move-stopped-old").is_none(), "there, the pane says it");
+    }
+
+    #[gpui::test]
+    fn a_failure_with_its_agent_offers_only_to_send_it_there_from_anywhere(cx: &mut TestAppContext) {
+        use oyez_core::fixing::Stage;
         let config = "columns: [doing, done]\nhooks:\n  on_status:\n    done: [\"exit 3\"]\n";
         let vault = TempDir::vault(&[
             ("boards/alpha/board.yml", config),
@@ -1442,52 +1539,61 @@ mod tests {
         let trusted =
             oyez_core::hook_trust::Trusted { board: "alpha".into(), column: "done".into(), cmd: "exit 3".into() };
         oyez_core::hook_trust::trust(&vault.0, &trusted).unwrap();
+        cx.update(|cx| {
+            gpui_base::init(cx);
+            let bindings = crate::keymap::key_bindings(crate::command_action, cx);
+            cx.bind_keys(bindings);
+        });
         let cx = open(cx, &vault);
         let workspace = shown_workspace(cx);
-        let task = TaskId::parse("old").unwrap();
-        workspace.update_in(cx, |w, window, cx| w.open_task(&task, window, cx));
-        redraw(cx);
-        let model = workspace.read_with(cx, |w, _| w.model().clone());
-        model.update(cx, |model, cx| model.move_task(&task, "done", cx));
-        let stopped = crate::test_support::until(|| {
+        let old = TaskId::parse("old").unwrap();
+        workspace.update_in(cx, |w, window, cx| w.open_task(&old, window, cx));
+        let started = crate::test_support::until(|| {
             redraw(cx);
-            bounds(cx, "move-stopped").is_some()
+            workspace.read_with(cx, |w, _| w.space(&old).is_some())
         });
-        assert!(stopped, "not moved to done: exit 3 failed");
-        let said = cx.update(|_, cx| {
-            let stopped = workspace.read(cx).stopped(&task).unwrap();
-            (stopped.heading(), stopped.left())
+        assert!(started);
+        report(&vault_agents(cx), cx, "old", 0, oyez_core::agents::Report::Working);
+        let model = workspace.read_with(cx, |w, _| w.model().clone());
+        model.update(cx, |model, cx| model.move_task(&old, "done", cx));
+        let agent = crate::test_support::until(|| {
+            redraw(cx);
+            workspace.read_with(cx, |w, cx| w.failure_agent(&old, cx).is_some())
         });
-        assert_eq!(said, ("Not moved to done:".to_string(), "back in doing \u{b7} nothing else ran".to_string()));
-        assert!(in_a_notice(cx, "move-stopped"), "in a notice");
-        let (again, anyway) = (bounds(cx, "move-stopped-try-again"), bounds(cx, "move-stopped-move-anyway"));
-        assert!(again.is_some() && anyway.is_some(), "try again, move anyway");
-        // Show output: its run's pane, in front, the keyboard in it.
-        let space = workspace.read_with(cx, |w, _| w.space(&task).cloned().unwrap());
-        let hooks = |cx: &mut VisualTestContext| space.read_with(cx, |space, _| space.hooks().map(|(tab, _)| tab));
-        let focused = |cx: &mut VisualTestContext| space.read_with(cx, |space, _| space.focused_tab());
-        let tab = hooks(cx).expect("its run's pane");
-        let was = focused(cx);
-        assert_ne!(was, tab, "the keyboard left where it was");
-        // A click on the notice lands there too, as Show output does.
-        let words = bounds(cx, "move-stopped-words").unwrap().center();
-        cx.simulate_click(words, Modifiers::default());
+        assert!(agent, "its agent, to send it to");
+        workspace.update_in(cx, |w, window, cx| w.open_board("alpha", window, cx));
         redraw(cx);
-        assert_eq!(focused(cx), tab, "a click on it: the failure's pane, focused");
-        assert!(bounds(cx, "move-stopped").is_some(), "opening is not closing");
-        space.update_in(cx, |space, window, cx| space.focus_pane_at(was, window, cx));
+        assert!(in_a_notice(cx, "move-stopped-old"), "on the board");
+        assert!(bounds(cx, "move-stopped-old-send").is_some(), "Send to its agent");
+        for gone in ["move-stopped-old-try-again", "move-stopped-old-move-anyway"] {
+            assert!(bounds(cx, gone).is_none(), "{gone}: the agent alone");
+        }
+        cx.simulate_keystrokes("cmd-shift-l");
+        let sent = crate::test_support::until(|| {
+            redraw(cx);
+            workspace.read_with(cx, |w, cx| w.fixing(&old, cx).map(|(_, stage)| stage)) == Some(Stage::OnIt)
+        });
+        assert!(sent, "\u{21e7}\u{2318}L from the board: its agent is on it");
+        assert!(bounds(cx, "move-stopped-old").is_some() && bounds(cx, "move-stopped-old-send").is_none());
+    }
+
+    #[gpui::test]
+    fn a_failure_s_notice_closed_is_closed_for_all_it_would_say_after(cx: &mut TestAppContext) {
+        let (_vault, cx) = failed_on_the_board(cx);
+        let workspace = shown_workspace(cx);
+        let old = TaskId::parse("old").unwrap();
+        let close = bounds(cx, "move-stopped-old-close").unwrap().center();
+        cx.simulate_click(close, Modifiers::default());
         redraw(cx);
-        assert_eq!(focused(cx), was);
-        let show = bounds(cx, "move-stopped-show-output").expect("Show output").center();
-        cx.simulate_click(show, Modifiers::default());
-        redraw(cx);
-        assert_eq!(focused(cx), tab, "the failure's pane, focused");
-        // Its pane closed: nothing to show, the rest still there.
-        let closed = space.update_in(cx, |space, window, cx| space.close_pane_for(None, tab, window, cx));
-        assert!(closed.is_ok(), "{closed:?}");
-        redraw(cx);
-        assert!(bounds(cx, "move-stopped-show-output").is_none(), "no Show output with nothing to show");
-        assert!(bounds(cx, "move-stopped-try-again").is_some());
+        assert!(bounds(cx, "move-stopped-old").is_none(), "closed");
+        // Moved again: what it would say of the retry is not said either.
+        workspace.update_in(cx, |w, window, cx| w.retry_move(&old, window, cx));
+        let again = crate::test_support::until(|| {
+            redraw(cx);
+            workspace.read_with(cx, |w, cx| w.fixing(&old, cx).is_some_and(|(fix, _)| fix.failures == 2))
+        });
+        assert!(again, "it failed again");
+        assert!(bounds(cx, "move-stopped-old").is_some(), "a new failure: said again");
     }
 
     #[gpui::test]
