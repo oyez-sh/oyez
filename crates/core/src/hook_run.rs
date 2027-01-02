@@ -84,6 +84,84 @@ pub fn message(cmd: &str, how: &str, to: &str, back: Option<&str>, output: &str)
     format!("The hook `{cmd}` {how} when this task moved to {to}{back}. Its output ends:\n\n{output}")
 }
 
+/// A failed hook, as its agent is told where to find what it needs.
+#[derive(Clone, Copy, Debug)]
+pub struct Told<'a> {
+    pub cmd: &'a str,
+    /// How it ended (`failed (exit 1 · 2.0s)`, `moving::how_failed`).
+    pub how: &'a str,
+    pub to: &'a str,
+    /// Where the failure took the task back to, if it did.
+    pub back: Option<&'a str>,
+    /// The repo whose copy it ran in, and that copy's folder.
+    pub repo: Option<&'a str>,
+    pub dir: &'a str,
+    /// The pane it ran in, by its handle.
+    pub pane: Option<&'a str>,
+    /// The file its output is kept in (`output_path`).
+    pub output: &'a str,
+}
+
+/// What a failed hook's agent is sent (`send to <agent> ⌘L`): a pointer, not a paste (David, 2
+/// January 2027): the hook, how it ended, where the task went, where it ran and where its output
+/// is, and the two ways on: the command alone there while fixing, the move again to retry.
+pub fn pointer(told: &Told) -> String {
+    let Told { cmd, how, to, back, repo, dir, pane, output } = *told;
+    let went = back.map(|back| format!(", so it went back to {back}")).unwrap_or_default();
+    let place = match repo {
+        Some(repo) => format!("{repo} ({dir})"),
+        None => dir.to_string(),
+    };
+    let pane = pane.map(|pane| format!(", in pane {pane}")).unwrap_or_default();
+    let again = match back {
+        Some(_) => format!("; move the task to {to} again to retry from this hook."),
+        None => ".".to_string(),
+    };
+    format!(
+        "The hook `{cmd}` {how} when this task moved to {to}{went}. It ran in {place}{pane}. Its output: {output}. Run the command there to check a fix{again}"
+    )
+}
+
+/// Where a task's failed hook's output is kept, the latest run of each hook:
+/// `.oyez/runs/<task>/<hook>.log` in the vault, named so any tool reads the path as written.
+pub fn output_path(vault: &std::path::Path, task: &crate::task::TaskId, hook: &str) -> std::path::PathBuf {
+    let mut name = String::new();
+    for c in hook.chars().flat_map(char::to_lowercase) {
+        match c.is_ascii_alphanumeric() {
+            true => name.push(c),
+            false if !name.is_empty() && !name.ends_with('-') => name.push('-'),
+            false => {}
+        }
+    }
+    let name = name.trim_end_matches('-');
+    let name = if name.is_empty() { "hook" } else { &name[..name.len().min(60)] };
+    vault.join(crate::state::STATE_DIR).join(output_relative(task, name))
+}
+
+fn output_relative(task: &crate::task::TaskId, name: &str) -> std::path::PathBuf {
+    std::path::Path::new("runs").join(task.as_str()).join(format!("{name}.log"))
+}
+
+/// The most of a failed hook's output kept: its end.
+pub const OUTPUT_KEPT: usize = 1024 * 1024;
+
+/// Keeps a task's failed hook's output where `output_path` says, its last `OUTPUT_KEPT` bytes,
+/// over the one before: where it is kept. Disk work: off the UI thread.
+pub fn keep_output(
+    vault: &std::path::Path,
+    task: &crate::task::TaskId,
+    hook: &str,
+    text: &str,
+) -> std::io::Result<std::path::PathBuf> {
+    let path = output_path(vault, task, hook);
+    let relative = path.strip_prefix(vault.join(crate::state::STATE_DIR)).unwrap_or(&path).to_path_buf();
+    let path = crate::state::prepare(vault, &relative)?;
+    let start = text.len().saturating_sub(OUTPUT_KEPT);
+    let start = (start..=text.len()).find(|at| text.is_char_boundary(*at)).unwrap_or(text.len());
+    crate::fs::write_atomic(&path, &text.as_bytes()[start..])?;
+    Ok(path)
+}
+
 /// What `copy` gives of a failed hook: what failed, its command, its output, as one block.
 pub fn copied(failed: &str, cmd: &str, output: &str) -> String {
     format!("{failed}\n$ {cmd}\n\n{output}")
@@ -375,6 +453,51 @@ mod tests {
             shown(&ended("check", &ran(Outcome::NotStarted("no shell".into()), None, 0))),
             "\u{258d} \u{d7} check could not start: no shell\n"
         );
+    }
+
+    #[test]
+    fn what_an_agent_is_sent_points_to_where_the_output_is_where_it_ran_and_how_to_try_again() {
+        let told = Told {
+            cmd: "cargo xtask check --since main",
+            how: "failed (exit 101 \u{b7} 53s)",
+            to: "done",
+            back: Some("review"),
+            repo: Some("oyez"),
+            dir: "/w/pane-layout/oyez",
+            pane: Some("seno"),
+            output: "/v/.oyez/runs/pane-layout/check.log",
+        };
+        assert_eq!(
+            pointer(&told),
+            "The hook `cargo xtask check --since main` failed (exit 101 \u{b7} 53s) when this task moved to done, so it went back to review. It ran in oyez (/w/pane-layout/oyez), in pane seno. Its output: /v/.oyez/runs/pane-layout/check.log. Run the command there to check a fix; move the task to done again to retry from this hook."
+        );
+        // No repo, no pane, still in done: where it ran, and the command to check a fix.
+        let stayed = Told { back: None, repo: None, pane: None, ..told };
+        assert_eq!(
+            pointer(&stayed),
+            "The hook `cargo xtask check --since main` failed (exit 101 \u{b7} 53s) when this task moved to done. It ran in /w/pane-layout/oyez. Its output: /v/.oyez/runs/pane-layout/check.log. Run the command there to check a fix."
+        );
+    }
+
+    #[test]
+    fn a_failed_run_s_output_is_kept_per_task_and_hook_the_latest_bounded() {
+        let task = crate::task::TaskId::parse("pane-layout").unwrap();
+        let vault = std::path::Path::new("/v");
+        assert_eq!(output_path(vault, &task, "check"), vault.join(".oyez/runs/pane-layout/check.log"));
+        assert_eq!(
+            output_path(vault, &task, "Land on main!"),
+            vault.join(".oyez/runs/pane-layout/land-on-main.log"),
+            "named so any tool reads the path as written"
+        );
+        assert_eq!(output_path(vault, &task, "\u{2713}"), vault.join(".oyez/runs/pane-layout/hook.log"));
+        let dir = std::env::temp_dir().join(format!("oyez-runs-{}", std::process::id()));
+        keep_output(&dir, &task, "check", &"x".repeat(OUTPUT_KEPT + 10)).unwrap();
+        let path = keep_output(&dir, &task, "check", &format!("{}é", "y".repeat(OUTPUT_KEPT))).unwrap();
+        assert_eq!(path, output_path(&dir, &task, "check"));
+        assert!(dir.join(".oyez/.gitignore").exists(), "never in git");
+        let kept = std::fs::read_to_string(&path).unwrap();
+        assert!(kept.len() <= OUTPUT_KEPT && kept.ends_with("yé") && !kept.contains('x'), "the latest, its end");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

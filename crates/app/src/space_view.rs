@@ -1498,6 +1498,11 @@ impl SpaceView {
         }
     }
 
+    /// A pane as an agent names it after `pane`: its handle (`fabu`), else its number.
+    pub fn pane_name(&self, pane: PaneId) -> String {
+        self.layout.handle(pane).map_or_else(|| pane.0.to_string(), String::from)
+    }
+
     /// A pane as said to an agent: its handle (`fabu`), else `pane 3`.
     fn said_pane(&self, pane: PaneId) -> String {
         self.layout.handle(pane).map_or_else(|| format!("pane {}", pane.0), String::from)

@@ -349,6 +349,10 @@ In an MCP tool's answer and `oyez task move`'s output (decisions.md §10).
   > no hooks run for review
 - `{column}'s hooks run now, in order: {all}`
   > review's hooks run now, in order: cargo test, cargo clippy
+- `{column}'s hooks run on from {failed}, where they failed: {all}`
+  agent, a move to the column a failed move was stopped from, from where it took the task back:
+  its retry, on from the hook that failed (its checks say which), as ⌘↵ retries it.
+  > done's hooks run on from check, where they failed: check, push
 - `{column}'s hooks run once the person confirms them in oyez, in order: {all}`
   > done's hooks run once the person confirms them in oyez, in order: push, open the PR
 - `{column}'s hooks run in order: {all}; {one} waits for the person to confirm it in oyez`

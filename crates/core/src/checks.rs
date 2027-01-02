@@ -128,6 +128,15 @@ impl Checks {
         self.back_in = Some(column.to_string());
     }
 
+    /// The hook a move to `column` from `from` runs on from: the one that failed, when a failure
+    /// of `column`'s took the task back to `from` (the same move again, its retry).
+    pub fn retry_from(&self, column: &str, from: Option<&str>) -> Option<usize> {
+        if self.column != column || from.is_none() || self.back_in.as_deref() != from {
+            return None;
+        }
+        self.checks.iter().position(|check| check.state == State::Failed)
+    }
+
     /// The task landed in a column by a move: no longer back where a failure took it. Whether
     /// that changed them.
     pub fn landed(&mut self) -> bool {
@@ -302,6 +311,14 @@ pub fn cleared(task: &TaskId, checks: &Checks, now: SystemTime) -> String {
     say!("cleared the checks of {task}, as they ran when the task landed in {column} {ago}: {lines}")
 }
 
+/// A task's checks, as `load_all` reads them; none when none are kept, or they cannot be read.
+pub fn load(vault: &Path, task: &TaskId) -> Option<Checks> {
+    let text = std::fs::read_to_string(path(vault, task)).ok()?;
+    let mut checks = Checks::from_json(&Json::parse(&text).ok()?).ok()?;
+    checks.stopped();
+    Some(checks)
+}
+
 /// Every task's checks in a vault, by task, as an app that is not running them reads them: a run
 /// left half way (the app quit mid-hook) ran no further. One that cannot be read is left out: its
 /// card says nothing of checks, as before any ran.
@@ -359,6 +376,20 @@ mod tests {
         failed.ran(0, &[ran(Outcome::Failed(Some(1)), FAILED)]);
         failed.running(1, at(3));
         assert_eq!(failed.hook_running(), None, "a failure is what its card says");
+    }
+
+    #[test]
+    fn a_move_again_to_where_a_failure_took_the_task_back_from_is_its_retry() {
+        let mut checks = Checks::started("done", at(0), &titles(&["bring main in", "check", "push"]));
+        checks.ran(0, &[ran(Outcome::Ok, "")]);
+        checks.ran(1, &[ran(Outcome::Failed(Some(101)), FAILED)]);
+        checks.stopped();
+        checks.went_back("review");
+        assert_eq!(checks.retry_from("done", Some("review")), Some(1), "on from check");
+        assert_eq!(checks.retry_from("done", Some("doing")), None, "from elsewhere: a move of its own");
+        assert_eq!(checks.retry_from("review", Some("done")), None, "another column");
+        checks.landed();
+        assert_eq!(checks.retry_from("done", Some("review")), None, "moved on since");
     }
 
     #[test]

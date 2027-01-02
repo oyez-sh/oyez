@@ -20,6 +20,8 @@ pub struct Facts {
     pub checks: Option<PathBuf>,
     /// What its branch brought to its repos (`.oyez/kept/<task>.json`), if kept.
     pub kept: Option<PathBuf>,
+    /// Its failed hooks' output, kept for its agent (`.oyez/runs/<task>/`), if any.
+    pub runs: Option<PathBuf>,
     /// Its task folder, if there is one.
     pub folder: Option<PathBuf>,
     /// Where each of its copies' branches lives: the repo's git folder, where `task/<id>` is
@@ -44,6 +46,9 @@ pub fn facts(vault: &Path, work: &Path, board: &str, task: &TaskId) -> Facts {
         looked: there(crate::looked::path(vault, task)),
         checks: there(crate::checks::path(vault, task)),
         kept: there(crate::kept::path(vault, task)),
+        runs: Some(crate::hook_run::output_path(vault, task, "hook"))
+            .and_then(|kept| kept.parent().map(Path::to_path_buf))
+            .filter(|runs| runs.is_dir()),
         folder: folder.is_dir().then_some(folder),
         branches,
     }
@@ -63,7 +68,15 @@ pub struct Plan {
 pub fn plan(file: PathBuf, facts: Facts) -> Plan {
     let mut trash = vec![file];
     trash.extend(
-        facts.layout.iter().chain(&facts.looked).chain(&facts.checks).chain(&facts.kept).chain(&facts.folder).cloned(),
+        facts
+            .layout
+            .iter()
+            .chain(&facts.looked)
+            .chain(&facts.checks)
+            .chain(&facts.kept)
+            .chain(&facts.runs)
+            .chain(&facts.folder)
+            .cloned(),
     );
     Plan { trash, facts }
 }
@@ -76,6 +89,7 @@ impl Plan {
         goes.extend(self.facts.looked.as_ref().map(|_| "files viewed".to_string()));
         goes.extend(self.facts.checks.as_ref().map(|_| "checks".to_string()));
         goes.extend(self.facts.kept.as_ref().map(|_| "kept diff".to_string()));
+        goes.extend(self.facts.runs.as_ref().map(|_| "hook output".to_string()));
         goes.extend(self.facts.folder.as_ref().map(|_| "task folder".to_string()));
         goes.extend(match self.facts.branches.len() {
             0 => None,
@@ -327,6 +341,7 @@ mod tests {
             looked: Some("/v/.oyez/looked/drag-cards.json".into()),
             checks: Some("/v/.oyez/checks/drag-cards.json".into()),
             kept: Some("/v/.oyez/kept/drag-cards.json".into()),
+            runs: Some("/v/.oyez/runs/drag-cards".into()),
             folder: Some("/v/work/b/drag-cards".into()),
             branches: vec!["/code/api/.git".into()],
         };
@@ -336,12 +351,13 @@ mod tests {
             all.looked.clone().unwrap(),
             all.checks.clone().unwrap(),
             all.kept.clone().unwrap(),
+            all.runs.clone().unwrap(),
             all.folder.clone().unwrap(),
         ];
         assert_eq!(plan.trash, [vec![file()], rest.to_vec()].concat(), "its folder too, last (David)");
         assert_eq!(
             plan.goes(),
-            "drag-cards.md \u{b7} saved layout \u{b7} files viewed \u{b7} checks \u{b7} kept diff \u{b7} task folder \u{b7} its branch",
+            "drag-cards.md \u{b7} saved layout \u{b7} files viewed \u{b7} checks \u{b7} kept diff \u{b7} hook output \u{b7} task folder \u{b7} its branch",
             "everything goes (David)"
         );
         let two = Facts { branches: vec!["/code/api/.git".into(), "/code/web/.git".into()], ..all };
@@ -440,7 +456,8 @@ mod tests {
         let looked = crate::looked::path(&vault, &task());
         let checks = crate::checks::path(&vault, &task());
         let kept = crate::kept::path(&vault, &task());
-        for file in [&layout, &looked, &checks, &kept] {
+        let runs = crate::hook_run::output_path(&vault, &task(), "check");
+        for file in [&layout, &looked, &checks, &kept, &runs] {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, "{}").unwrap();
         }
@@ -454,6 +471,7 @@ mod tests {
             looked: Some(looked),
             checks: Some(checks),
             kept: Some(kept),
+            runs: runs.parent().map(Path::to_path_buf),
             folder: Some(folder),
             branches: vec![],
         };

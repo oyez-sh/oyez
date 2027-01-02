@@ -1037,9 +1037,9 @@ impl Workspace {
         let output = ran.tail.clone();
         let failed = stopped.failed.clone();
         let how = oyez_core::moving::how_failed(ran);
-        let message = oyez_core::hook_run::message(&cmd, &how, &column, stopped.back.as_deref(), &output);
+        let (back, hook) = (stopped.back.clone(), stopped.hook.clone());
         let copy = oyez_core::hook_run::copied(&format!("{failed} ({ended})"), &cmd, &output);
-        let foot = oyez_core::hook_run::failed_foot(&column, stopped.back.as_deref());
+        let foot = oyez_core::hook_run::failed_foot(&column, back.as_deref());
         let prepared = stopped.moving.prepared.clone();
         let rest: Vec<String> = prepared
             .iter()
@@ -1050,12 +1050,48 @@ impl Workspace {
             Some((run, _)) => run.clone(),
             None => self.new_run(task, &column, window, cx),
         };
+        let tab = self.show_run(task, false, window, cx);
+        // Sent a pointer, not a paste (David, 2 January 2027): where it ran, its pane, and the file
+        // its output is kept in, for the agent to read what it needs.
+        let root = self.model.read(cx).root().to_path_buf();
+        let kept = oyez_core::hook_run::output_path(&root, task, &hook).display().to_string();
+        let pane = tab.and_then(|tab| Some(self.spaces.get(task)?.read(cx).pane_name(tab)));
+        let dir = ran.step.place.dir.display().to_string();
+        let told = oyez_core::hook_run::Told {
+            cmd: &cmd,
+            how: &how,
+            to: &column,
+            back: back.as_deref(),
+            repo: ran.step.place.repo.as_deref(),
+            dir: &dir,
+            pane: pane.as_deref(),
+            output: &kept,
+        };
+        let message = oyez_core::hook_run::pointer(&told);
+        let inline = oyez_core::hook_run::message(&cmd, &how, &column, back.as_deref(), &output);
         run.update(cx, |run, cx| {
             run.write(&oyez_core::hook_run::not_run(&rest), cx);
             run.failed(foot, copy, message, cx);
         });
+        // Kept off the UI thread, the whole run as its pane shows it; one that cannot be kept is
+        // sent its output's end, as before.
+        match run.read(cx).reader(cx) {
+            Some(reader) => {
+                let (task_kept, keeping_run) = (task.clone(), run.clone());
+                let keeping = cx.background_executor().spawn(async move {
+                    oyez_core::hook_run::keep_output(&root, &task_kept, &hook, &reader.lines().join("\n"))
+                });
+                cx.spawn(async move |_, cx| {
+                    if keeping.await.is_err() {
+                        keeping_run.update(cx, |run, _| run.set_message(inline));
+                    }
+                })
+                .detach();
+            }
+            None => run.update(cx, |run, _| run.set_message(inline)),
+        }
         // Named to the agent's next turn: never stored, read from the tab (decisions.md §8).
-        if let Some(tab) = self.show_run(task, false, window, cx) {
+        if let Some(tab) = tab {
             let place = format!("pane {} of your space, read_pane reads it", tab.0);
             self.tell_news(cx, |news| news.output(task, &column, &place));
         }
@@ -6480,13 +6516,18 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_hook_s_output_goes_to_the_agent_with_what_failed(cx: &mut TestAppContext) {
-        let (_vault, _workspace, space, terminal, _, cx) = failed_beside_an_agent(cx);
+    fn a_hook_s_failure_goes_to_the_agent_as_where_its_output_is_kept(cx: &mut TestAppContext) {
+        let (vault, workspace, space, terminal, _, cx) = failed_beside_an_agent(cx);
+        let hook = workspace.read_with(cx, |w, _| w.stopped(&task("fix-auth")).unwrap().hook.clone());
+        let kept = oyez_core::hook_run::output_path(&vault.0, &task("fix-auth"), &hook);
+        let read = |_: &mut VisualTestContext| std::fs::read_to_string(&kept).unwrap_or_default();
+        assert!(until(cx, &|cx| read(cx).contains("broke")), "its output kept in {}", kept.display());
+        assert!(read(cx).contains("not run: touch"), "the whole run, as its pane shows it");
         click_on(cx, "hooks-send");
         space.update_in(cx, |space, window, cx| space.focus_pane_at(PaneId(0), window, cx));
         let typed = until(cx, &|cx| {
             let screen: String = terminal.read_with(cx, |t, _| t.screen_text()).lines().map(str::trim_end).collect();
-            screen.contains("echo broke; test -f $OYEZ_VAULT/fixed") && screen.contains("broke")
+            screen.contains("echo broke; test -f $OYEZ_VAULT/fixed") && screen.contains(".oyez/runs/fix-auth/")
         });
         assert!(typed, "{}", terminal.read_with(cx, |t, _| t.screen_text()));
     }

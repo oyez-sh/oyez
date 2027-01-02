@@ -227,7 +227,7 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
             let (moved, assigned) = ops::move_task(root, &vault, &task, &status, &crate::you::Finder::here(root, true))
                 .map_err(|e| e.to_string())?;
             wrote = Some(path.clone());
-            let hooks = hooks_note(root, &vault, &board, was, &moved);
+            let hooks = hooks_note(root, &vault, &board, was, &id, &moved);
             let notes: Vec<&str> = unassigned(&assigned).into_iter().chain(hooks.as_deref()).collect();
             let note = (!notes.is_empty()).then(|| notes.join("\n"));
             output::changed_saying("moved", &board, &id, &path, &moved, note.as_deref(), json)
@@ -236,7 +236,7 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
             let was = column_of(&vault, &task);
             let (moved, id) = to_board(root, &vault, &task, &board, status.as_deref(), &[])?;
             wrote = Some(moved.path.clone());
-            let hooks = moved_note(root, &vault, &moved, was);
+            let hooks = moved_note(root, &vault, &moved, was, &id);
             let notes = unassigned(&moved.assigned).into_iter().chain(moved.trouble.as_deref());
             let notes: Vec<&str> = notes.chain(hooks.as_deref()).collect();
             let note = (!notes.is_empty()).then(|| notes.join("\n"));
@@ -265,7 +265,7 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
                     let (edited, assigned) =
                         ops::edit_task(root, &vault, &task, &edits, &you).map_err(|e| e.to_string())?;
                     wrote = Some(path.clone());
-                    let hooks = hooks_note(root, &vault, &board_now, was, &edited);
+                    let hooks = hooks_note(root, &vault, &board_now, was, &id, &edited);
                     let notes = long.as_deref().into_iter().chain(unassigned(&assigned));
                     let notes: Vec<&str> = notes.chain(hooks.as_deref()).collect();
                     let note = (!notes.is_empty()).then(|| notes.join("\n"));
@@ -283,7 +283,7 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
                     let was = column_of(&vault, &task);
                     let (moved, id) = to_board(root, &vault, &task, &board, status, &rest)?;
                     wrote = Some(moved.path.clone());
-                    let hooks = moved_note(root, &vault, &moved, was);
+                    let hooks = moved_note(root, &vault, &moved, was, &id);
                     let notes = long.as_deref().into_iter().chain(unassigned(&moved.assigned));
                     let notes: Vec<&str> = notes.chain(moved.trouble.as_deref()).chain(hooks.as_deref()).collect();
                     let note = (!notes.is_empty()).then(|| notes.join("\n"));
@@ -325,8 +325,9 @@ fn column_of<'a>(vault: &'a Vault, task: &str) -> Option<&'a str> {
 /// in the vault; whether oyez asks first (Settings › Boards). Nothing when it did not
 /// change column, as the app then runs nothing. Defaults that cannot be read are taken as the app
 /// takes them (none) and said after, as the app says them; trust that cannot be read is nothing
-/// trusted, each hook asked about, as the app asks.
-fn hooks_note(root: &Path, vault: &Vault, board: &str, was: Option<&str>, moved: &Task) -> Option<String> {
+/// trusted, each hook asked about, as the app asks. A move to where a failure took it back from is
+/// its retry, on from the hook that failed (its checks say which), as the app retries it.
+fn hooks_note(root: &Path, vault: &Vault, board: &str, was: Option<&str>, id: &TaskId, moved: &Task) -> Option<String> {
     let board = vault.board(board)?;
     let column = moved.status().filter(|status| board.config().columns.iter().any(|column| column == status))?;
     if was == Some(column) {
@@ -341,15 +342,21 @@ fn hooks_note(root: &Path, vault: &Vault, board: &str, was: Option<&str>, moved:
     let confirm = settings.boards.confirm_hooks;
     let strings = |said: Vec<&str>| said.into_iter().map(String::from).collect::<Vec<_>>();
     let (hooks, skipped) = crate::hooks::for_task(hooks, &strings(moved.repos()), &strings(moved.tags()));
-    let said = crate::moving::hooks_said(board.name(), column, was, &hooks, &skipped, &trust, confirm);
+    let retry = crate::checks::load(root, id).and_then(|checks| checks.retry_from(column, was));
+    let (hooks, on_from) = match retry.filter(|at| *at < hooks.len()) {
+        Some(at) => (hooks[at..].to_vec(), Some(hooks[at].title().to_string())),
+        None => (hooks, None),
+    };
+    let said =
+        crate::moving::hooks_said(board.name(), column, was, on_from.as_deref(), &hooks, &skipped, &trust, confirm);
     let lines: Vec<String> = std::iter::once(said).chain(defaults_unread.map(|why| why.to_string())).collect();
     Some(lines.join("\n"))
 }
 
 /// What a move by board sets off: on its own board, its column's hooks; to another, none.
-fn moved_note(root: &Path, vault: &Vault, moved: &ops::MovedToBoard, was: Option<&str>) -> Option<String> {
+fn moved_note(root: &Path, vault: &Vault, moved: &ops::MovedToBoard, was: Option<&str>, id: &TaskId) -> Option<String> {
     match moved.from == moved.to {
-        true => hooks_note(root, vault, &moved.to, was, &moved.task),
+        true => hooks_note(root, vault, &moved.to, was, id, &moved.task),
         false => Some("no hooks run for a move to another board".into()),
     }
 }

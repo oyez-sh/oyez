@@ -143,11 +143,13 @@ pub fn ended_words(ran: &Ran) -> String {
 /// of `column` on `board` that run for the task, in order, whether they run now or wait for the
 /// person (`Trust::asks`, as the app decides it), those it skips and why (`hooks::skipped_by`),
 /// that one failing takes the task back `from` where it came, and that how they end reaches the
-/// agent's next turn.
+/// agent's next turn; `on_from`, the hook a retry runs on from (those are `hooks`).
+#[allow(clippy::too_many_arguments)]
 pub fn hooks_said(
     board: &str,
     column: &str,
     from: Option<&str>,
+    on_from: Option<&str>,
     hooks: &[Hook],
     skipped: &[crate::hooks::Skipped],
     trust: &crate::hook_trust::Trust,
@@ -170,16 +172,20 @@ pub fn hooks_said(
     let asked: Vec<String> =
         hooks.iter().filter(|hook| trust.asks(confirm, board, column, &hook.trusted_as())).map(Hook::title).collect();
     // How they end is the agent's news at its next turn (`news`).
-    let when = match asked.as_slice() {
-        [] => say!("{column}'s hooks run now, in order: {all}"),
-        _ if asked.len() == hooks.len() => {
-            say!("{column}'s hooks run once the person confirms them in oyez, in order: {all}")
-        }
-        [one] => say!("{column}'s hooks run in order: {all}; {one} waits for the person to confirm it in oyez"),
-        [several @ .., last] => say!(
-            "{column}'s hooks run in order: {all}; {} and {last} wait for the person to confirm them in oyez",
-            several.join(", ")
-        ),
+    // A retry runs on unasked: each was asked about as the move first ran.
+    let when = match (on_from, asked.as_slice()) {
+        (Some(failed), _) => say!("{column}'s hooks run on from {failed}, where they failed: {all}"),
+        (None, asked) => match asked {
+            [] => say!("{column}'s hooks run now, in order: {all}"),
+            _ if asked.len() == hooks.len() => {
+                say!("{column}'s hooks run once the person confirms them in oyez, in order: {all}")
+            }
+            [one] => say!("{column}'s hooks run in order: {all}; {one} waits for the person to confirm it in oyez"),
+            [several @ .., last] => say!(
+                "{column}'s hooks run in order: {all}; {} and {last} wait for the person to confirm them in oyez",
+                several.join(", ")
+            ),
+        },
     };
     let when = match skipped {
         Some(skipped) => format!("{when}; {skipped}"),
@@ -294,6 +300,17 @@ mod tests {
     }
 
     #[test]
+    fn a_move_that_retries_says_its_hooks_run_on_from_the_one_that_failed() {
+        let hook = |name: &str| Hook { name: Some(name.into()), cmd: format!("run {name}"), ..Hook::default() };
+        let rest = [hook("check"), hook("push")];
+        let said = hooks_said("b", "done", Some("review"), Some("check"), &rest, &[], &Trust::default(), true);
+        assert_eq!(
+            said,
+            "done's hooks run on from check, where they failed: check, push; if one fails, the task goes back to review. How they end reaches your next turn."
+        );
+    }
+
+    #[test]
     fn a_failure_is_headed_by_whether_the_task_went_back() {
         assert_eq!(failed_heading("done", true), "Not moved to done:");
         assert_eq!(failed_heading("done", false), "In done:");
@@ -316,7 +333,7 @@ mod tests {
         for cmd in trusted {
             trust.add("b", column, cmd);
         }
-        hooks_said("b", column, None, &crate::hooks::hooks_for(&config, None, column), &[], &trust, confirm)
+        hooks_said("b", column, None, None, &crate::hooks::hooks_for(&config, None, column), &[], &trust, confirm)
     }
 
     const BOARD: &str = "columns: [todo, review, done]\nhooks:\n  on_status:\n    done:\n      - name: bring main in\n        cmd: git merge main\n      - cargo xtask check\n      - name: push\n        cmd: git push\n";
@@ -364,7 +381,7 @@ mod tests {
         let column = crate::hooks::hooks_for(&config, None, "done");
         let (hooks, skipped) = crate::hooks::for_task(column.clone(), &["https://github.com/me/web".into()], &[]);
         assert_eq!(
-            hooks_said("b", "done", Some("review"), &hooks, &skipped, &Trust::default(), false),
+            hooks_said("b", "done", Some("review"), None, &hooks, &skipped, &Trust::default(), false),
             "done's hooks run now, in order: git push; skipped: check (not in this task's repos), publish (not tagged \
              release); if one fails, the task goes back to review. How they end reaches your next turn."
         );
@@ -372,7 +389,7 @@ mod tests {
         assert_eq!(hooks.iter().map(Hook::title).collect::<Vec<_>>(), ["publish"], "its tag in any case");
         let (_, skipped_both) = crate::hooks::for_task(column[..2].to_vec(), &[], &[]);
         assert_eq!(
-            hooks_said("b", "done", None, &[], &skipped_both, &Trust::default(), false),
+            hooks_said("b", "done", None, None, &[], &skipped_both, &Trust::default(), false),
             "no hooks run for done; skipped: check (not in this task's repos), publish (not tagged release)"
         );
         assert_eq!(skipped.len(), 1);
@@ -405,20 +422,20 @@ mod tests {
     #[test]
     fn a_move_says_where_a_failing_hook_takes_the_task_back_to() {
         let hooks = [Hook { name: Some("push".into()), cmd: "git push".into(), ..Hook::default() }];
-        let said = hooks_said("b", "done", Some("review"), &hooks, &[], &Trust::default(), false);
+        let said = hooks_said("b", "done", Some("review"), None, &hooks, &[], &Trust::default(), false);
         assert_eq!(
             said,
             "done's hooks run now, in order: push; if one fails, the task goes back to review. How they end reaches \
              your next turn."
         );
-        let none = hooks_said("b", "todo", Some("review"), &[], &[], &Trust::default(), false);
+        let none = hooks_said("b", "todo", Some("review"), None, &[], &[], &Trust::default(), false);
         assert_eq!(none, "no hooks run for todo", "nothing to fail");
     }
 
     #[test]
     fn a_hook_without_a_name_is_said_by_its_command_on_one_line() {
         let hooks = [Hook { name: None, cmd: "git push &&\n  gh pr create".into(), ..Hook::default() }];
-        let said = hooks_said("b", "done", None, &hooks, &[], &Trust::default(), false);
+        let said = hooks_said("b", "done", None, None, &hooks, &[], &Trust::default(), false);
         assert_eq!(said, "done's hooks run now, in order: git push && \u{2026}. How they end reaches your next turn.");
     }
 

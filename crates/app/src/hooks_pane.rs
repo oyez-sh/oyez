@@ -174,6 +174,18 @@ impl HooksPane {
         cx.notify();
     }
 
+    /// What reads its output on any thread: a failure's, kept for its agent to read.
+    pub fn reader(&self, cx: &App) -> Option<oyez_terminal::session::Reader> {
+        self.terminal.read(cx).reader()
+    }
+
+    /// What its agent is sent of its failure, once what it named could not be kept.
+    pub fn set_message(&mut self, now: String) {
+        if let State::Failed { message, .. } = &mut self.state {
+            *message = now;
+        }
+    }
+
     /// Whether its hooks still run.
     pub fn is_running(&self) -> bool {
         matches!(self.state, State::Running { .. })

@@ -286,6 +286,33 @@ fn a_move_says_what_its_column_s_hooks_do() {
 }
 
 #[test]
+fn a_move_again_where_a_failure_took_its_task_back_from_says_its_hooks_run_on_from_the_one_that_failed() {
+    let vault = Vault::new();
+    fs::create_dir_all(vault.0.join("boards/core")).unwrap();
+    fs::write(vault.0.join("boards/core/board.yml"), HOOKED).unwrap();
+    fs::write(vault.0.join("boards/core/fix-auth.md"), "---\nstatus: doing\nassignee: xd4v\n---\n\n# Fix auth\n")
+        .unwrap();
+    // As the app keeps them: push passed, cargo test failed, the task taken back to doing.
+    let checks = r#"{"schema":1,"column":"done","at":1,"checks":[{"title":"push","state":"passed"},{"title":"cargo test","state":"failed"}],"back_in":"doing"}"#;
+    fs::create_dir_all(vault.0.join(".oyez/checks")).unwrap();
+    fs::write(vault.0.join(".oyez/checks/fix-auth.json"), checks).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_oyez"))
+        .args(["task", "move", "fix-auth", "done"])
+        .env("OYEZ_VAULT", &vault.0)
+        .env("HOME", vault.0.join("home"))
+        .env_remove("TASK_ID")
+        .env_remove("OYEZ_WORK")
+        .current_dir(std::env::temp_dir())
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "moved fix-auth (core, done)\ndone's hooks run on from cargo test, where they failed: cargo test; if one \
+         fails, the task goes back to doing. How they end reaches your next turn.\n"
+    );
+}
+
+#[test]
 fn a_move_says_the_hooks_its_task_skips() {
     let vault = Vault::new();
     fs::create_dir_all(vault.0.join("boards/core")).unwrap();
