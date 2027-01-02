@@ -235,7 +235,12 @@ pub fn board_window(root: &Path, note: Option<String>, window: &mut Window, cx: 
         let (workspace, model, committer, notes) = (workspace.clone(), model.clone(), committer.clone(), notes.clone());
         Box::new(move |window, cx| {
             let notices = needs_you(&workspace, &model, &committer, &notes, cx);
+            // Above the foot of the pane under them, so its words and links stay clear.
+            let lifted = workspace.read(cx).foot_under_notices(cx);
             crate::notices::stack(notices, workspace.entity_id(), window, cx)
+                .map(|stack| {
+                    div().when(lifted, |lift| lift.pb(px(layout::HOOKS_FOOT_HEIGHT))).child(stack).into_any_element()
+                })
                 .unwrap_or_else(|| div().into_any_element())
         })
     };
@@ -1501,6 +1506,42 @@ mod tests {
         assert!(closed.is_ok(), "{closed:?}");
         redraw(cx);
         assert!(in_a_notice(cx, "move-stopped-old"), "its pane closed: said here too");
+    }
+
+    #[gpui::test]
+    fn a_notice_over_a_pane_with_a_foot_comes_up_above_it(cx: &mut TestAppContext) {
+        let config =
+            "columns: [doing, review, done]\nhooks:\n  on_status:\n    review: [\"true\"]\n    done: [\"exit 3\"]\n";
+        let vault = TempDir::vault(&[
+            ("boards/alpha/board.yml", config),
+            ("boards/alpha/old.md", "---\nstatus: doing\n---\n# Old\n"),
+            ("boards/alpha/other.md", "---\nstatus: doing\n---\n# Other\n"),
+        ]);
+        for (column, cmd) in [("review", "true"), ("done", "exit 3")] {
+            let trusted =
+                oyez_core::hook_trust::Trusted { board: "alpha".into(), column: column.into(), cmd: cmd.into() };
+            oyez_core::hook_trust::trust(&vault.0, &trusted).unwrap();
+        }
+        let cx = open(cx, &vault);
+        let workspace = shown_workspace(cx);
+        let (old, other) = (TaskId::parse("old").unwrap(), TaskId::parse("other").unwrap());
+        workspace.update_in(cx, |w, window, cx| w.open_task(&other, window, cx));
+        let model = workspace.read_with(cx, |w, _| w.model().clone());
+        model.update(cx, |model, cx| model.move_task(&other, "review", cx));
+        let footed = crate::test_support::until(|| {
+            redraw(cx);
+            bounds(cx, "hooks-foot").is_some() && !workspace.read_with(cx, |w, _| w.is_moving(&other))
+        });
+        assert!(footed, "other's review hooks ran, in a pane with a foot at the bottom right");
+        model.update(cx, |model, cx| model.move_task(&old, "done", cx));
+        let said = crate::test_support::until(|| {
+            redraw(cx);
+            bounds(cx, "move-stopped-old").is_some()
+        });
+        assert!(said, "old's failure, said in other's space");
+        let (notice, foot) = (bounds(cx, "move-stopped-old").unwrap(), bounds(cx, "hooks-foot").unwrap());
+        let edge = px(crate::theme::layout::NOTICE_EDGE);
+        assert!(notice.bottom() <= foot.top() - edge + px(0.5), "above the pane's foot: {notice:?} {foot:?}");
     }
 
     #[gpui::test]

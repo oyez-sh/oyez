@@ -639,6 +639,13 @@ impl Layout {
         rects
     }
 
+    /// The pane at the space's bottom right, where notices come up, by the tab it shows.
+    pub fn bottom_right(&self) -> Option<PaneId> {
+        const EPSILON: f32 = 1e-4;
+        let corner = |rect: &Rect| rect.x + rect.width > 1.0 - EPSILON && rect.y + rect.height > 1.0 - EPSILON;
+        self.rects().into_iter().find(|(_, rect)| corner(rect)).map(|(pane, _)| pane)
+    }
+
     /// The nearest pane on one side of the focused one: of those on that side, the closest, then
     /// the one overlapping it most, then the first in reading order. By the tab it shows.
     fn toward(&self, direction: Direction) -> Option<PaneId> {
@@ -1432,6 +1439,14 @@ mod tests {
         assert!(close_to(r(a).width, 0.3) && close_to(r(a).height, 1.0) && close_to(r(a).x, 0.0));
         assert!(close_to(r(b).x, 0.3) && close_to(r(b).width, 0.7) && close_to(r(b).height, 0.7));
         assert!(close_to(r(c).y, 0.7) && close_to(r(c).height, 0.3));
+    }
+
+    #[test]
+    fn the_pane_at_the_bottom_right_is_the_one_in_the_corner() {
+        let (layout, _, _, c) = uneven();
+        assert_eq!(layout.bottom_right(), Some(c), "under the notices");
+        let one = Layout::default();
+        assert_eq!(one.bottom_right(), Some(one.focused()));
     }
 
     #[test]

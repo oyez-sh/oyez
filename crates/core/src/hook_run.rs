@@ -188,6 +188,12 @@ pub fn passed_foot(to: &str, count: usize, took: Duration) -> String {
     format!("in {to} \u{b7} {passed} \u{b7} {}", crate::date::clock(took))
 }
 
+/// Its foot once a failure sent to its agent landed on its retry: who fixed it, and how long since
+/// it first failed (`in done · fixed by pi · 2m`).
+pub fn fixed_foot(to: &str, agent: &str, took: Duration) -> String {
+    format!("in {to} \u{b7} fixed by {agent} \u{b7} {}", crate::date::short(took))
+}
+
 /// Its foot once the rest were cancelled, asked about: `in done · the rest not run`.
 pub fn cancelled_foot(to: &str) -> String {
     format!("in {to} \u{b7} the rest not run")
@@ -588,5 +594,6 @@ mod tests {
         assert_eq!(failed_foot("done", Some("review")), "back in review");
         assert_eq!(failed_foot("done", None), "in done", "moved on since: where it stayed");
         assert_eq!(cancelled_foot("done"), "in done \u{b7} the rest not run");
+        assert_eq!(fixed_foot("done", "pi", Duration::from_secs(130)), "in done \u{b7} fixed by pi \u{b7} 2m");
     }
 }

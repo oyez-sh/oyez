@@ -1570,7 +1570,12 @@ impl Workspace {
         let Some(moving) = self.moves.remove(task) else { return };
         let count = moving.prepared.as_ref().map_or(0, |prepared| prepared.hooks.len());
         let fixed = self.fixes.get_mut(task).filter(|fixing| fixing.fix.to == moving.to && fixing.landed.is_none());
-        let landed = fixed.map(|fixing| fixing.landed = Some(fixing.since.elapsed())).is_some();
+        let fixed_by = fixed.map(|fixing| {
+            let took = fixing.since.elapsed();
+            fixing.landed = Some(took);
+            (fixing.fix.agent.clone(), took)
+        });
+        let landed = fixed_by.is_some();
         if landed {
             // Said once by its notice, for a moment, then let go.
             let said = task.clone();
@@ -1594,7 +1599,10 @@ impl Workspace {
             && let Some((run, _)) = self.runs.get(task)
         {
             run.update(cx, |run, cx| {
-                let foot = oyez_core::hook_run::passed_foot(&moving.to, count, run.took());
+                let foot = match &fixed_by {
+                    Some((Some(agent), took)) => oyez_core::hook_run::fixed_foot(&moving.to, agent, *took),
+                    _ => oyez_core::hook_run::passed_foot(&moving.to, count, run.took()),
+                };
                 run.ended(foot, cx);
             });
         }
@@ -2013,6 +2021,12 @@ impl Workspace {
         if let Some(task) = newest {
             self.send_failure(&task, cx);
         }
+    }
+
+    /// Whether the pane at the bottom right of the space shown has a foot, under the notices.
+    pub fn foot_under_notices(&self, cx: &App) -> bool {
+        let Location::Space(task) = self.current() else { return false };
+        self.spaces.get(task).is_some_and(|space| space.read(cx).foot_at_bottom_right())
     }
 
     /// Whether a task's run of hooks is on screen: its space shown, its pane in front of its strip.
@@ -6488,6 +6502,8 @@ mod tests {
         assert_eq!(read(&vault, "first-ran"), "x\n", "retried from the hook that failed: the first ran once");
         let said = fix_said(&workspace, cx).unwrap().words;
         assert!(said.starts_with(&format!("fix-auth in done \u{b7} fixed by {agent} \u{b7} ")), "{said}");
+        let foot = run_foot(&workspace, cx).map(|(foot, _)| foot).unwrap_or_default();
+        assert!(foot.starts_with(&format!("in done \u{b7} fixed by {agent} \u{b7} ")), "its pane says so: {foot}");
         // Said once: gone after a moment.
         cx.executor().advance_clock(crate::theme::motion::NOTE_SAID);
         settle(cx);

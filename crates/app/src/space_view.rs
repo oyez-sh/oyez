@@ -738,6 +738,12 @@ impl SpaceView {
         })
     }
 
+    /// Whether the pane at its bottom right, where notices come up, shows a foot: a run of hooks.
+    pub fn foot_at_bottom_right(&self) -> bool {
+        let corner = self.layout.bottom_right();
+        corner.is_some_and(|tab| matches!(self.files.get(&tab), Some(FilePane::Hooks(_))))
+    }
+
     /// Whether the run of hooks shown here is in front of its strip, on screen.
     pub fn hooks_shown(&self) -> bool {
         let tab = self.files.iter().find_map(|(tab, file)| matches!(file, FilePane::Hooks(_)).then_some(*tab));

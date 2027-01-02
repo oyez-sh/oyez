@@ -630,6 +630,9 @@ pub mod layout {
     /// A column's run of hooks (`oyez-hooks-pane`): its foot's padding, the gap between what it
     /// says, and between a link and its keys.
     pub const HOOKS_FOOT_PAD: (f32, f32) = (S8, S16);
+    /// A hooks pane's foot, as tall as drawn: what the notices come up above when that pane is
+    /// under them, so its words and links stay clear (`oyez-notice`).
+    pub const HOOKS_FOOT_HEIGHT: f32 = HAIRLINE + HOOKS_FOOT_PAD.0 * 2.0 + super::text::META * super::text::LINE_HEIGHT;
     pub const HOOKS_FOOT_GAP: f32 = S16;
     pub const HOOKS_LINK_GAP: f32 = 6.0;
     /// A dialog that asks first (`oyez-task-delete`): its width, how far down, its padding
