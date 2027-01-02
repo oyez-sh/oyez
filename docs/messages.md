@@ -287,6 +287,10 @@ the next trust starts the list fresh), and what a copy lacks that cannot be list
 - `the {} folder it runs in is not there`
   after `could not start:`.
   > the api folder it runs in is not there
+- `this Mac has no copy of {}`
+  after `could not start:`: a hook `in:` a repo the task works in that this Mac has no clone of,
+  so it cannot run there, never passing for it.
+  > check could not start: this Mac has no copy of github.com/acme/api
 - `{} would not start: {}`
   after `could not start:`: the shell hooks run in (`/bin/zsh`) would not start.
   > zsh would not start: oyez is not allowed to write there

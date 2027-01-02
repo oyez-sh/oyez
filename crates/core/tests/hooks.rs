@@ -519,9 +519,11 @@ fn a_hook_for_a_repo_this_mac_has_no_copy_of_cannot_start_never_passing() {
     fs::create_dir_all(&vault).unwrap();
     let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n      - name: check\n        in: github.com/org/gone\n        cmd: true\n";
     let run = oyez_core::hooks::Run { repos: vec!["github.com/org/gone".into()], ..run("done", config) };
+    // A folder of its name where its copy would be, left from before: never taken for its copy.
+    fs::create_dir_all(dir.0.join("work/b/fix-auth/gone")).unwrap();
     let ran = prepare(&vault, &machine(&dir), &run).run_hook(0);
     assert!(
-        matches!(&ran[0].outcome, Outcome::NotStarted(why) if why == "the gone folder it runs in is not there"),
+        matches!(&ran[0].outcome, Outcome::NotStarted(why) if why == "this Mac has no copy of github.com/org/gone"),
         "{ran:?}"
     );
 }

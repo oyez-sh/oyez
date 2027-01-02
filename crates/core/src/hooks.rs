@@ -1,7 +1,7 @@
 //! Lifecycle hooks (decisions.md §11, `docs/plans/lifecycle-hooks.md`): the commands a board runs
 //! when a task lands in a column, once per repo of the task unless a hook says where (`in:`,
-//! `once:`) and for which tasks (`tags:`), hook by hook, stopping at the first failure. Each runs to its end, its first failed line (`shell`) or its timeout; only the tail of
-//! its output is kept.
+//! `once:`) and for which tasks (`tags:`), hook by hook, stopping at the first failure. Each runs
+//! to its end, its first failed line (`shell`) or its timeout; only the tail of its output is kept.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -180,19 +180,27 @@ pub fn for_task(hooks: Vec<Hook>, repos: &[String], tags: &[String]) -> (Vec<Hoo
     (runs, skipped)
 }
 
+/// Where one hook runs for a task: its places, and the repos its `in:` names that the task has
+/// and this Mac has no copy of.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub found: Vec<Place>,
+    pub missing: Vec<String>,
+}
+
 /// Where `hook` runs for a task whose folder is `plan`, one it does not skip (`skipped_by`): its
-/// `in:` repos' worktrees, the task's folder for `once:`, else every place (`places`). A repo it
-/// names with no clone on this Mac has no worktree: its place is where the worktree would be, so
-/// the hook cannot start and says so, never passing for a check it did not run.
-pub fn places_of(hook: &Hook, plan: &crate::task_folder::Plan) -> Vec<Place> {
+/// `in:` repos' worktrees, the task's folder for `once:`, else every place (`places`). Its `in:`
+/// repos with no clone on this Mac are `missing`: the hook cannot run, never passing for a check
+/// it did not run, and never in a folder that is not their copy.
+pub fn places_of(hook: &Hook, plan: &crate::task_folder::Plan) -> Places {
     if hook.scope.once {
-        return vec![once(plan)];
+        return Places { found: vec![once(plan)], missing: Vec::new() };
     }
-    let Some(only_in) = &hook.scope.only_in else { return places(plan) };
+    let Some(only_in) = &hook.scope.only_in else { return Places { found: places(plan), missing: Vec::new() } };
     let made = plan.worktrees.iter().filter(|worktree| only_in.contains(&worktree.repo));
-    let missing = plan.missing.iter().filter(|repo| only_in.contains(repo));
-    let missing = missing.map(|repo| plan.dir.join(repo.rsplit('/').next().unwrap_or(repo)));
-    made.map(|worktree| in_worktree(&worktree.path)).chain(missing.map(|path| in_worktree(&path))).collect()
+    let found = made.map(|worktree| in_worktree(&worktree.path)).collect();
+    let missing = plan.missing.iter().filter(|repo| only_in.contains(repo)).cloned().collect();
+    Places { found, missing }
 }
 
 /// The steps for `hooks` in `places`: hook by hook, each in every place, so every repo's tests
@@ -431,7 +439,7 @@ pub struct Prepared {
     /// Those that run for this task, in order: the ones it skips are not among them.
     pub hooks: Vec<Hook>,
     /// Where each of `hooks` runs.
-    pub places: Vec<Vec<Place>>,
+    pub places: Vec<Places>,
     /// Those it skips, in their place.
     pub skipped: Vec<Skipped>,
     /// How they run.
@@ -478,7 +486,16 @@ impl Prepared {
         say(&crate::hook_run::heading(at + 1, self.hooks.len(), &title));
         let mut runner = self.runner.clone();
         runner.env.extend_from_slice(handed);
-        let places = self.places.get(at).map(Vec::as_slice).unwrap_or_default();
+        let (places, missing) = match self.places.get(at) {
+            Some(places) => (places.found.as_slice(), places.missing.as_slice()),
+            None => (&[][..], &[][..]),
+        };
+        // A repo it is for with no copy here: it cannot run, in any of its places.
+        if !missing.is_empty() {
+            let ran = not_started(hook, &say!("this Mac has no copy of {}", missing.join(", ")));
+            say(&crate::hook_run::ended(&title, &ran));
+            return vec![ran];
+        }
         let several = places.len() > 1;
         let columns = watch.map_or(COLUMNS, |watch| watch.columns).into();
         let mut ran: Vec<Ran> = Vec::with_capacity(places.len());
