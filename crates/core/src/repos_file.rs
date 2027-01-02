@@ -38,7 +38,7 @@ impl Repos {
             };
             let setup = match entry.value {
                 Node::Map(keys) => match keys.into_iter().find(|key| key.key == "setup") {
-                    Some(setup) => hooks_of(setup.value, &mut repos.bad)
+                    Some(setup) => hooks_of(setup.value, crate::board::Keys::Setup, &mut repos.bad)
                         .ok_or_else(|| error(setup.line, &say!("a repo's setup is a list of commands")))?,
                     None => Vec::new(),
                 },
@@ -147,7 +147,7 @@ pub fn with_setup(raw: &str, repo: &str, cmd: &str) -> Result<String, EditError>
         return Ok(raw.to_string());
     }
     let mut expected = repos.repos.clone();
-    let hook = Hook { name: None, cmd: cmd.to_string() };
+    let hook = Hook { name: None, cmd: cmd.to_string(), ..Hook::default() };
     match expected.iter_mut().find(|(named, _)| *named == repo) {
         Some((_, setup)) => setup.push(hook),
         None => expected.push((repo.clone(), vec![hook])),
@@ -407,5 +407,9 @@ mod tests {
         assert_eq!(beside.repos, [("github.com/me/b".to_string(), vec![])]);
         assert_eq!(beside.bad.len(), 1, "{:?}", beside.bad);
         assert!(beside.bad[0].1.contains("setup:"), "{:?}", beside.bad);
+        // Where a board's hook runs is a board's to say: a setup command runs in its repo's copy.
+        let scoped = Repos::from_raw("github.com/me/b:\n  setup:\n    - cmd: make\n      once: true\n").unwrap();
+        assert_eq!(scoped.setup_of("github.com/me/b"), []);
+        assert_eq!(scoped.bad, [(4, "`once` is not part of a hook (it has `name` and `cmd`)".to_string())]);
     }
 }

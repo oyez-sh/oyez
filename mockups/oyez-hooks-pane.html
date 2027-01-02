@@ -155,6 +155,9 @@ a{color:var(--you);text-decoration:none}a:hover{color:var(--you-hover)}
 <div class="l">   88b9ea4..c41e07d  main -&gt; main</div>
 <div class="l ok">▍ ✓ push · 2.3s</div>
 <div class="l"> </div>
+<!-- A hook this task skips (`tags:` it lacks, `in:` a repo it is not in) is said in its place, quiet as what did not run, with no number: it is not one of the steps. -->
+<div class="l"><span class="bar">▍</span> <span class="m">publish · skipped: not tagged release</span></div>
+<div class="l"> </div>
 <div class="l h">▍ 5 of 6 · install in Applications</div>
 <div class="c"><span class="bar">▍</span> cd "$(git worktree list | head -1 | cut -d' ' -f1)" &amp;&amp; cargo xtask install</div>
 <div class="l">   <span class="a2">Compiling</span> oyez-app v0.4.2 (crates/app)</div>

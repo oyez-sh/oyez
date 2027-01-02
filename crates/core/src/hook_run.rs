@@ -66,6 +66,12 @@ pub fn not_run(titles: &[String]) -> String {
     format!("{}{BAR}{RESET} {}not run: {}{RESET}\r\n", fg(AUTOMATION), fg(SECONDARY), titles.join(", "))
 }
 
+/// A hook this task skips, in its place among those that run, quiet as what did not run is:
+/// `▍ publish · skipped: not tagged release`. Not one of the steps: it has no number.
+pub fn skipped(title: &str, why: &str) -> String {
+    format!("{}{BAR}{RESET} {}{title} \u{b7} skipped: {why}{RESET}\r\n", fg(AUTOMATION), fg(SECONDARY))
+}
+
 /// A failed step run again, under its failure: `▍ retry from check`, after a line's gap.
 pub fn retry(title: &str) -> String {
     format!("\r\n{}", violet(&format!("retry from {title}")))
@@ -280,6 +286,13 @@ mod tests {
         assert_eq!(shown(&command), "\u{258d} cargo xtask check --since main\n");
         assert!(command.starts_with(&format!("{}\u{258d}{RESET} {}", fg(AUTOMATION), fg(SECONDARY))));
         assert_eq!(shown(&super::command("cargo test", Some("api"), 80)), "\u{258d} api \u{b7} cargo test\n");
+    }
+
+    #[test]
+    fn a_skipped_hook_is_said_quietly_without_a_number() {
+        let skipped = skipped("publish", "not tagged release");
+        assert_eq!(shown(&skipped), "\u{258d} publish \u{b7} skipped: not tagged release\n");
+        assert!(skipped.starts_with(&format!("{}\u{258d}{RESET} {}", fg(AUTOMATION), fg(SECONDARY))), "{skipped:?}");
     }
 
     #[test]

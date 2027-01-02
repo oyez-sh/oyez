@@ -58,7 +58,7 @@ impl Moving {
     /// turned off.
     pub fn unasked(&self) -> bool {
         let Some(hook) = self.hook() else { return true };
-        self.confirmed.contains(&self.at) || !self.trust.asks(self.confirm, &self.board, &self.to, &hook.cmd)
+        self.confirmed.contains(&self.at) || !self.trust.asks(self.confirm, &self.board, &self.to, &hook.trusted_as())
     }
 }
 
@@ -129,7 +129,7 @@ impl ConfirmHook {
             count,
             from_board: moving.from_board,
             command: moving.hook().map(shown).unwrap_or_default().into(),
-            hook: moving.hook().cloned().unwrap_or_else(|| Hook { name: None, cmd: String::new() }),
+            hook: moving.hook().cloned().unwrap_or_default(),
             after,
             trust: false,
             focus: cx.focus_handle(),
@@ -218,7 +218,14 @@ impl Render for ConfirmHook {
                     .border_b(px(layout::HAIRLINE))
                     .border_color(colour::HAIRLINE)
                     .text_color(colour::TEXT_SECONDARY)
-                    .child(format!("hook {} of {} \u{b7} {source}", self.number, self.count)),
+                    .child(
+                        // Where it runs and for which tasks, trusted with it.
+                        [format!("hook {} of {}", self.number, self.count), source.to_string()]
+                            .into_iter()
+                            .chain(self.hook.scope.words())
+                            .collect::<Vec<_>>()
+                            .join(" \u{b7} "),
+                    ),
             )
             .child(hook)
             .child(quiet().pt(px(layout::HOOK_CONFIRM_LABEL_PAD)).child(self.after.clone()));
@@ -288,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_command_is_shown_as_written_without_its_last_line_break() {
-        let shown = |cmd: &str| shown(&Hook { name: None, cmd: cmd.into() });
+        let shown = |cmd: &str| shown(&Hook { name: None, cmd: cmd.into(), ..Hook::default() });
         assert_eq!(shown("git push"), "git push");
         assert_eq!(shown("for i in 1 2; do\n\techo $i\ndone\n\n"), "for i in 1 2; do\n    echo $i\ndone");
     }

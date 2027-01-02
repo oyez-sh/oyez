@@ -339,6 +339,18 @@ In an MCP tool's answer and `oyez task move`'s output (decisions.md §10).
   > review's hooks run now, in order: cargo test; if one fails, the task goes back to doing. How they end reaches your next turn.
 - `{when}. How they end reaches your next turn.`
   > review's hooks run now, in order: cargo test. How they end reaches your next turn.
+- `skipped: {}`
+  after the hooks that run, those of the column the task skips (`in:`, `tags:`), each with why.
+  > done's hooks run now, in order: check, land on main; skipped: publish (not tagged release); if one fails, the task goes back to review. How they end reaches your next turn.
+- `no hooks run for {column}; {skipped}`
+  every hook of the column skipped.
+  > no hooks run for done; skipped: publish (not tagged release)
+- `not tagged {}`
+  why a hook is skipped, after its name: the task has none of its `tags:`; also in the run's pane
+  (`▍ publish · skipped: not tagged release`).
+  > not tagged release or beta
+- `not in this task's repos`
+  as above: the task works in none of its `in:` repos.
 
 ### `oyez setup` and `oyez link`
 
@@ -749,6 +761,10 @@ for a column) is kept quietly or not at all.
 - `` a state for `{column}` is never used: `{column}` is not a column of this board ``
 - `` hooks for `{status}` never run: `{status}` is not a column of this board ``
 - `` line {line}: `{key}` is not a hook oyez runs (it knows `on_status`) ``
+- `` line {line}: `in` names {repo}, which repos.yml does not list: no task here works in it ``
+  in `oyez check` only, knowing the vault's `repos.yml`: a hook's `in:` names a repo no task of
+  the vault is in (mistyped, or copied from elsewhere), so it never runs.
+  > boards/core/board.yml: line 6: `in` names github.com/acme/ap, which repos.yml does not list: no task here works in it
 - `{e}; the board uses the default columns`
   > line 2: `columns` is a list, like `[todo, done]`; the board uses the default columns
 - `` a task's file name is its id: lowercase letters, digits and single hyphens, like `fix-auth.md` ``
@@ -970,7 +986,18 @@ After `line N:` in a notice and `oyez check`.
 - `` a column's state is one word, like `done` ``
 - `` `states` maps a column to its state ``
 - `` `{name}` is no state: not-started, started, done or canceled ``
-- `` `{}` is not part of a hook (it has `name` and `cmd`) ``
+- `` `{}` is not part of a hook (it has {has}) ``
+  a board's hook has `name`, `cmd`, `in`, `once` and `tags`; a repo's setup command, `name` and
+  `cmd`.
+  > line 6: `once` is not part of a hook (it has `name` and `cmd`)
+- `` `in` is a repo, or a list of them ``
+- `` `in` names no repo: write it like github.com/acme/api ``
+- `` `once` is true or false ``
+- `` `{title}` says both `in` and `once`: one or the other ``
+  > line 8: `tell my phone` says both `in` and `once`: one or the other
+- `` `tags` is a list of words, like `[release]` ``
+- `` `tags` names no tag: write them without `#`, like `tags: [release]` (a `#` starts a comment) ``
+  `tags: #release` is YAML's comment: read, it would run the hook for every task.
 - `a hook`
 - `` a hook named `{name}` ``
 - `` {said} has no `cmd` to run ``

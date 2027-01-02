@@ -245,9 +245,10 @@ impl BoardConfig {
                         match (hook.key.as_str(), hook.value) {
                             ("on_status", Node::Map(statuses)) => {
                                 for status in statuses {
-                                    let commands = hooks_of(status.value, &mut config.bad_hooks).ok_or_else(|| {
-                                        error(status.line, &say!("a status's hooks are a list of commands"))
-                                    })?;
+                                    let commands = hooks_of(status.value, Keys::Board, &mut config.bad_hooks)
+                                        .ok_or_else(|| {
+                                            error(status.line, &say!("a status's hooks are a list of commands"))
+                                        })?;
                                     config.on_status.push((status.key, commands));
                                 }
                             }
@@ -304,14 +305,70 @@ impl BoardConfig {
     }
 }
 
-/// A hook: the command it runs, and a name to say it by (`merge into main`), when it has one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A hook: the command it runs, a name to say it by (`merge into main`), when it has one, and
+/// where it runs and for which tasks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hook {
     pub name: Option<String>,
     pub cmd: String,
+    pub scope: Scope,
+}
+
+/// Where a hook runs and for which tasks (`in:`, `once:`, `tags:`, decisions.md §11): none of
+/// them, in every repo of every task, as before they were.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Scope {
+    /// `in:`: only in these repos' copies, by address (`github.com/acme/api`).
+    pub only_in: Option<Vec<String>>,
+    /// `once: true`: one time, in the task's folder, whatever its repos.
+    pub once: bool,
+    /// `tags:`: only for tasks with one of them, in any case; none, every task.
+    pub tags: Vec<String>,
+    /// The line of its `in:`, where `oyez check` says a repo it names is not the vault's.
+    pub in_line: usize,
+}
+
+impl Scope {
+    /// Whether it says none of them: every repo of every task.
+    pub fn is_everywhere(&self) -> bool {
+        self.only_in.is_none() && !self.once && self.tags.is_empty()
+    }
+
+    /// Where and for which tasks, as a confirmation says it after the hook's place, each its
+    /// own: `in oyez, oyez-site`, `once`, `tagged release or beta`; none said, nothing.
+    pub fn words(&self) -> Vec<String> {
+        let name = |repo: &String| repo.rsplit('/').next().unwrap_or(repo).to_string();
+        let only_in =
+            self.only_in.iter().map(|repos| format!("in {}", repos.iter().map(name).collect::<Vec<_>>().join(", ")));
+        let once = self.once.then(|| "once".to_string());
+        let tags = (!self.tags.is_empty()).then(|| format!("tagged {}", self.tags.join(" or ")));
+        only_in.chain(once).chain(tags).collect()
+    }
 }
 
 impl Hook {
+    /// What trusting it trusts (`hook_trust`): the whole hook as written, where it runs and for
+    /// which tasks with its command, so a change to any of them asks again. One that says none of
+    /// them is its command alone, trusted as it was before they were.
+    pub fn trusted_as(&self) -> String {
+        let scope = &self.scope;
+        if scope.is_everywhere() {
+            return self.cmd.clone();
+        }
+        // Apart from its command by a character no board.yml writes.
+        let mut said = self.cmd.clone();
+        if let Some(repos) = &scope.only_in {
+            said.push_str(&format!("\u{0}in: {}", repos.join(", ")));
+        }
+        if scope.once {
+            said.push_str("\u{0}once: true");
+        }
+        if !scope.tags.is_empty() {
+            said.push_str(&format!("\u{0}tags: {}", scope.tags.join(", ")));
+        }
+        said
+    }
+
     /// How it is said, on one line: its name, else its command, its first line and `…` when it
     /// has more.
     pub fn title(&self) -> String {
@@ -330,10 +387,18 @@ impl Hook {
     }
 }
 
+/// What a hook written as keys may say besides its `name` and `cmd`: a board's, where it runs and
+/// for which tasks; a repo's setup command, nothing (it runs in its repo's copy).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Keys {
+    Board,
+    Setup,
+}
+
 /// A list of hooks as written (`[a, b]`, one command, or `- ` items, plain or as keys); the ones
 /// that cannot run kept in `bad`. None when it is keys, not a list.
-pub(crate) fn hooks_of(value: Node, bad: &mut Vec<(usize, String)>) -> Option<Vec<Hook>> {
-    let plain = |cmd: String| Hook { name: None, cmd };
+pub(crate) fn hooks_of(value: Node, keys: Keys, bad: &mut Vec<(usize, String)>) -> Option<Vec<Hook>> {
+    let plain = |cmd: String| Hook { name: None, cmd, scope: Scope::default() };
     Some(match value {
         Node::List(commands) => commands.into_iter().map(plain).collect(),
         Node::Text(command) if command.is_empty() => Vec::new(),
@@ -342,34 +407,100 @@ pub(crate) fn hooks_of(value: Node, bad: &mut Vec<(usize, String)>) -> Option<Ve
             .into_iter()
             .filter_map(|item| match item {
                 Item::Text(cmd) => Some(plain(cmd)),
-                Item::Map(keys) => hook_of(&keys, bad),
+                Item::Map(fields) => hook_of(&fields, keys, bad),
             })
             .collect(),
         Node::Map(_) => return None,
     })
 }
 
-/// A hook written as keys: `cmd`, and a `name` to say it by. One with no `cmd`, or a key it does
-/// not know, is kept in `bad` with its line and why, and left out.
-fn hook_of(keys: &[Entry], bad: &mut Vec<(usize, String)>) -> Option<Hook> {
-    let text = |key: &str| match keys.iter().find(|entry| entry.key == key).map(|entry| &entry.value) {
+/// A hook written as keys: `cmd`, a `name` to say it by, and on a board where it runs and for
+/// which tasks (`scope_of`). One with no `cmd`, a key it does not know, or where or for which
+/// tasks said wrongly, is kept in `bad` with its line and why, and left out: run anywhere else, a
+/// hook may do what it must not (a push from the wrong repo), and left out it is said.
+fn hook_of(fields: &[Entry], keys: Keys, bad: &mut Vec<(usize, String)>) -> Option<Hook> {
+    let text = |key: &str| match fields.iter().find(|entry| entry.key == key).map(|entry| &entry.value) {
         Some(Node::Text(text)) if !text.trim().is_empty() => Some(text.clone()),
         _ => None,
     };
-    let line = keys.first().map_or(0, |entry| entry.line);
-    if let Some(odd) = keys.iter().find(|entry| !matches!(entry.key.as_str(), "name" | "cmd")) {
-        bad.push((odd.line, say!("`{}` is not part of a hook (it has `name` and `cmd`)", odd.key)));
+    let line = fields.first().map_or(0, |entry| entry.line);
+    let known = |key: &str| match keys {
+        Keys::Board => matches!(key, "name" | "cmd" | "in" | "once" | "tags"),
+        Keys::Setup => matches!(key, "name" | "cmd"),
+    };
+    if let Some(odd) = fields.iter().find(|entry| !known(&entry.key)) {
+        let has = match keys {
+            Keys::Board => "`name`, `cmd`, `in`, `once` and `tags`",
+            Keys::Setup => "`name` and `cmd`",
+        };
+        bad.push((odd.line, say!("`{}` is not part of a hook (it has {has})", odd.key)));
         return None;
     }
     let name = text("name");
-    match text("cmd") {
-        Some(cmd) => Some(Hook { name, cmd }),
-        None => {
-            let said = name.map_or(say!("a hook"), |name| say!("a hook named `{name}`"));
-            bad.push((line, say!("{said} has no `cmd` to run")));
+    let Some(cmd) = text("cmd") else {
+        let said = name.map_or(say!("a hook"), |name| say!("a hook named `{name}`"));
+        bad.push((line, say!("{said} has no `cmd` to run")));
+        return None;
+    };
+    let hook = Hook { name, cmd, scope: Scope::default() };
+    match scope_of(fields, &hook.title(), line) {
+        Ok(scope) => Some(Hook { scope, ..hook }),
+        Err(said) => {
+            bad.push(said);
             None
         }
     }
+}
+
+/// Where a hook written as `fields` runs and for which tasks, its title `title` and its first
+/// line `line`; or what is wrong, with its line.
+fn scope_of(fields: &[Entry], title: &str, line: usize) -> Result<Scope, (usize, String)> {
+    let field = |key: &str| fields.iter().find(|entry| entry.key == key);
+    // A list as written: `[a, b]`, one `- ` item a line, or one word.
+    let words = |entry: &Entry| match &entry.value {
+        Node::List(items) => Some(items.clone()),
+        Node::Text(text) if text.trim().is_empty() => Some(Vec::new()),
+        Node::Text(text) => Some(vec![text.clone()]),
+        Node::Items(_) | Node::Map(_) => None,
+    };
+    let mut scope = Scope::default();
+    if let Some(entry) = field("in") {
+        let named = words(entry).ok_or_else(|| (entry.line, say!("`in` is a repo, or a list of them")))?;
+        let mut repos: Vec<String> = Vec::new();
+        for repo in named.iter().filter(|repo| !repo.trim().is_empty()) {
+            let Some(address) = crate::task_folder::normalize(repo) else {
+                let why = say!("`{}` is not a repo's address: write it like github.com/acme/api", repo.trim());
+                return Err((entry.line, why));
+            };
+            if !repos.contains(&address) {
+                repos.push(address);
+            }
+        }
+        if repos.is_empty() {
+            return Err((entry.line, say!("`in` names no repo: write it like github.com/acme/api")));
+        }
+        (scope.only_in, scope.in_line) = (Some(repos), entry.line);
+    }
+    if let Some(entry) = field("once") {
+        scope.once = match &entry.value {
+            Node::Text(said) if said.trim() == "true" => true,
+            Node::Text(said) if said.trim() == "false" => false,
+            _ => return Err((entry.line, say!("`once` is true or false"))),
+        };
+    }
+    if scope.once && scope.only_in.is_some() {
+        return Err((line, say!("`{title}` says both `in` and `once`: one or the other")));
+    }
+    if let Some(entry) = field("tags") {
+        let written = words(entry).ok_or_else(|| (entry.line, say!("`tags` is a list of words, like `[release]`")))?;
+        scope.tags = crate::tags::words(written.iter().map(String::as_str)).into_iter().map(String::from).collect();
+        if scope.tags.is_empty() {
+            let why =
+                say!("`tags` names no tag: write them without `#`, like `tags: [release]` (a `#` starts a comment)");
+            return Err((entry.line, why));
+        }
+    }
+    Ok(scope)
 }
 
 /// `raw` (a `board.yml`) with column `from` named `to`, where its name is written: its entry in
@@ -643,6 +774,15 @@ fn verified(text: String, expected: &BoardConfig) -> Result<String, EditError> {
             bad_layouts: without(&config.bad_layouts),
             bad_states: without(&config.bad_states),
             unknown_hooks: config.unknown_hooks.iter().map(|(key, _)| (key.clone(), 0)).collect(),
+            on_status: config
+                .on_status
+                .iter()
+                .map(|(status, hooks)| {
+                    let unlined =
+                        |hook: &Hook| Hook { scope: Scope { in_line: 0, ..hook.scope.clone() }, ..hook.clone() };
+                    (status.clone(), hooks.iter().map(unlined).collect())
+                })
+                .collect(),
             ..config.clone()
         }
     };
@@ -887,7 +1027,8 @@ mod tests {
     fn a_hook_is_a_command_or_a_name_and_its_cmd() {
         let raw = "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n      - name: merge into main\n        cmd: git merge --no-edit \"task/$TASK_ID\"\n      - git push\n      - name: no command\n";
         let config = BoardConfig::from_raw(raw).unwrap();
-        let hook = |name: Option<&str>, cmd: &str| Hook { name: name.map(String::from), cmd: cmd.into() };
+        let hook =
+            |name: Option<&str>, cmd: &str| Hook { name: name.map(String::from), cmd: cmd.into(), ..Hook::default() };
         assert_eq!(
             hooks_for(&config, None, "done"),
             [hook(Some("merge into main"), "git merge --no-edit \"task/$TASK_ID\""), hook(None, "git push")],
@@ -900,6 +1041,81 @@ mod tests {
             renamed.contains("    shipped:\n      - name: merge into main\n        cmd: git merge"),
             "kept as written:\n{renamed}"
         );
+    }
+
+    /// `hooks` as `board.yml` writes them under `done:`, read.
+    fn done(hooks: &str) -> BoardConfig {
+        BoardConfig::from_raw(&format!("columns: [todo, done]\nhooks:\n  on_status:\n    done:\n{hooks}")).unwrap()
+    }
+
+    #[test]
+    fn a_hook_says_where_it_runs_and_for_which_tasks() {
+        let config = done(concat!(
+            "      - name: check\n        in: github.com/oyez-sh/oyez\n        cmd: cargo xtask check\n",
+            "      - name: build\n        in: [github.com/oyez-sh/oyez-site, \"git@github.com:me/b.git\"]\n        cmd: pnpm build\n",
+            "      - in: [github.com/me/c]\n        cmd: make\n",
+            "      - name: publish\n        tags: [release, \"#Beta\"]\n        in:\n          - github.com/oyez-sh/oyez\n        cmd: cargo xtask release\n",
+            "      - name: tell\n        once: true\n        cmd: say done\n",
+            "      - name: as today\n        once: false\n        tags: hotfix\n        cmd: git push\n",
+            "      - git push\n",
+        ));
+        assert_eq!(config.bad_hooks, []);
+        let scopes: Vec<Scope> = hooks_for(&config, None, "done").into_iter().map(|hook| hook.scope).collect();
+        let only_in = |repos: &[&str]| Some(repos.iter().map(|repo| repo.to_string()).collect());
+        let tags = |tags: &[&str]| tags.iter().map(|tag| tag.to_string()).collect();
+        assert_eq!(
+            scopes,
+            [
+                Scope { only_in: only_in(&["github.com/oyez-sh/oyez"]), in_line: 6, ..Scope::default() },
+                Scope {
+                    only_in: only_in(&["github.com/oyez-sh/oyez-site", "github.com/me/b"]),
+                    in_line: 9,
+                    ..Scope::default()
+                },
+                Scope { only_in: only_in(&["github.com/me/c"]), in_line: 11, ..Scope::default() },
+                Scope {
+                    only_in: only_in(&["github.com/oyez-sh/oyez"]),
+                    tags: tags(&["release", "Beta"]),
+                    in_line: 15,
+                    once: false
+                },
+                Scope { once: true, ..Scope::default() },
+                Scope { tags: tags(&["hotfix"]), ..Scope::default() },
+                Scope::default(),
+            ],
+            "by address as repos.yml writes them, any form; tags as words, without `#`"
+        );
+        assert!(Scope::default().is_everywhere() && !scopes[4].is_everywhere());
+        let words: Vec<Vec<String>> = scopes.iter().map(Scope::words).collect();
+        assert_eq!(words[1], ["in oyez-site, b"], "by each repo's name");
+        assert_eq!(words[3], ["in oyez", "tagged release or Beta"]);
+        assert_eq!((words[4].as_slice(), words[6].as_slice()), (&["once".to_string()][..], &[][..]));
+    }
+
+    #[test]
+    fn a_hook_that_says_where_or_for_which_tasks_wrongly_is_said_and_left_out() {
+        let bad = |hook: &str| {
+            let config = done(&format!("      - name: x\n{hook}        cmd: make\n      - git push\n"));
+            assert_eq!(cmds(hooks_for(&config, None, "done")), ["git push"], "{hook}: the rest kept");
+            config.bad_hooks
+        };
+        let said = |line: usize, why: &str| vec![(line, why.to_string())];
+        assert_eq!(
+            bad("        in: github.com/me/a\n        once: true\n"),
+            said(5, "`x` says both `in` and `once`: one or the other")
+        );
+        assert_eq!(bad("        once: yes\n"), said(6, "`once` is true or false"));
+        assert_eq!(
+            bad("        tags: #release\n"),
+            said(6, "`tags` names no tag: write them without `#`, like `tags: [release]` (a `#` starts a comment)"),
+            "in YAML a comment: the hook would run for every task"
+        );
+        assert_eq!(bad("        tags:\n          a: b\n"), said(6, "`tags` is a list of words, like `[release]`"));
+        assert_eq!(
+            bad("        in: api\n"),
+            said(6, "`api` is not a repo's address: write it like github.com/acme/api")
+        );
+        assert_eq!(bad("        in: []\n"), said(6, "`in` names no repo: write it like github.com/acme/api"));
     }
 
     #[test]
@@ -922,7 +1138,8 @@ mod tests {
 
     #[test]
     fn a_hook_is_said_by_its_name_else_its_command_s_first_line() {
-        let hook = |name: Option<&str>, cmd: &str| Hook { name: name.map(String::from), cmd: cmd.into() };
+        let hook =
+            |name: Option<&str>, cmd: &str| Hook { name: name.map(String::from), cmd: cmd.into(), ..Hook::default() };
         assert_eq!(hook(Some("land"), "for i in 1 2 3; do\n  x\ndone\n").title(), "land");
         assert_eq!(hook(None, "git push").title(), "git push");
         assert_eq!(hook(None, "cargo test\n").title(), "cargo test", "a block of one line");
@@ -931,7 +1148,7 @@ mod tests {
 
     #[test]
     fn a_hook_s_command_is_shown_as_written_less_its_last_line_breaks() {
-        let hook = |cmd: &str| Hook { name: None, cmd: cmd.into() };
+        let hook = |cmd: &str| Hook { name: None, cmd: cmd.into(), ..Hook::default() };
         assert_eq!(hook("git push").written(), "git push");
         assert_eq!(hook("for i in 1; do\n  x\ndone\n\n").written(), "for i in 1; do\n  x\ndone");
         assert_eq!(hook("x\r\n").written(), "x");

@@ -115,7 +115,10 @@ pub fn perform(root: &Path, action: Action, json: bool, today: &str) -> Result<D
     // Every file of the vault oyez reads, said as it reads it: the boards', and `repos.yml` and
     // `views.yml`, read where they are used but said here too, so an agent that wrote one knows
     // before it is used.
-    let mut found = vault.problems();
+    // A hook `in:` a repo `repos.yml` does not list runs for no task: said, once it can be read.
+    let listed: Option<Vec<String>> =
+        crate::repos_file::load(root).ok().map(|known| known.repos.into_iter().map(|(repo, _)| repo).collect());
+    let mut found = vault.problems_knowing(listed.as_deref());
     found.extend(crate::repos_file::problem(root));
     found.extend(crate::views_file::problem(root, |board| vault.board(board).is_some()));
     found.sort_by(|a, b| a.path.cmp(&b.path));
@@ -336,7 +339,9 @@ fn hooks_note(root: &Path, vault: &Vault, board: &str, was: Option<&str>, moved:
     let settings = std::env::home_dir().map(|home| crate::settings::file(&home));
     let settings = settings.and_then(|path| crate::settings::load(&path).ok()).unwrap_or_default();
     let confirm = settings.boards.confirm_hooks;
-    let said = crate::moving::hooks_said(board.name(), column, was, &hooks, &trust, confirm);
+    let strings = |said: Vec<&str>| said.into_iter().map(String::from).collect::<Vec<_>>();
+    let (hooks, skipped) = crate::hooks::for_task(hooks, &strings(moved.repos()), &strings(moved.tags()));
+    let said = crate::moving::hooks_said(board.name(), column, was, &hooks, &skipped, &trust, confirm);
     let lines: Vec<String> = std::iter::once(said).chain(defaults_unread.map(|why| why.to_string())).collect();
     Some(lines.join("\n"))
 }

@@ -535,7 +535,7 @@ fn link(vault: Option<&str>, file: &str) -> Result<ExitCode, String> {
     let trusted = oyez_core::hook_trust::Trusted::setup(&copy.repo, &line);
     // Added, and not kept as trusted: asked about the next time setup runs it, as any.
     let untrusted = oyez_core::hook_trust::trust(&root, &trusted).err();
-    let hook = Hook { name: None, cmd: line };
+    let hook = Hook { name: None, cmd: line, ..Hook::default() };
     let ink = ink();
     let mut out = std::io::stdout().lock();
     let written = |out: &mut std::io::StdoutLock, text: &str| out.write_all(text.as_bytes()).map_err(unwritten);

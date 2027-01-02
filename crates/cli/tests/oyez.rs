@@ -286,6 +286,32 @@ fn a_move_says_what_its_column_s_hooks_do() {
 }
 
 #[test]
+fn a_move_says_the_hooks_its_task_skips() {
+    let vault = Vault::new();
+    fs::create_dir_all(vault.0.join("boards/core")).unwrap();
+    let board = "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n      - name: check\n        in: github.com/acme/api\n        cmd: make\n      - name: publish\n        tags: [release]\n        cmd: make publish\n";
+    fs::write(vault.0.join("boards/core/board.yml"), board).unwrap();
+    let task = "---\nstatus: todo\nrepos: [github.com/acme/web]\ntags: [Release]\n---\n\n# Ship\n";
+    fs::write(vault.0.join("boards/core/ship.md"), task).unwrap();
+    let home = vault.0.join("home");
+    let out = Command::new(env!("CARGO_BIN_EXE_oyez"))
+        .args(["task", "move", "ship", "done"])
+        .env("OYEZ_VAULT", &vault.0)
+        .env("HOME", &home)
+        .env_remove("TASK_ID")
+        .env_remove("OYEZ_WORK")
+        .current_dir(std::env::temp_dir())
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "moved ship (core, done)\ndone's hooks run once the person confirms them in oyez, in order: publish; skipped: \
+         check (not in this task's repos); if one fails, the task goes back to todo. How they end reaches your next \
+         turn.\n"
+    );
+}
+
+#[test]
 fn a_move_says_what_of_its_hooks_could_not_be_read() {
     let vault = Vault::new();
     fs::create_dir_all(vault.0.join("boards/core")).unwrap();
@@ -1133,6 +1159,24 @@ fn check_fails_while_a_file_is_wrong_and_says_where_in_its_json_too() {
     assert_eq!(
         (code, out.as_str()),
         (1, "views.yml: line 2: the view `web` names `gone`, which is not a board here\n")
+    );
+}
+
+#[test]
+fn check_says_a_hook_that_says_where_or_for_which_tasks_wrongly() {
+    let vault = Vault::new();
+    vault.ok(&["board", "new", "b"]);
+    fs::write(vault.0.join("repos.yml"), "github.com/acme/api:\n").unwrap();
+    let hooks = "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n      - name: check\n        in: github.com/acme/ap\n        cmd: make\n      - name: tell\n        in: github.com/acme/api\n        once: true\n        cmd: say\n      - name: publish\n        tags: #release\n        cmd: make publish\n      - name: land\n        once: yes\n        cmd: git push\n      - name: release\n        tags: [release]\n        in: github.com/acme/api\n        cmd: make release\n";
+    fs::write(vault.0.join("boards/b/board.yml"), hooks).unwrap();
+    let (code, out, _) = vault.oyez(&["check"]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        out,
+        "boards/b/board.yml: line 8: `tell` says both `in` and `once`: one or the other; line 13: `tags` names no \
+         tag: write them without `#`, like `tags: [release]` (a `#` starts a comment); line 16: `once` is true or \
+         false; line 6: `in` names github.com/acme/ap, which repos.yml does not list: no task here works in it\n",
+        "each with its line; a tag no task has yet is none of them"
     );
 }
 

@@ -474,7 +474,7 @@ Rules:
 
 ## 11. Automation and extensibility: Decided
 
-- **Lifecycle hooks** per board in `board.yml`, with app-level defaults. Triggered on task events (status change, open, close). Run once per repo of the task.
+- **Lifecycle hooks** per board in `board.yml`, with app-level defaults. Triggered on task events (status change, open, close). Run once per repo of the task, unless a hook says where and for which tasks (below).
 
   ```yaml
   # board.yml
@@ -508,6 +508,41 @@ Rules:
       echo "main kept moving: sign off again" >&2
       exit 1
   ```
+
+- **A hook says where it runs and for which tasks** (David, 2 January 2027, `hooks-run-where-they-say`): hooks do two jobs, one about the task (tell me, ask the agent for a check, message my phone), to run once, and one about a repo's code (test it, build it, land it, push it), to run where that code is. Until then every hook ran in each of the task's repos, so a notification came twice on a two-repo task and a repo's check ran in a repo it was not for, and boards guessed the repo by its files (`test -f package.json || exit 0`). Three optional keys, each said in one sentence:
+  - **`in: <repo>`, or a list**, by address as `repos.yml` and a task's `repos:` write them (any form a remote takes): only in those repos' copies; a task in none of them skips the hook.
+  - **`once: true`**: one time, in the task's folder (`TASK_DIR`), with no `REPO`, whatever repos the task has, none included. `in:` with `once:` is one or the other, said.
+  - **`tags: [release]`**: only for tasks with at least one of them, matched as tags are elsewhere (any case, a `#` left out); a task with none of them skips the hook. It says whether a hook runs, `in:` or `once:` where. Written without `#`: in YAML `tags: #release` is a comment, so an empty `tags:` is said, never read as every task.
+
+  ```yaml
+  done:
+  - name: check
+    in: github.com/oyez-sh/oyez        # only in this repo's copy
+    cmd: cargo xtask check --since main
+  - name: land on main                 # none of the keys: every repo, as before
+    cmd: ...
+  - name: publish
+    tags: [release]                    # only for tasks tagged release
+    in: github.com/oyez-sh/oyez
+    cmd: cargo xtask release
+  - name: tell my phone                # last: only said once it all passed
+    once: true
+    cmd: ...
+  ```
+
+  | The hook says | Task in oyez + oyez-site | Task in oyez-site only |
+  | --- | --- | --- |
+  | nothing | 2 times | 1 time |
+  | `in: github.com/oyez-sh/oyez` | 1 time | skipped |
+  | `once: true` | 1 time | 1 time |
+
+  - **None of the keys is every repo, as before**: a `board.yml` means what it meant (vault files only grow, §12). An oyez from before them does not ignore them, it leaves a hook that says one out (its line said, as any key a hook does not have): a board that uses them wants every Mac sharing it on an oyez that knows them.
+  - **Skipped is not failed**: a hook the task skips is said in its place in the run's pane, quiet, with no number (`▍ publish · skipped: not tagged release`, `skipped: not in this task's repos`), and in an agent's answer to its move (`skipped: publish (not tagged release)`), never in the status bar; the checks, the count (`2 of 3`) and the confirmation are of the hooks that run for the task. A repo `in:` names that the task has but this Mac has no copy of is not skipped: the hook cannot start and says so, never passing for a check it did not run.
+  - **Once per move, not once ever**: a move runs its column's hooks from the top, and a task that lands in the column again runs them again; oyez remembers nothing of what a hook did. So a hook that tells something goes last: the first failure stops the rest, so it is said only once everything before it passed.
+  - **Order unchanged**: hook by hook, each in all its places before the next, so every repo's check runs before any repo lands.
+  - **Trusted whole**: trusting a hook trusts where it runs and for which tasks with its command (`Hook::trusted_as`), so changing `in:`, `once:` or `tags:` asks again, one rule rather than one per key; a hook with none of them is trusted as before, by its command. The confirmation says them after the hook's source (`hook 2 of 3 · from board.yml · in oyez · tagged release`). On the oyez boards it costs one question per hook given a key, once.
+  - **Said by `oyez check`**, with its line: an `in:` naming a repo `repos.yml` does not list (it runs for no task), `in:` with `once:`, `once:` not `true` or `false`, a `tags:` that names no tag or is not a list of words, an `in:` that names no repo or what is not an address. Each such hook is left out, as a hook with no `cmd` is: run anywhere else it could do what it must not (a push from the wrong repo). A tag no task has yet is not a mistake (the first release task is tagged later).
+  - **Per board, not in `repos.yml`**: a repo's per-column hooks there would run on every board a task of that repo lands in a column of that name (a growth task touching the site, in done, deploying it) without that board saying so. One file says all a column does; `repos.yml`'s `setup:` commands take none of the keys.
 
 - **In every open vault, shown or not** (the item 10 follow-up, 6 December 2026): a task landing in a column of a vault no window has shown yet makes that vault's workspace behind the window, on the place it last had, and its hooks run there as anywhere. One that asks first waits until you show its vault, then asks: a confirmation never comes up over another vault, nor takes its keys.
 

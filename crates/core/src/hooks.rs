@@ -1,6 +1,6 @@
 //! Lifecycle hooks (decisions.md §11, `docs/plans/lifecycle-hooks.md`): the commands a board runs
-//! when a task lands in a column, once per repo of the task, hook by hook, stopping at the first
-//! failure. Each runs to its end, its first failed line (`shell`) or its timeout; only the tail of
+//! when a task lands in a column, once per repo of the task unless a hook says where (`in:`,
+//! `once:`) and for which tasks (`tags:`), hook by hook, stopping at the first failure. Each runs to its end, its first failed line (`shell`) or its timeout; only the tail of
 //! its output is kept.
 
 use std::path::{Path, PathBuf};
@@ -139,12 +139,60 @@ pub fn hooks_for(board: &BoardConfig, defaults: Option<&BoardConfig>, status: &s
 /// Where a task's hooks run: each repo's worktree, by the task folder's plan; the task's folder
 /// when it has none. A repo with no clone on this Mac has no worktree, so no place.
 pub fn places(plan: &crate::task_folder::Plan) -> Vec<Place> {
-    let worktrees = plan.worktrees.iter().map(|worktree| Place {
-        dir: worktree.path.clone(),
-        repo: worktree.path.file_name().map(|name| name.to_string_lossy().into_owned()),
-    });
-    let places: Vec<Place> = worktrees.collect();
-    if places.is_empty() { vec![Place { dir: plan.dir.clone(), repo: None }] } else { places }
+    let places: Vec<Place> = plan.worktrees.iter().map(|worktree| in_worktree(&worktree.path)).collect();
+    if places.is_empty() { vec![once(plan)] } else { places }
+}
+
+/// A repo's worktree as a place, `REPO` its folder's name.
+fn in_worktree(path: &Path) -> Place {
+    Place { dir: path.to_path_buf(), repo: path.file_name().map(|name| name.to_string_lossy().into_owned()) }
+}
+
+/// The task's folder, with no `REPO`.
+fn once(plan: &crate::task_folder::Plan) -> Place {
+    Place { dir: plan.dir.clone(), repo: None }
+}
+
+/// Why a task in `repos` (as its `repos:` writes them) tagged `tags` skips `hook`, if it does:
+/// tagged none of its `tags:` (`not tagged release`), or in none of its `in:` repos. Said in the
+/// run's pane and an agent's answer, never a failure.
+pub fn skipped_by(hook: &Hook, repos: &[String], tags: &[String]) -> Option<String> {
+    let scope = &hook.scope;
+    if !scope.tags.is_empty() && !scope.tags.iter().any(|wanted| tags.iter().any(|tag| crate::tags::same(tag, wanted)))
+    {
+        return Some(say!("not tagged {}", scope.tags.join(" or ")));
+    }
+    let only_in = scope.only_in.as_ref()?;
+    let has = |repo: &String| repos.iter().any(|named| crate::task_folder::normalize(named).as_ref() == Some(repo));
+    (!only_in.iter().any(has)).then(|| say!("not in this task's repos"))
+}
+
+/// A column's `hooks` for a task in `repos` tagged `tags`: those that run for it, in order, and
+/// those it skips (`skipped_by`), each in its place.
+pub fn for_task(hooks: Vec<Hook>, repos: &[String], tags: &[String]) -> (Vec<Hook>, Vec<Skipped>) {
+    let (mut runs, mut skipped) = (Vec::new(), Vec::new());
+    for hook in hooks {
+        match skipped_by(&hook, repos, tags) {
+            Some(why) => skipped.push(Skipped { hook, why, after: runs.len() }),
+            None => runs.push(hook),
+        }
+    }
+    (runs, skipped)
+}
+
+/// Where `hook` runs for a task whose folder is `plan`, one it does not skip (`skipped_by`): its
+/// `in:` repos' worktrees, the task's folder for `once:`, else every place (`places`). A repo it
+/// names with no clone on this Mac has no worktree: its place is where the worktree would be, so
+/// the hook cannot start and says so, never passing for a check it did not run.
+pub fn places_of(hook: &Hook, plan: &crate::task_folder::Plan) -> Vec<Place> {
+    if hook.scope.once {
+        return vec![once(plan)];
+    }
+    let Some(only_in) = &hook.scope.only_in else { return places(plan) };
+    let made = plan.worktrees.iter().filter(|worktree| only_in.contains(&worktree.repo));
+    let missing = plan.missing.iter().filter(|repo| only_in.contains(repo));
+    let missing = missing.map(|repo| plan.dir.join(repo.rsplit('/').next().unwrap_or(repo)));
+    made.map(|worktree| in_worktree(&worktree.path)).chain(missing.map(|path| in_worktree(&path))).collect()
 }
 
 /// The steps for `hooks` in `places`: hook by hook, each in every place, so every repo's tests
@@ -374,17 +422,31 @@ pub struct Run {
     pub status: String,
     pub config: BoardConfig,
     pub repos: Vec<String>,
+    pub tags: Vec<String>,
 }
 
 /// A column's hooks for a task, ready to run one by one: where it works made first, as opening its
 /// space makes it (its folder, a worktree per repo this Mac has a clone of).
 pub struct Prepared {
+    /// Those that run for this task, in order: the ones it skips are not among them.
     pub hooks: Vec<Hook>,
-    pub places: Vec<Place>,
+    /// Where each of `hooks` runs.
+    pub places: Vec<Vec<Place>>,
+    /// Those it skips, in their place.
+    pub skipped: Vec<Skipped>,
     /// How they run.
     pub runner: Runner,
     /// What to say before any runs: unreadable defaults.
     pub trouble: Option<Trouble>,
+}
+
+/// A column's hook a task skips (`skipped_by`): the hook, why, and how many of those that run
+/// come before it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skipped {
+    pub hook: Hook,
+    pub why: String,
+    pub after: usize,
 }
 
 impl Prepared {
@@ -405,13 +467,22 @@ impl Prepared {
             }
         };
         let title = hook.title();
+        // Those skipped before it, in their place; the last's after it, once it passed.
+        let skipped = |after: usize| {
+            for skipped in self.skipped.iter().filter(|skipped| skipped.after == after) {
+                say(&crate::hook_run::skipped(&skipped.hook.title(), &skipped.why));
+                say(crate::hook_run::GAP);
+            }
+        };
+        skipped(at);
         say(&crate::hook_run::heading(at + 1, self.hooks.len(), &title));
         let mut runner = self.runner.clone();
         runner.env.extend_from_slice(handed);
-        let several = self.places.len() > 1;
+        let places = self.places.get(at).map(Vec::as_slice).unwrap_or_default();
+        let several = places.len() > 1;
         let columns = watch.map_or(COLUMNS, |watch| watch.columns).into();
-        let mut ran: Vec<Ran> = Vec::with_capacity(self.places.len());
-        for step in steps(std::slice::from_ref(hook), &self.places) {
+        let mut ran: Vec<Ran> = Vec::with_capacity(places.len());
+        for step in steps(std::slice::from_ref(hook), places) {
             // The first failure stops the rest.
             if ran.iter().any(|done| done.outcome != Outcome::Ok) {
                 ran.push(Ran::not_run(step));
@@ -425,6 +496,9 @@ impl Prepared {
         }
         if ran.iter().all(|done| done.outcome == Outcome::Ok) {
             say(crate::hook_run::GAP);
+            if at + 1 == self.hooks.len() {
+                skipped(self.hooks.len());
+            }
         }
         ran
     }
@@ -446,17 +520,19 @@ pub fn not_started(hook: &Hook, why: &str) -> Ran {
 /// `run`'s hooks, prepared where the task works, with its environment, to run with your login
 /// shell's (decisions.md §11): disk and git, off the UI thread.
 pub fn prepare(root: &Path, machine: &Machine, run: &Run) -> Prepared {
-    let (hooks, trouble) = column_hooks(&machine.hook_defaults, &run.config, &run.status);
+    let (column, trouble) = column_hooks(&machine.hook_defaults, &run.config, &run.status);
     let login = machine.login_shell.clone();
     let runner = |env| Runner { shell: crate::shell::ZSH.into(), login, env, timeout: TIMEOUT };
+    let (hooks, skipped) = for_task(column, &run.repos, &run.tags);
     if hooks.is_empty() {
-        return Prepared { hooks, places: Vec::new(), runner: runner(Vec::new()), trouble };
+        return Prepared { hooks, places: Vec::new(), skipped, runner: runner(Vec::new()), trouble };
     }
     let (plan, _, _) = task_folder::make(root, machine, &run.board, &run.task, &run.repos);
     // Its ports, given now if it never opened; none to give is its space's to say.
     let port = crate::ports::of_task(&machine.ports, root, &run.task).ok();
     let env = task_folder::env(root, &run.board, &run.task, &plan, port).into_iter().collect();
-    Prepared { hooks, places: places(&plan), runner: runner(env), trouble }
+    let places = hooks.iter().map(|hook| places_of(hook, &plan)).collect();
+    Prepared { hooks, places, skipped, runner: runner(env), trouble }
 }
 
 #[cfg(test)]
@@ -515,7 +591,7 @@ mod tests {
     }
 
     fn hook(cmd: &str) -> Hook {
-        Hook { name: None, cmd: cmd.into() }
+        Hook { name: None, cmd: cmd.into(), ..Hook::default() }
     }
 
     #[test]
@@ -538,7 +614,7 @@ mod tests {
             Place { dir: "/w/api".into(), repo: Some("api".into()) },
             Place { dir: "/w/web".into(), repo: Some("web".into()) },
         ];
-        let plain = |cmd: &str| Hook { name: None, cmd: cmd.into() };
+        let plain = |cmd: &str| Hook { name: None, cmd: cmd.into(), ..Hook::default() };
         let steps = steps(&[plain("cargo test"), plain("gh pr create")], &places);
         let said: Vec<(&str, &str)> =
             steps.iter().map(|s| (s.command.as_str(), s.place.repo.as_deref().unwrap())).collect();

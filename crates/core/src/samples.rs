@@ -121,7 +121,8 @@ fn task() -> TaskId {
 
 /// What the samples say, as this version writes them.
 pub fn expected() -> Samples {
-    let hook = |name: Option<&str>, cmd: &str| Hook { name: name.map(String::from), cmd: cmd.into() };
+    let hook =
+        |name: Option<&str>, cmd: &str| Hook { name: name.map(String::from), cmd: cmd.into(), ..Hook::default() };
     let mut trust = Trust::default();
     for hook in trusted() {
         trust.add(&hook.board, &hook.column, &hook.cmd);

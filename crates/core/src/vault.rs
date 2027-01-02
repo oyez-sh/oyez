@@ -755,6 +755,12 @@ impl Vault {
     /// Every file oyez could not use, and why, in path order. Walks every task: for the status
     /// bar and `oyez`, not for a frame.
     pub fn problems(&self) -> Vec<Problem> {
+        self.problems_knowing(None)
+    }
+
+    /// As `problems`, knowing the vault's repos (`repos.yml`, by address): a hook `in:` a repo it
+    /// does not list is said too, as it runs for no task of the vault (`oyez check`).
+    pub fn problems_knowing(&self, repos: Option<&[String]>) -> Vec<Problem> {
         let mut problems = self.problems.clone();
         let mut add = |path: PathBuf, message: String| {
             problems.entry(path).and_modify(|m| *m = format!("{m}; {message}")).or_insert(message);
@@ -784,6 +790,16 @@ impl Vault {
                     config_path(&board.name),
                     say!("line {line}: `{key}` is not a hook oyez runs (it knows `on_status`)"),
                 );
+            }
+            let hooks = board.config.on_status.iter().flat_map(|(_, hooks)| hooks).filter(|_| repos.is_some());
+            for hook in hooks {
+                let listed = repos.unwrap_or_default();
+                for repo in hook.scope.only_in.iter().flatten().filter(|repo| !listed.contains(repo)) {
+                    let line = hook.scope.in_line;
+                    let why =
+                        say!("line {line}: `in` names {repo}, which repos.yml does not list: no task here works in it");
+                    add(config_path(&board.name), why);
+                }
             }
             for (status, _) in board.config.on_status.iter().filter(|(s, _)| !columns.contains(s)) {
                 add(

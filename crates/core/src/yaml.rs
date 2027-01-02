@@ -203,20 +203,20 @@ impl<'a> Reader<'_, 'a> {
                     let column = item_at + content.len() - item.len();
                     let rest = rest.trim_start();
                     let value_start = line.start + line.content.len() - rest.len();
-                    let (text, layout) = match self.literal(column, rest, number)? {
-                        Some(text) => (text, Layout::Literal),
+                    let (value, layout) = match self.literal(column, rest, number)? {
+                        Some(text) => (Node::Text(text), Layout::Literal),
+                        // `- in: [a, b]`: a list, as any key's.
+                        None if rest.starts_with('[') => {
+                            let (items, len) = flow_list(rest, number)?;
+                            (Node::List(items), inline(value_start, rest, len))
+                        }
                         None => {
                             let (text, len) = scalar(rest, false, number)?;
-                            (text, inline(value_start, rest, len.unwrap_or(rest.len())))
+                            (Node::Text(text), inline(value_start, rest, len.unwrap_or(rest.len())))
                         }
                     };
-                    let first = Entry {
-                        key: key.to_string(),
-                        value: Node::Text(text),
-                        line: number,
-                        span: line.start..self.last_end,
-                        layout,
-                    };
+                    let first =
+                        Entry { key: key.to_string(), value, line: number, span: line.start..self.last_end, layout };
                     let mut keys = vec![first];
                     if self.peek()?.is_some_and(|(_, _, next)| next == column) {
                         for entry in self.entries(column)? {

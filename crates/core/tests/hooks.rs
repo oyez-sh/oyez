@@ -24,7 +24,7 @@ fn here(dir: &TempDir) -> Vec<Place> {
 }
 
 fn hooks(commands: &[&str]) -> Vec<oyez_core::board::Hook> {
-    commands.iter().map(|c| oyez_core::board::Hook { name: None, cmd: c.to_string() }).collect()
+    commands.iter().map(|c| oyez_core::board::Hook { name: None, cmd: c.to_string(), ..Default::default() }).collect()
 }
 
 #[test]
@@ -161,6 +161,7 @@ fn run(column: &str, config: &str) -> oyez_core::hooks::Run {
         status: column.into(),
         config: oyez_core::board::BoardConfig::from_raw(config).unwrap(),
         repos: Vec::new(),
+        tags: Vec::new(),
     }
 }
 
@@ -412,6 +413,161 @@ fn a_hook_runs_in_zsh_whatever_your_shell_given_its_environment() {
     let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done: [\"echo $ZSH_NAME $FROM_LOGIN $TASK_ID\"]\n";
     let ran = prepare(&vault, &machine, &run("done", config)).run_hook(0);
     assert_eq!((&ran[0].outcome, ran[0].tail.as_str()), (&Outcome::Ok, "zsh yes fix-auth"));
+}
+
+/// A clone of `repo` in `dir`, one commit in it, known to `machine` as `github.com/org/<repo>`.
+fn clone(dir: &TempDir, machine: &oyez_core::machine::Machine, repos: &[&str]) {
+    let mut clones = oyez_core::task_folder::Clones::new();
+    for repo in repos {
+        let at = dir.0.join("code").join(repo);
+        fs::create_dir_all(&at).unwrap();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&at)
+                .args(["-c", "user.name=T", "-c", "user.email=t@e", "-c", "init.defaultBranch=main"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        fs::write(at.join("README"), "\n").unwrap();
+        git(&["add", "README"]);
+        git(&["commit", "-q", "-m", "first"]);
+        clones.insert(format!("github.com/org/{repo}"), at);
+    }
+    oyez_core::task_folder::save_clones(&machine.clones, &clones).unwrap();
+}
+
+/// A column whose hooks each say where they ran, by `REPO` and folder, in `$OYEZ_VAULT/ran`.
+const SCOPED: &str = concat!(
+    "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n",
+    "      - name: everywhere\n        cmd: echo \"everywhere ${REPO:-none} ${PWD:t}\" >> $OYEZ_VAULT/ran\n",
+    "      - name: api's\n        in: github.com/org/api\n        cmd: echo \"api's ${REPO:-none} ${PWD:t}\" >> $OYEZ_VAULT/ran\n",
+    "      - name: another's\n        in: [github.com/org/other]\n        cmd: echo another >> $OYEZ_VAULT/ran\n",
+    "      - name: release\n        tags: [release]\n        in: github.com/org/api\n        cmd: echo \"release ${REPO:-none}\" >> $OYEZ_VAULT/ran\n",
+    "      - name: tell\n        once: true\n        cmd: echo \"tell ${REPO:-none} ${PWD:t}\" >> $OYEZ_VAULT/ran\n",
+);
+
+/// What the column `SCOPED` runs for a task in `repos` tagged `tags`: each hook that runs, by its
+/// title, those skipped, and each line the hooks wrote, in order.
+fn scoped(repos: &[&str], tags: &[&str]) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {
+    use oyez_core::hooks::prepare;
+    let dir = TempDir::new();
+    let vault = dir.0.join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    let machine = machine(&dir);
+    clone(&dir, &machine, &["api", "web"]);
+    let run = oyez_core::hooks::Run {
+        repos: repos.iter().map(|repo| format!("github.com/org/{repo}")).collect(),
+        tags: tags.iter().map(|tag| tag.to_string()).collect(),
+        ..run("done", SCOPED)
+    };
+    let done = prepare(&vault, &machine, &run);
+    for at in 0..done.hooks.len() {
+        assert!(done.run_hook(at).iter().all(|ran| ran.outcome == Outcome::Ok), "hook {at}");
+    }
+    let titles = done.hooks.iter().map(|hook| hook.title()).collect();
+    let skipped = done.skipped.iter().map(|skipped| (skipped.hook.title(), skipped.why.clone())).collect();
+    let ran = fs::read_to_string(vault.join("ran")).unwrap_or_default();
+    (titles, skipped, ran.lines().map(String::from).collect())
+}
+
+#[test]
+fn a_hook_runs_where_it_says_on_a_task_in_two_repos() {
+    let (titles, skipped, ran) = scoped(&["api", "web"], &[]);
+    assert_eq!(titles, ["everywhere", "api's", "tell"]);
+    let skip = |title: &str, why: &str| (title.to_string(), why.to_string());
+    assert_eq!(
+        skipped,
+        [skip("another's", "not in this task's repos"), skip("release", "not tagged release")],
+        "skipped, not failed"
+    );
+    assert_eq!(
+        ran,
+        ["everywhere api api", "everywhere web web", "api's api api", "tell none fix-auth"],
+        "none of the keys: every repo, as before; `in:`, its repo only; `once:`, one time in the task's folder"
+    );
+}
+
+#[test]
+fn a_hook_for_some_tasks_runs_for_a_task_with_one_of_its_tags_where_it_says() {
+    let (titles, skipped, ran) = scoped(&["api", "web"], &["Release"]);
+    assert_eq!(titles, ["everywhere", "api's", "release", "tell"]);
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(ran[3], "release api", "tagged in any case, and only in its repo");
+}
+
+#[test]
+fn once_is_one_time_on_a_task_in_one_repo_or_none() {
+    let (titles, _, ran) = scoped(&["web"], &[]);
+    assert_eq!(titles, ["everywhere", "tell"], "api's skipped: not this task's repo");
+    assert_eq!(ran, ["everywhere web web", "tell none fix-auth"]);
+    let (titles, skipped, ran) = scoped(&[], &[]);
+    assert_eq!(titles, ["everywhere", "tell"]);
+    assert_eq!(skipped[0], ("api's".to_string(), "not in this task's repos".to_string()));
+    assert_eq!(ran, ["everywhere none fix-auth", "tell none fix-auth"], "no repo: its folder, as before");
+}
+
+#[test]
+fn a_hook_for_a_repo_this_mac_has_no_copy_of_cannot_start_never_passing() {
+    use oyez_core::hooks::prepare;
+    let dir = TempDir::new();
+    let vault = dir.0.join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n      - name: check\n        in: github.com/org/gone\n        cmd: true\n";
+    let run = oyez_core::hooks::Run { repos: vec!["github.com/org/gone".into()], ..run("done", config) };
+    let ran = prepare(&vault, &machine(&dir), &run).run_hook(0);
+    assert!(
+        matches!(&ran[0].outcome, Outcome::NotStarted(why) if why == "the gone folder it runs in is not there"),
+        "{ran:?}"
+    );
+}
+
+#[test]
+fn a_skipped_hook_is_said_in_its_place_in_the_run_s_pane() {
+    use oyez_core::histories::plain;
+    use oyez_core::hooks::prepare;
+    use std::sync::{Arc, Mutex};
+    let dir = TempDir::new();
+    let vault = dir.0.join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    let config = "columns: [todo, done]\nhooks:\n  on_status:\n    done:\n      - name: release\n        tags: [release]\n        cmd: exit 9\n      - name: check\n        cmd: echo checked\n      - name: api's\n        in: github.com/org/api\n        cmd: exit 9\n";
+    let done = prepare(&vault, &machine(&dir), &run("done", config));
+    let seen = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let out = {
+        let seen = seen.clone();
+        Arc::new(move |bytes: &[u8]| seen.lock().unwrap().extend_from_slice(bytes))
+    };
+    let watch = Watch { columns: 80, out };
+    assert_eq!(done.hooks.len(), 1);
+    assert!(done.run_hook_with(0, &[], Some(&watch)).iter().all(|ran| ran.outcome == Outcome::Ok));
+    let shown = plain(&String::from_utf8(seen.lock().unwrap().clone()).unwrap());
+    // Its end without its time, which varies.
+    fn untimed(line: &str) -> &str {
+        match line.starts_with("\u{258d} \u{2713}") {
+            true => line.rsplit_once(" \u{b7} ").map_or(line, |(said, _)| said),
+            false => line,
+        }
+    }
+    let lines: Vec<&str> = shown.lines().map(untimed).collect();
+    assert_eq!(
+        lines,
+        [
+            "\u{258d} release \u{b7} skipped: not tagged release",
+            "",
+            "\u{258d} 1 of 1 \u{b7} check",
+            "\u{258d} echo checked",
+            "checked",
+            "\u{258d} \u{2713} check",
+            "",
+            "\u{258d} api's \u{b7} skipped: not in this task's repos",
+            "",
+        ],
+        "{shown}"
+    );
 }
 
 #[test]

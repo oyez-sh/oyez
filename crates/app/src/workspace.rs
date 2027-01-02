@@ -1231,6 +1231,7 @@ impl Workspace {
             status: to.to_string(),
             config,
             repos: summary.repos.clone(),
+            tags: summary.tags.clone(),
         };
         let (root, machine) = (self.model.read(cx).root().to_path_buf(), self.machine.clone());
         let handed = crate::shell::hook_env(cx);
@@ -1397,7 +1398,7 @@ impl Workspace {
             let trusted = oyez_core::hook_trust::Trusted {
                 board: moving.board.clone(),
                 column: moving.to.clone(),
-                cmd: hook.cmd,
+                cmd: hook.trusted_as(),
             };
             // Every move under way trusts it from now, not only this one.
             for moving in self.moves.values_mut().chain(self.moves_next.values_mut()) {

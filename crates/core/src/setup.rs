@@ -374,7 +374,7 @@ mod tests {
             dir: format!("/w/t/{name}").into(),
             main_checkout: format!("/Users/me/code/{name}").into(),
             main_said: format!("~/code/{name}"),
-            setup: cmds.iter().map(|cmd| Hook { name: None, cmd: cmd.to_string() }).collect(),
+            setup: cmds.iter().map(|cmd| Hook { name: None, cmd: cmd.to_string(), ..Hook::default() }).collect(),
         }
     }
 
@@ -457,7 +457,7 @@ mod tests {
 
     #[test]
     fn a_command_of_several_lines_is_announced_line_by_line_under_its_first() {
-        let hook = Hook { name: None, cmd: "test -f .env ||\n  ln -sf x .env\n".into() };
+        let hook = Hook { name: None, cmd: "test -f .env ||\n  ln -sf x .env\n".into(), ..Hook::default() };
         assert_eq!(
             announced(&Ink::plain(), &copy("api", &[]), &hook),
             "\u{258d} api \u{b7} test -f .env ||  repos.yml\n\u{258d}         ln -sf x .env\n"
