@@ -135,11 +135,12 @@ pub fn output_path(vault: &std::path::Path, task: &crate::task::TaskId, hook: &s
     }
     let name = name.trim_end_matches('-');
     let name = if name.is_empty() { "hook" } else { &name[..name.len().min(60)] };
-    vault.join(crate::state::STATE_DIR).join(output_relative(task, name))
+    outputs(vault, task).join(format!("{name}.log"))
 }
 
-fn output_relative(task: &crate::task::TaskId, name: &str) -> std::path::PathBuf {
-    std::path::Path::new("runs").join(task.as_str()).join(format!("{name}.log"))
+/// The folder a task's failed hooks' output is kept in (`.oyez/runs/<task>/`), trashed with it.
+pub fn outputs(vault: &std::path::Path, task: &crate::task::TaskId) -> std::path::PathBuf {
+    vault.join(crate::state::STATE_DIR).join("runs").join(task.as_str())
 }
 
 /// The most of a failed hook's output kept: its end.
@@ -496,6 +497,7 @@ mod tests {
             "named so any tool reads the path as written"
         );
         assert_eq!(output_path(vault, &task, "\u{2713}"), vault.join(".oyez/runs/pane-layout/hook.log"));
+        assert_eq!(outputs(vault, &task), vault.join(".oyez/runs/pane-layout"), "the folder they are in");
         let dir = std::env::temp_dir().join(format!("oyez-runs-{}", std::process::id()));
         keep_output(&dir, &task, "check", &"x".repeat(OUTPUT_KEPT + 10)).unwrap();
         let path = keep_output(&dir, &task, "check", &format!("{}é", "y".repeat(OUTPUT_KEPT))).unwrap();

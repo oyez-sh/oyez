@@ -46,9 +46,7 @@ pub fn facts(vault: &Path, work: &Path, board: &str, task: &TaskId) -> Facts {
         looked: there(crate::looked::path(vault, task)),
         checks: there(crate::checks::path(vault, task)),
         kept: there(crate::kept::path(vault, task)),
-        runs: Some(crate::hook_run::output_path(vault, task, "hook"))
-            .and_then(|kept| kept.parent().map(Path::to_path_buf))
-            .filter(|runs| runs.is_dir()),
+        runs: Some(crate::hook_run::outputs(vault, task)).filter(|runs| runs.is_dir()),
         folder: folder.is_dir().then_some(folder),
         branches,
     }
