@@ -1208,6 +1208,7 @@ impl Workspace {
             waiting: false,
         };
         let fix = oyez_core::fixing::Fix {
+            id: moving.id,
             task: task.to_string(),
             to: moving.to.clone(),
             back: kept.back.is_some(),
@@ -1645,8 +1646,11 @@ impl Workspace {
         let failed = oyez_core::moving::failed_words(&title, &ran);
         let now = std::time::Instant::now();
         let again = self.fixes.get(task).filter(|fixing| fixing.fix.to == moving.to && fixing.landed.is_none());
-        let (failures, since) = again.map_or((1, now), |fixing| (fixing.fix.failures + 1, fixing.since));
+        // The same failure again keeps its id; a new one takes its move's, never one before it.
+        let (id, failures, since) =
+            again.map_or((moving.id, 1, now), |fixing| (fixing.fix.id, fixing.fix.failures + 1, fixing.since));
         let fix = oyez_core::fixing::Fix {
+            id,
             task: task.to_string(),
             to: moving.to.clone(),
             back: back.is_some(),
@@ -3029,6 +3033,7 @@ impl Workspace {
         self.moves.remove(task);
         self.moves_next.remove(task);
         self.stopped.remove(task);
+        self.fixes.remove(task);
         if self.confirming.as_ref().is_some_and(|(asked, _, _)| asked == task) {
             self.confirming = None;
         }
@@ -6522,6 +6527,37 @@ mod tests {
                 && fix_stage(&workspace, cx) == Some(Stage::Failed)
         };
         assert!(until(cx, &twice), "{:?}", fix_said(&workspace, cx));
+    }
+
+    #[gpui::test]
+    fn a_failure_is_let_go_with_its_task_deleted(cx: &mut TestAppContext) {
+        let (_vault, workspace, cx) = failing_move(cx);
+        failed(&workspace, cx);
+        let model = workspace.read_with(cx, |w, _| w.model.clone());
+        model.update(cx, |model, cx| model.removed("boards/b/fix-auth.md".into(), cx));
+        settle(cx);
+        assert!(workspace.read_with(cx, |w, _| w.all_fixing().is_empty()), "nothing of it kept");
+    }
+
+    #[gpui::test]
+    fn a_new_failure_just_after_a_landing_is_another_one(cx: &mut TestAppContext) {
+        let (vault, workspace, cx) = failing_move(cx);
+        failed(&workspace, cx);
+        let first = workspace.read_with(cx, |w, cx| w.fixing(&task("fix-auth"), cx).unwrap().0.id);
+        crate::test_support::write(vault.0.join("fixed"), "");
+        workspace.update_in(cx, |w, window, cx| w.retry_move(&task("fix-auth"), window, cx));
+        let landed = |cx: &mut VisualTestContext| {
+            matches!(fix_stage(&workspace, cx), Some(oyez_core::fixing::Stage::Landed { .. }))
+        };
+        assert!(until(cx, &landed));
+        // Moved back and on again before the landing is done being said, and failing.
+        std::fs::remove_file(vault.0.join("fixed")).unwrap();
+        crate::test_support::write(vault.0.join("boards/b/fix-auth.md"), "---\nstatus: doing\n---\n# Fix auth\n");
+        assert!(until(cx, &|cx| column(&workspace, cx) == "doing"));
+        failed(&workspace, cx);
+        let again = workspace.read_with(cx, |w, cx| w.fixing(&task("fix-auth"), cx).unwrap().0);
+        assert_eq!(again.failures, 1, "failed once, this time");
+        assert_ne!(again.id, first, "another failure: a notice closed before is not this one");
     }
 
     #[gpui::test]

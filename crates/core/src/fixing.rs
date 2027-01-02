@@ -34,6 +34,8 @@ impl Stage {
 /// A failed move, as its notice says it.
 #[derive(Clone, Debug, Default)]
 pub struct Fix {
+    /// Which failure it is, from its first stop to its landing: what a notice closed is.
+    pub id: u64,
     pub task: String,
     /// The column it was moved to.
     pub to: String,
@@ -96,6 +98,7 @@ mod tests {
 
     fn fix() -> Fix {
         Fix {
+            id: 1,
             task: "pane-layout".into(),
             to: "done".into(),
             back: true,

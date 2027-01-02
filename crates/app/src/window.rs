@@ -438,7 +438,7 @@ fn stopped_notice(workspace: &Entity<Workspace>, task: &TaskId, cx: &App) -> Opt
     let said = oyez_core::fixing::said(&fix, &stage);
     let selector = format!("move-stopped-{task}");
     let mut notice = Notice::new(selector, oyez_core::words::Trouble::new(said.words))
-        .kept_as(format!("{}", fix.failures))
+        .kept_as(format!("{}-{}", fix.id, fix.failures))
         .turn(format!("{}-{}", fix.failures, stage.name()));
     if let Some(sub) = said.sub {
         notice = notice.sub(sub);
